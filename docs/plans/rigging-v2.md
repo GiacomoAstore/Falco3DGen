@@ -66,6 +66,20 @@
   - Vettore Destra Personaggio (`Right` Mecanim): $\vec{v}_{right} = (-1, 0, 0)$
 - **Fixture di Verifica**: Mesh asimmetrica di riferimento con sfera rossa sul braccio sinistro e verde sul destro, testata sia in Blender che in Unity.
 
+### ADR-06: Raffinamento Continuo Sub-Voxel via Centroide di Sezione Trasversale Ortogonale
+- **Contesto**: La voxelizzazione a griglia fissa ($44^3$) introduce una discretizzazione geometrica a gradini che produce un errore intrinseco sui joint fino al $7\%-19\%$ dell'altezza $H$. Portare la griglia a $64^3$ o $128^3$ comporterebbe un'esplosione dei tempi di voxelizzazione ($> 2.5\text{s}$) e memoria senza garantire precisione sub-millimetrica sulle superfici continue.
+- **Decisione**: Utilizzare lo scheletro a curve su voxel esclusivamente per ricavare la topologia grossolana, il percorso di connettività e le 5 estremità. Le stazioni dei 19 giunti Mecanim vengono posizionate fisiologicamente (individuando il cavallo $Z_{crotch}$ e la strozzatura del collo $Z_{neck}$) e successivamente rifinite in continuo affettando la mesh originale con un piano ortogonale alla direzione anatomica dell'arto (`mesh.section(plane_origin=P, plane_normal=tangent)`). Il centroide 3D del poligono di sezione fornisce il centro esatto dell'asse mediale con precisione sub-voxel. L'errore medio su pose canoniche crolla da $7.09\%$ a $1.26\% - 2.67\%$ in $< 1\text{ ms}$ per osso.
+
+### ADR-07: Distinzione Rigorosa tra Controlli di Sanità e Metriche di Accuratezza
+- **Contesto**: La metrica "quota di giunti con SDF $\le -\delta$" è vera al 100% per costruzione perché l'SDF clamping sposta forzatamente i giunti esterni all'interno del volume. Non può quindi costituire da sola una prova di accuratezza algoritmica.
+- **Decisione**: Separare esplicitamente in tutti i report di validazione:
+  - **Metriche di Sanità Volumetrica**: Quota di giunti soggetti a clamping (`clamped_joints_ratio_pct`), distanza media e massima di spostamento dal punto originale (`mean_clamping_distance_pct`, `max_clamping_distance_pct`), e casi limite di geometria troppo sottile per il margine delta (`thin_geometry_fallback_count`).
+  - **Metriche di Accuratezza Fisiologica**: Errore euclideo medio in percentuale dell'altezza totale $H$ rispetto alla ground truth di riferimento, errore massimo percentuale, giunto peggiore, e vettore di offset sistematico medio $(\Delta x, \Delta y, \Delta z)$ per quantificare eventuali derive spaziali costanti.
+
+### ADR-08: Motore Nativo di Scheletrizzazione su Scipy/Trimesh (Zero Dipendenze Esterne GPL)
+- **Contesto**: Librerie esterne specializzate di scheletrizzazione (es. `cgal-bindings`, `skeletor`, `scikit-skeleton`) impongono runtime nativi C++, licenze copyleft (GPLv3) non compatibili con pipeline commerciali Unity, o incompatibilità di packaging Docker.
+- **Decisione**: Implementare l'intero motore di estrazione e rigging all'interno di `pixal3d/rigging/` sfruttando unicamente lo stack standard già installato (`numpy`, `scipy.spatial`, `scipy.sparse.csgraph`, `trimesh`). Il modulo include un meccanismo automatico di bridging delle isole disconnesse (seam e primitive separate fino a 5 voxel), ricerca geodetica Dijkstra e affettamento planare. Tempo di esecuzione totale $< 250\text{ ms}$ su 500k vertici, consumo di VRAM $= 0$, e footprint RAM $< 50\text{ MB}$.
+
 ---
 
 ## 3. Policy di Rigging & Unity Export per Categoria

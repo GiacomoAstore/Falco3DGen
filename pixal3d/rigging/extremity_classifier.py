@@ -21,7 +21,8 @@ class ExtremityClassifier:
                 "classified": {},
                 "appendages": [],
                 "unclassified": [],
-                "num_primary_limbs": 0
+                "num_primary_limbs": 0,
+                "missing_roles": ["head", "left_arm", "right_arm", "left_leg", "right_leg"]
             }
 
         tips = []
@@ -41,73 +42,71 @@ class ExtremityClassifier:
         appendages = []
         unassigned = list(range(len(tips)))
 
-        # 1. Identify Head
-        # Highest Z near torso midline (|X| <= 0.25 * width)
+        # 1. Identify Head: tip with highest Z
         head_candidates = [i for i in unassigned if tips[i]["z_norm"] >= 0.70]
         if head_candidates:
-            # Sort by highest Z
             head_idx = max(head_candidates, key=lambda i: tips[i]["z"])
             classified["head"] = tips[head_idx]
             unassigned.remove(head_idx)
-            
-            # Check for head appendages (beak or hat)
+
+            # Check other high-Z candidates for head appendages (beak, ears, hat)
             for i in list(unassigned):
                 if tips[i]["z_norm"] >= 0.65:
-                    # Check if projecting forward (+Y) relative to head -> beak
                     if tips[i]["y"] > tips[head_idx]["y"] + 0.08 * height:
                         appendages.append({"role": "beak", "tip": tips[i]})
                         unassigned.remove(i)
-                    elif tips[i]["z"] > tips[head_idx]["z"] - 0.05 * height:
+                    elif tips[i]["z"] > tips[head_idx]["z"] - 0.06 * height:
                         appendages.append({"role": "hat_or_ear", "tip": tips[i]})
                         unassigned.remove(i)
 
-        # 2. Identify Feet / Legs
-        # Lowest Z
-        feet_candidates = [i for i in unassigned if tips[i]["z_norm"] <= 0.35]
-        if len(feet_candidates) >= 2:
-            # Separate by X: character left (X > 0), character right (X < 0)
-            sorted_feet = sorted(feet_candidates, key=lambda i: tips[i]["x"])
-            r_foot_idx = sorted_feet[0]  # most negative X
-            l_foot_idx = sorted_feet[-1] # most positive X
-            classified["right_leg"] = tips[r_foot_idx]
+        # 2. Identify Feet: tips with lowest Z (z_norm <= 0.35)
+        # Exclude posterior tail tips pointing backwards (Y < -0.15 * height)
+        feet_candidates = [
+            i for i in unassigned
+            if tips[i]["z_norm"] <= 0.35 and tips[i]["y"] >= -0.15 * height
+        ]
+        l_candidates = [i for i in feet_candidates if tips[i]["x"] > 0.03 * height]
+        r_candidates = [i for i in feet_candidates if tips[i]["x"] < -0.03 * height]
+
+        if l_candidates:
+            l_foot_idx = max(l_candidates, key=lambda i: tips[i]["x"])
             classified["left_leg"] = tips[l_foot_idx]
+            unassigned.remove(l_foot_idx)
+
+        if r_candidates:
+            r_foot_idx = min(r_candidates, key=lambda i: tips[i]["x"])
+            classified["right_leg"] = tips[r_foot_idx]
             unassigned.remove(r_foot_idx)
-            if l_foot_idx in unassigned:
-                unassigned.remove(l_foot_idx)
-        elif len(feet_candidates) == 1:
-            idx = feet_candidates[0]
-            if tips[idx]["x"] < 0:
-                classified["right_leg"] = tips[idx]
-            else:
-                classified["left_leg"] = tips[idx]
-            unassigned.remove(idx)
 
-        # 3. Identify Arms / Hands
-        # Remaining extremities with z_norm roughly in [0.25, 0.85]
-        arm_candidates = [i for i in unassigned if 0.20 <= tips[i]["z_norm"] <= 0.90]
-        if len(arm_candidates) >= 2:
-            sorted_arms = sorted(arm_candidates, key=lambda i: tips[i]["x"])
-            r_arm_idx = sorted_arms[0]
-            l_arm_idx = sorted_arms[-1]
-            classified["right_arm"] = tips[r_arm_idx]
+        # 3. Identify Arms: remaining extremities with significant lateral X or forward Y
+        # Strictly below head/cranium level (z_norm <= 0.82)
+        l_arm_candidates = [
+            i for i in unassigned
+            if tips[i]["x"] > 0.03 * height and tips[i]["z_norm"] <= 0.82
+        ]
+        r_arm_candidates = [
+            i for i in unassigned
+            if tips[i]["x"] < -0.03 * height and tips[i]["z_norm"] <= 0.82
+        ]
+
+        if l_arm_candidates:
+            # Pick tip with largest lateral reach or furthest forward Y
+            l_arm_idx = max(l_arm_candidates, key=lambda i: tips[i]["x"] + max(0.0, tips[i]["y"]))
             classified["left_arm"] = tips[l_arm_idx]
-            unassigned.remove(r_arm_idx)
-            if l_arm_idx in unassigned:
-                unassigned.remove(l_arm_idx)
-        elif len(arm_candidates) == 1:
-            idx = arm_candidates[0]
-            if tips[idx]["x"] < 0:
-                classified["right_arm"] = tips[idx]
-            else:
-                classified["left_arm"] = tips[idx]
-            unassigned.remove(idx)
+            unassigned.remove(l_arm_idx)
 
-        # 4. Check remaining unassigned for tail or appendages
-        for i in list(unassigned):
+        if r_arm_candidates:
+            r_arm_idx = min(r_arm_candidates, key=lambda i: tips[i]["x"] - max(0.0, tips[i]["y"]))
+            classified["right_arm"] = tips[r_arm_idx]
+            unassigned.remove(r_arm_idx)
+
+        # 4. Remaining extremities are appendages (tail, wings, etc.)
+        for i in unassigned:
             coord = tips[i]["coord"]
-            # Low Z and backward (-Y) -> tail
-            if tips[i]["z_norm"] <= 0.50 and tips[i]["y"] < -0.10 * height:
+            if tips[i]["z_norm"] <= 0.45 and tips[i]["y"] < -0.08 * height:
                 appendages.append({"role": "tail", "tip": tips[i]})
+            elif abs(tips[i]["x"]) > 0.35 * height:
+                appendages.append({"role": "wing", "tip": tips[i]})
             else:
                 appendages.append({"role": "extra_appendage", "tip": tips[i]})
 

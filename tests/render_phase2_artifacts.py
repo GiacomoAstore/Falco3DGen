@@ -5,7 +5,7 @@ import math
 import bpy
 import numpy as np
 
-REPORT_PATH = "/app/tests/phase2a_report.json"
+REPORT_PATH = "/app/tests/phase2a1_report.json"
 FIXTURES_DIR = "/app/tests/fixtures"
 ARTIFACTS_DIR = "/app/tests/artifacts/phase2"
 os.makedirs(ARTIFACTS_DIR, exist_ok=True)
@@ -129,9 +129,6 @@ def render_fixture_skeleton(glb_path, joints, out_png):
     print(f"Rendered: {out_png}")
 
 def main():
-    with open(REPORT_PATH, "r", encoding="utf-8") as f:
-        rep = json.load(f)["results"]
-
     sys.path.insert(0, "/app")
     from pixal3d.rigging import estimate_humanoid_joints
 

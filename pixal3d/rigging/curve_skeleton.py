@@ -50,13 +50,33 @@ class CurveSkeletonExtractor:
             coords = np.argwhere(vox.matrix.astype(bool))
             n_vox = len(coords)
 
-        # 3. 26-connectivity graph between filled voxels
+        # 3. 26-connectivity graph between filled voxels + Island/Seam Bridging
         tree = cKDTree(coords)
-        # 26-connected neighbors in integer grid have distance <= sqrt(3) ~ 1.732
-        pairs = np.array(list(tree.query_pairs(r=1.75)))
-        if len(pairs) == 0:
-            pairs = np.zeros((0, 2), dtype=int)
+        pairs_base = list(tree.query_pairs(r=1.75))
+        adj_base = sp.coo_matrix(
+            (np.ones(len(pairs_base) * 2),
+             (np.concatenate([[p[0] for p in pairs_base], [p[1] for p in pairs_base]]),
+              np.concatenate([[p[1] for p in pairs_base], [p[0] for p in pairs_base]]))),
+            shape=(n_vox, n_vox)
+        ).tocsr()
+        n_comp, labels = csgraph.connected_components(adj_base)
 
+        all_pairs = list(pairs_base)
+        if n_comp > 1:
+            comp_sizes = [np.sum(labels == c) for c in range(n_comp)]
+            main_c = np.argmax(comp_sizes)
+            main_indices = np.where(labels == main_c)[0]
+            main_tree = cKDTree(coords[main_indices])
+            for c in range(n_comp):
+                if c == main_c:
+                    continue
+                c_indices = np.where(labels == c)[0]
+                dists_c, nearest = main_tree.query(coords[c_indices], k=1)
+                min_idx = np.argmin(dists_c)
+                if dists_c[min_idx] <= 5.0:  # bridge within 5 voxels
+                    all_pairs.append((c_indices[min_idx], main_indices[nearest[min_idx]]))
+
+        pairs = np.array(all_pairs)
         edge_dists = np.linalg.norm(coords[pairs[:, 0]] - coords[pairs[:, 1]], axis=1) * pitch
         adj = sp.coo_matrix(
             (np.concatenate([edge_dists, edge_dists]),
@@ -87,10 +107,10 @@ class CurveSkeletonExtractor:
         d_search = dists.copy()
         d_search[~finite_mask] = -1.0
         min_geodesic = self.config.min_extremity_geodesic_ratio * np.max(dists[finite_mask])
-        suppress_radius_vox = int(round(0.12 * height / pitch))
+        suppress_radius_vox = max(int(round(0.20 * height / pitch)), 4)
 
         branches = []
-        for _ in range(8): # extract up to 8 candidate extremities
+        for _ in range(18):  # extract up to 18 candidate extremities
             idx = int(np.argmax(d_search))
             if d_search[idx] < min_geodesic:
                 break
