@@ -1,0 +1,9 @@
+{
+  "category": "animal",
+  "subcategory": "quadruped_dog",
+  "expected_pose_type": "quadruped",
+  "expected_router": "animal",
+  "limbs_count": 6,
+  "mesh_height": 1.8,
+  "vertex_count": 408
+}

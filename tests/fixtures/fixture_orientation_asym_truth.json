@@ -1,0 +1,105 @@
+{
+  "category": "humanoid",
+  "subcategory": "orientation_asym",
+  "expected_pose_type": "canonical",
+  "joints": {
+    "Hips": [
+      -0.024,
+      0.0312,
+      0.84
+    ],
+    "Spine": [
+      -0.024,
+      0.0312,
+      1.032
+    ],
+    "Chest": [
+      -0.024,
+      0.0312,
+      1.272
+    ],
+    "Neck": [
+      -0.024,
+      0.0312,
+      1.464
+    ],
+    "Head": [
+      -0.024,
+      0.0312,
+      1.6272
+    ],
+    "LeftUpperLeg": [
+      0.1296,
+      0.0312,
+      0.84
+    ],
+    "LeftLowerLeg": [
+      0.1296,
+      0.0312,
+      0.456
+    ],
+    "LeftFoot": [
+      0.1296,
+      0.0312,
+      0.072
+    ],
+    "RightUpperLeg": [
+      -0.1776,
+      0.0312,
+      0.84
+    ],
+    "RightLowerLeg": [
+      -0.1776,
+      0.0312,
+      0.456
+    ],
+    "RightFoot": [
+      -0.1776,
+      0.0312,
+      0.072
+    ],
+    "LeftShoulder": [
+      0.072,
+      0.0312,
+      1.32
+    ],
+    "LeftUpperArm": [
+      0.168,
+      0.0312,
+      1.32
+    ],
+    "LeftLowerArm": [
+      0.456,
+      0.0312,
+      1.32
+    ],
+    "LeftHand": [
+      0.744,
+      0.0312,
+      1.32
+    ],
+    "RightShoulder": [
+      -0.12,
+      0.0312,
+      1.32
+    ],
+    "RightUpperArm": [
+      -0.216,
+      0.0312,
+      1.32
+    ],
+    "RightLowerArm": [
+      -0.504,
+      0.0312,
+      1.32
+    ],
+    "RightHand": [
+      -0.792,
+      0.0312,
+      1.32
+    ]
+  },
+  "verification_rule": "Left(+X)=Red, Right(-X)=Green, Front(-Y)=Visor",
+  "mesh_height": 1.8,
+  "vertex_count": 2616
+}

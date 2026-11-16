@@ -1,0 +1,8 @@
+{
+  "category": "animal",
+  "subcategory": "biped_bird",
+  "expected_pose_type": "biped_creature",
+  "expected_router": "animal",
+  "mesh_height": 1.8,
+  "vertex_count": 1180
+}

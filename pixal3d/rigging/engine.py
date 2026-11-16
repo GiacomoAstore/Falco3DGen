@@ -1,0 +1,83 @@
+import time
+import os
+import psutil
+import trimesh
+import numpy as np
+from typing import Dict, Any, Union
+from .config import RiggingV2Config
+from .curve_skeleton import CurveSkeletonExtractor
+from .extremity_classifier import ExtremityClassifier
+from .joint_estimator import JointEstimator
+from .sdf_clamping import SDFClamper
+from .riggability_checker import RiggabilityChecker
+
+class RiggingEngineV2:
+    def __init__(self, config: RiggingV2Config = None):
+        self.config = config or RiggingV2Config()
+        self.skeleton_extractor = CurveSkeletonExtractor(self.config)
+        self.classifier = ExtremityClassifier(self.config)
+        self.estimator = JointEstimator(self.config)
+        self.clamper = SDFClamper(self.config)
+        self.checker = RiggabilityChecker(self.config)
+
+    def process_mesh(self, mesh_or_path: Union[str, trimesh.Trimesh]) -> Dict[str, Any]:
+        """
+        Executes Phase 2a pipeline on input mesh:
+        1. Curve Skeleton Extraction
+        2. Extremity Role Classification
+        3. Humanoid Joint Estimation with per-joint confidence
+        4. SDF Clamping (guaranteeing SDF <= -delta)
+        5. Riggability Check (Branch a, b, or c)
+        """
+        t0 = time.perf_counter()
+        process = psutil.Process(os.getpid())
+        mem_start = process.memory_info().rss / (1024 * 1024)
+
+        if isinstance(mesh_or_path, str):
+            loaded = trimesh.load(mesh_or_path)
+            if isinstance(loaded, trimesh.Scene):
+                mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
+            else:
+                mesh = loaded
+        else:
+            mesh = mesh_or_path
+
+        # 1. Geodesic curve skeleton
+        skeleton_data = self.skeleton_extractor.extract(mesh)
+        
+        # 2. Extremity classification
+        classification = self.classifier.classify(skeleton_data)
+        
+        # 3. Joint estimation with confidence
+        raw_joints_data = self.estimator.estimate(skeleton_data, classification)
+        
+        # 4. SDF Clamping inside volume of the oriented work mesh
+        clamped_data = self.clamper.clamp_joints(raw_joints_data["joints"], skeleton_data["mesh_work"])
+        
+        # 5. Riggability check (branch a/b/c)
+        riggability = self.checker.check(classification, clamped_data, skeleton_data["height"])
+
+        t1 = time.perf_counter()
+        mem_end = process.memory_info().rss / (1024 * 1024)
+
+        return {
+            "joints": clamped_data["joints"],
+            "confidences": raw_joints_data["confidences"],
+            "sdf_values": clamped_data["sdf_values"],
+            "all_inside_sdf": clamped_data["all_inside"],
+            "inside_pct": clamped_data["inside_pct"],
+            "classification": {
+                "num_primary_limbs": classification["num_primary_limbs"],
+                "missing_roles": classification["missing_roles"],
+                "appendages": [a["role"] for a in classification["appendages"]]
+            },
+            "riggability": riggability,
+            "runtime_ms": round((t1 - t0) * 1000.0, 2),
+            "memory_mb": round(max(0.0, mem_end - mem_start), 2),
+            "bounds": skeleton_data["bounds"],
+            "height": skeleton_data["height"]
+        }
+
+def estimate_humanoid_joints(mesh_or_path: Union[str, trimesh.Trimesh], config: RiggingV2Config = None) -> Dict[str, Any]:
+    engine = RiggingEngineV2(config)
+    return engine.process_mesh(mesh_or_path)

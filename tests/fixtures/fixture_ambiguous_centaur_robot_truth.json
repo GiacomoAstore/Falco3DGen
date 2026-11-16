@@ -1,0 +1,9 @@
+{
+  "category": "ambiguous",
+  "subcategory": "centaur_hybrid",
+  "expected_pose_type": "ambiguous",
+  "expected_router": "ambiguo: chiedi all'utente",
+  "mismatch_warning_expected": true,
+  "mesh_height": 1.8,
+  "vertex_count": 946
+}

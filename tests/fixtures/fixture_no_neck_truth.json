@@ -1,0 +1,94 @@
+{
+  "category": "humanoid",
+  "subcategory": "no_neck",
+  "expected_pose_type": "canonical",
+  "joints": {
+    "Hips": [
+      0.0,
+      0.0,
+      0.8491
+    ],
+    "Spine": [
+      0.0,
+      0.0,
+      1.0431
+    ],
+    "Chest": [
+      0.0,
+      0.0,
+      1.2857
+    ],
+    "Neck": [
+      0.0,
+      0.0,
+      1.3827
+    ],
+    "Head": [
+      0.0,
+      0.0,
+      1.5477
+    ],
+    "LeftUpperArm": [
+      0.1941,
+      0.0,
+      1.2857
+    ],
+    "LeftLowerArm": [
+      0.4852,
+      0.0,
+      1.2857
+    ],
+    "LeftHand": [
+      0.7763,
+      0.0,
+      1.2857
+    ],
+    "RightUpperArm": [
+      -0.1941,
+      0.0,
+      1.2857
+    ],
+    "RightLowerArm": [
+      -0.4852,
+      0.0,
+      1.2857
+    ],
+    "RightHand": [
+      -0.7763,
+      0.0,
+      1.2857
+    ],
+    "LeftUpperLeg": [
+      0.1553,
+      0.0,
+      0.8491
+    ],
+    "LeftLowerLeg": [
+      0.1553,
+      0.0,
+      0.4609
+    ],
+    "LeftFoot": [
+      0.1553,
+      0.0,
+      0.0728
+    ],
+    "RightUpperLeg": [
+      -0.1553,
+      0.0,
+      0.8491
+    ],
+    "RightLowerLeg": [
+      -0.1553,
+      0.0,
+      0.4609
+    ],
+    "RightFoot": [
+      -0.1553,
+      0.0,
+      0.0728
+    ]
+  },
+  "mesh_height": 1.8,
+  "vertex_count": 2054
+}

@@ -1,0 +1,94 @@
+{
+  "category": "humanoid",
+  "subcategory": "big_head",
+  "expected_pose_type": "canonical",
+  "joints": {
+    "Hips": [
+      -0.0,
+      -0.0,
+      0.4927
+    ],
+    "Spine": [
+      -0.0,
+      -0.0,
+      0.6436
+    ],
+    "Chest": [
+      -0.0,
+      -0.0,
+      0.8447
+    ],
+    "Neck": [
+      -0.0,
+      -0.0,
+      0.9955
+    ],
+    "Head": [
+      -0.0,
+      -0.0,
+      1.4179
+    ],
+    "LeftUpperArm": [
+      0.1508,
+      -0.0,
+      0.8447
+    ],
+    "LeftLowerArm": [
+      0.3218,
+      -0.0,
+      0.8447
+    ],
+    "LeftHand": [
+      0.5229,
+      -0.0,
+      0.8447
+    ],
+    "RightUpperArm": [
+      -0.1508,
+      -0.0,
+      0.8447
+    ],
+    "RightLowerArm": [
+      -0.3218,
+      -0.0,
+      0.8447
+    ],
+    "RightHand": [
+      -0.5229,
+      -0.0,
+      0.8447
+    ],
+    "LeftUpperLeg": [
+      0.1207,
+      -0.0,
+      0.4927
+    ],
+    "LeftLowerLeg": [
+      0.1207,
+      -0.0,
+      0.2615
+    ],
+    "LeftFoot": [
+      0.1207,
+      -0.0,
+      0.0402
+    ],
+    "RightUpperLeg": [
+      -0.1207,
+      -0.0,
+      0.4927
+    ],
+    "RightLowerLeg": [
+      -0.1207,
+      -0.0,
+      0.2615
+    ],
+    "RightFoot": [
+      -0.1207,
+      -0.0,
+      0.0402
+    ]
+  },
+  "mesh_height": 1.8,
+  "vertex_count": 2118
+}

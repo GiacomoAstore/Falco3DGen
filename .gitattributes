@@ -1,0 +1,28 @@
+# Set default behavior to automatically normalize line endings to LF in repository
+* text=auto
+
+# Docker, shell scripts and Unix configs must strictly use LF
+.dockerignore text eol=lf
+Dockerfile* text eol=lf
+*.sh text eol=lf
+*.bash text eol=lf
+
+# Python, JSON, YAML, Markdown
+*.py text
+*.json text
+*.yaml text
+*.yml text
+*.md text
+
+# Binary files
+*.glb binary
+*.gltf text
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.blend binary
+*.fbx binary
+*.onnx binary
+*.bin binary
+*.pth binary
+*.safetensors binary

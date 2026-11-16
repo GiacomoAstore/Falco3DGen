@@ -1,0 +1,9 @@
+{
+  "category": "humanoid",
+  "subcategory": "fused_monolith",
+  "expected_pose_type": "non_riggable",
+  "expected_rejection": true,
+  "reason": "Geometria monoblocco fusa, arti non separabili topologicamente",
+  "mesh_height": 1.8,
+  "vertex_count": 554
+}

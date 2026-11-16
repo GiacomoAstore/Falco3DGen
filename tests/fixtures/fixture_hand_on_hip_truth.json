@@ -1,0 +1,104 @@
+{
+  "category": "humanoid",
+  "subcategory": "hand_on_hip",
+  "expected_pose_type": "dynamic",
+  "joints": {
+    "Hips": [
+      0.1002,
+      0.168,
+      0.84
+    ],
+    "Spine": [
+      0.1002,
+      0.168,
+      1.032
+    ],
+    "Chest": [
+      0.1002,
+      0.168,
+      1.272
+    ],
+    "Neck": [
+      0.1002,
+      0.168,
+      1.464
+    ],
+    "Head": [
+      0.1002,
+      0.168,
+      1.6272
+    ],
+    "LeftUpperLeg": [
+      0.2538,
+      0.168,
+      0.84
+    ],
+    "LeftLowerLeg": [
+      0.2538,
+      0.168,
+      0.456
+    ],
+    "LeftFoot": [
+      0.2538,
+      0.168,
+      0.072
+    ],
+    "RightUpperLeg": [
+      -0.0534,
+      0.168,
+      0.84
+    ],
+    "RightLowerLeg": [
+      -0.0534,
+      0.168,
+      0.456
+    ],
+    "RightFoot": [
+      -0.0534,
+      0.168,
+      0.072
+    ],
+    "RightShoulder": [
+      0.0042,
+      0.168,
+      1.32
+    ],
+    "RightUpperArm": [
+      -0.0918,
+      0.168,
+      1.32
+    ],
+    "RightLowerArm": [
+      -0.2358,
+      -0.024,
+      1.2432
+    ],
+    "RightHand": [
+      -0.4278,
+      -0.264,
+      1.176
+    ],
+    "LeftShoulder": [
+      0.1962,
+      0.168,
+      1.32
+    ],
+    "LeftUpperArm": [
+      0.2922,
+      0.168,
+      1.32
+    ],
+    "LeftLowerArm": [
+      0.465,
+      0.168,
+      1.08
+    ],
+    "LeftHand": [
+      0.3114,
+      0.168,
+      0.888
+    ]
+  },
+  "mesh_height": 1.8,
+  "vertex_count": 2118
+}

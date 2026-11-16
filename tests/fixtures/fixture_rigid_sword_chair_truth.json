@@ -1,0 +1,8 @@
+{
+  "category": "object",
+  "subcategory": "rigid_chair",
+  "expected_pose_type": "static",
+  "expected_router": "object",
+  "mesh_height": 1.8,
+  "vertex_count": 400
+}
