@@ -1,0 +1,16 @@
+.git
+.gitignore
+__pycache__
+*.py[cod]
+*$py.class
+tmp/
+exports/
+hf_cache/
+.venv
+venv/
+.env
+*.blend
+*.blend1
+*.fbx
+*.glb
+autotune_cache.json

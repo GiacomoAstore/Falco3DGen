@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Output files
+output.glb
+autotune_cache.json
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Large artifacts & AI cache (DO NOT PUSH TO GIT - exceeds GitHub 100MB limit)
+tmp/
+hf_cache/
+exports/
+*.blend
+*.fbx
+*.glb
+*.safetensors
+*.pth
+*.bin
+*.onnx
+
