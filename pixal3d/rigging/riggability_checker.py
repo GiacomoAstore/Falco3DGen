@@ -68,14 +68,19 @@ class RiggabilityChecker:
                         "warnings": ["Modello identificato come quadrupede: rifiutato dall'estimatore umanoide."]
                     }
             else:
-                return {
-                    "branch": "c",
-                    "policy": "non_humanoid_prop",
-                    "reason": "Oggetto rigido/arredo: supporti verticali senza tronco umanoide.",
-                    "can_rig": False,
-                    "pinned_limbs": [],
-                    "warnings": ["Oggetto rigido: esportare come asset statico."]
-                }
+                has_humanoid_upper = (
+                    ("head" in classified or "head" in joints_data.get("joints", {})) and
+                    ("left_arm" in classified or "right_arm" in classified or "LeftUpperArm" in joints_data.get("joints", {}))
+                )
+                if not has_humanoid_upper:
+                    return {
+                        "branch": "c",
+                        "policy": "non_humanoid_prop",
+                        "reason": "Oggetto rigido/arredo: supporti verticali senza tronco umanoide.",
+                        "can_rig": False,
+                        "pinned_limbs": [],
+                        "warnings": ["Oggetto rigido: esportare come asset statico."]
+                    }
 
         # 3. Ground contact check: humanoid MUST have at least 1 ground contact
         if len(ground_tips) == 0:

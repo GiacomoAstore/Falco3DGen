@@ -1009,12 +1009,27 @@
 
             <div class="sidebar-section" id="rig-controls" style="display: none; border-top: 1px solid var(--border); padding-top: 1.25rem;">
                 <h3><i data-lucide="bone" style="width: 14px;"></i> Rigging &amp; Export (Unity / Blender)</h3>
+                
+                <!-- Flag Umanoide / Scheletro Esplicito -->
+                <div style="margin-bottom: 0.85rem; padding: 0.75rem 0.85rem; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm);">
+                    <label style="display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 0.82rem; color: #fff; cursor: pointer; user-select: none;">
+                        <span style="display: flex; align-items: center; gap: 0.4rem;">
+                            <i data-lucide="user-check" style="width: 16px; height: 16px; color: var(--primary);"></i>
+                            Considera come Umanoide
+                        </span>
+                        <input type="checkbox" id="force-humanoid-check" checked style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">
+                    </label>
+                    <div id="humanoid-flag-hint" style="font-size: 0.73rem; color: #a5b4fc; margin-top: 0.35rem; line-height: 1.35;">
+                        ✓ <strong>Attivo (Umanoide)</strong>: Monta lo scheletro Mecanim a 19 ossa per movimenti ed animazioni Unity/Blender. Disattiva per esportare come oggetto rigido / prop senza scheletro.
+                    </div>
+                </div>
+
                 <div class="control-group">
-                    <div class="input-wrapper">
+                    <div class="input-wrapper" style="display: none;">
                         <label>Rig Preset</label>
                         <select id="rig-type">
-                            <option value="auto" selected>Auto-Detect (AI Morphology)</option>
-                            <option value="humanoid">Humanoid (Unity Mecanim)</option>
+                            <option value="humanoid" selected>Humanoid (Unity Mecanim)</option>
+                            <option value="auto">Auto-Detect (AI Morphology)</option>
                             <option value="prop">Prop / Rigid Object</option>
                         </select>
                     </div>
@@ -1618,6 +1633,28 @@
             const loadMvBtn = document.getElementById('load-mv-example-btn');
             if (loadMvBtn) loadMvBtn.onclick = load4ViewExample;
 
+            // Flag Umanoide Toggle
+            const forceHumEl = document.getElementById('force-humanoid-check');
+            const humHintEl = document.getElementById('humanoid-flag-hint');
+            const animPresetEl = document.getElementById('anim-preset');
+            if (forceHumEl) {
+                forceHumEl.onchange = () => {
+                    if (forceHumEl.checked) {
+                        if (humHintEl) {
+                            humHintEl.innerHTML = "✓ <strong>Attivo (Umanoide)</strong>: Monta lo scheletro Mecanim a 19 ossa per movimenti ed animazioni Unity/Blender.";
+                            humHintEl.style.color = "#a5b4fc";
+                        }
+                        if (animPresetEl) animPresetEl.disabled = false;
+                    } else {
+                        if (humHintEl) {
+                            humHintEl.innerHTML = "○ <strong>Disattivato (Oggetto Rigido / Prop)</strong>: Nessuno scheletro montato, pivot calibrato alla base per Unity e Blender.";
+                            humHintEl.style.color = "#94a3b8";
+                        }
+                        if (animPresetEl) animPresetEl.disabled = true;
+                    }
+                };
+            }
+
             // Buttons
             document.getElementById('text-gen-btn').onclick = generateFromText;
             document.getElementById('text-prompt').addEventListener('keydown', (e) => {
@@ -2107,7 +2144,9 @@
                 showToast("Extract a 3D GLB mesh first.");
                 return;
             }
-            const rigType = document.getElementById('rig-type').value;
+            const forceHumanoidCheck = document.getElementById('force-humanoid-check');
+            const forceHumanoid = forceHumanoidCheck ? forceHumanoidCheck.checked : true;
+            const rigType = forceHumanoid ? 'humanoid' : 'prop';
             const animation = document.getElementById('anim-preset').value;
             const rigBtn = document.getElementById('rig-btn');
             rigBtn.disabled = true;
@@ -2119,6 +2158,7 @@
                     body: JSON.stringify({
                         glb_path: extractedGlbPath,
                         rig_type: rigType,
+                        force_humanoid: forceHumanoid,
                         animation: animation
                     })
                 });
@@ -2134,10 +2174,10 @@
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 let rigMsg = "Animated GLB, Unity FBX & Blender BLEND ready!";
-                if (data.resolved_rig_type === 'prop') {
-                    rigMsg = "Detected Rigid Object: Static Prop Unity FBX & Blender BLEND ready!";
+                if (data.resolved_rig_type === 'prop' || !forceHumanoid) {
+                    rigMsg = "Oggetto Rigido / Prop: asset statico Unity FBX & Blender BLEND pronto!";
                 } else {
-                    rigMsg = "Detected Articulated Humanoid: Mecanim Rig & Animated FBX ready!";
+                    rigMsg = "Umanoide Confermato: Scheletro Mecanim a 19 Ossa montato con successo!";
                 }
                 showToast(rigMsg);
             } catch (err) {

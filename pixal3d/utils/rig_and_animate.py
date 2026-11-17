@@ -47,8 +47,14 @@ def run_rig_and_animate(
     animation: str = "walk",
     joints_data: Optional[Dict] = None,
     timeout: int = 180,
+    force_humanoid: Optional[bool] = None,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
+    if force_humanoid is True:
+        rig_type = "humanoid"
+    elif force_humanoid is False:
+        rig_type = "prop"
+
     if rig_type not in VALID_RIG_TYPES:
         raise ValueError(f"Unsupported rig_type '{rig_type}'. Must be one of {VALID_RIG_TYPES}.")
     if animation not in VALID_ANIMATIONS:
@@ -71,7 +77,31 @@ def run_rig_and_animate(
     # 1. AI Morphology & Riggability Router
     morphology_info = {}
     resolved_rig_type = rig_type
-    if rig_type == "auto":
+
+    if force_humanoid is True or rig_type == "humanoid":
+        resolved_rig_type = "humanoid"
+        morphology_info = {
+            "branch": "forced_humanoid",
+            "policy": "user_override_humanoid",
+            "reason": "Flag Umanoide abilitato dall'utente: forzata generazione e montaggio dello scheletro Mecanim a 19 ossa.",
+            "can_rig": True
+        }
+        if joints_data is None:
+            try:
+                from pixal3d.rigging import estimate_humanoid_joints
+                engine_res = estimate_humanoid_joints(input_glb)
+                joints_data = engine_res.get("joints")
+            except Exception as exc:
+                print(f"[Rig & Animate] Joint estimation note: {exc}")
+    elif force_humanoid is False or rig_type == "prop":
+        resolved_rig_type = "prop"
+        morphology_info = {
+            "branch": "c",
+            "policy": "user_override_prop",
+            "reason": "Flag Umanoide disattivato dall'utente: esportazione come oggetto rigido statico senza scheletro.",
+            "can_rig": False
+        }
+    elif rig_type == "auto":
         try:
             from pixal3d.rigging import estimate_humanoid_joints
             engine_res = estimate_humanoid_joints(input_glb)
@@ -95,13 +125,6 @@ def run_rig_and_animate(
         except Exception as exc:
             print(f"[Rig & Animate] Auto-detection note: {exc}. Defaulting to humanoid.")
             resolved_rig_type = "humanoid"
-    elif rig_type == "humanoid" and joints_data is None:
-        try:
-            from pixal3d.rigging import estimate_humanoid_joints
-            engine_res = estimate_humanoid_joints(input_glb)
-            joints_data = engine_res.get("joints")
-        except Exception as exc:
-            print(f"[Rig & Animate] Joint estimation note: {exc}")
 
     joints_file = None
     if joints_data and resolved_rig_type == "humanoid":

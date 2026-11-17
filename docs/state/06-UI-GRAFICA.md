@@ -125,6 +125,14 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Sintesi multivista e generazione mesh 3D fotorealistica della Villa nel WebGL `<model-viewer>`.
   - Morphology Router ha classificato automaticamente la Villa come oggetto rigido statico (`Prop / Rigid Object`) senza scheletro bipedico, abilitando i download Unity FBX e Blender Scene.
 
+### 08. Collaudo Flag Umanoide con Scheletro a 19 Ossa e Animazione (`08_humanoid_flag_skeleton_e2e_verified.png`)
+![08_humanoid_flag_skeleton_e2e_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/08_humanoid_flag_skeleton_e2e_verified.png)
+- **Controlli e Flussi Verificati**:
+  - Nuovo controllo interattivo `#force-humanoid-check` ("Considera come Umanoide") con hint `#humanoid-flag-hint`.
+  - Flag abilitato dall'utente per imporre la natura umanoide dell'asset ed escludere i falsi positivi dei classificatori AI.
+  - Esecuzione di Blender headless con generazione e montaggio dell'armatura Mecanim a 19 ossa posizionate sui giunti 3D anatomici reali.
+  - Player 3D interattivo con ciclo di camminata attivo (`walk cycle`) e abilitazione dei download conformi a Unity (FBX animato) e Blender (`.blend` riggato).
+
 ---
 
 ## 7. Elementi Grafici Grezzi, Non Rifiniti o Difetti di Layout

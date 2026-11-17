@@ -654,6 +654,11 @@ async def api_rig_animate_export(request: Request):
     glb_ref = payload.get("glb_path") or ""
     rig_type = payload.get("rig_type", "auto")
     animation = payload.get("animation", "walk")
+    force_humanoid = payload.get("force_humanoid", None)
+    if force_humanoid is True:
+        rig_type = "humanoid"
+    elif force_humanoid is False:
+        rig_type = "prop"
 
     try:
         input_glb = _resolve_glb_input(glb_ref)
@@ -671,6 +676,7 @@ async def api_rig_animate_export(request: Request):
             prefix=job_prefix,
             rig_type=rig_type,
             animation=animation,
+            force_humanoid=force_humanoid,
         )
     except FileNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
