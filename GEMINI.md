@@ -14,3 +14,11 @@
 - **Ammessi da Terminale**: L'esecuzione di test algoritmici, pytest e unit test di qualsiasi modulo (es. calcolo metriche su fixture, validazione matematica di joint ed SDF) può avvenire da riga di comando per iterazione tecnica rapida.
 - **Resta Obbligatorio via Web UI (Chrome/Brave)**: Qualsiasi test di accettazione finale end-to-end (dalla generazione dell'immagine/testo fino all'export e al rigging dell'utente) deve essere eseguito direttamente tramite browser all'indirizzo `http://localhost:7860`.
 
+## 3. Aggiornamento Obbligatorio della Documentazione Post-Test UI
+- **Regola Obbligatoria**: Ogni volta che viene apportata una modifica sensata e sostanziale al codice (nuove funzionalità, correzioni di bug, modifiche alla pipeline o all'architettura) e **dopo che tale modifica è stata collaudata con successo direttamente sull'interfaccia utente (Web UI)** tramite browser Chrome/Brave secondo la Regola 1, l'assistente **DEVE aggiornare contestualmente i documenti di progetto opportuni**:
+  - `docs/state/`: aggiornare i documenti specialistici pertinenti (es. `04-PIPELINE.md` per cambiamenti di flusso/tempi, `05-FUNZIONI.md` per nuovi endpoint o cambi di stato, `07-EXPORT-BLENDER-UNITY.md` per parametri di export, `08-RIGGING-STATO.md` per il rigger, `11-LIMITI-NOTI-E-DEBITO.md` per bug risolti o nuovi debiti).
+  - `CHANGELOG.md`: registrare sinteticamente la modifica, la data e l'impatto nella sezione `[Unreleased]`.
+  - `docs/plans/`: aggiornare piani e Architecture Decision Records (ADR) se la modifica impatta decisioni strutturali o requisiti concordati.
+- **Vincolo di Completamento**: Nessun task o iterazione di codice può essere dichiarata conclusa se la documentazione corrispondente non riflette fedelmente il nuovo stato verificato.
+
+

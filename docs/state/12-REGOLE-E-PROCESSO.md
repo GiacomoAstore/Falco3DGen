@@ -21,6 +21,8 @@ $$\text{Analisi} \longrightarrow \text{Piano} \longrightarrow \text{Esecuzione} 
    - È vietato convalidare l'accettazione finale bypassando la UI con script backend o chiamate CLI isolate.
 2. **Deroga Tecnica per Test Algoritmici e Benchmark**:
    - È consentita da terminale l'esecuzione di test algoritmici, pytest e unit test di qualsiasi modulo (es. calcolo metriche su fixture, validazione matematica di joint, EDT ed SDF clamping) per consentire un'iterazione rapida di sviluppo senza overhead grafico.
+3. **Aggiornamento Obbligatorio della Documentazione Post-Test UI**:
+   - Ogni modifica sostanziale al codice convalidata su UI richiede l'aggiornamento immediato e contestuale dei documenti opportuni (`docs/state/`, `CHANGELOG.md` e `docs/plans/`), quale condizione vincolante per considerare concluso il task.
 
 ---
 
