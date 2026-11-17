@@ -78,17 +78,23 @@ La pipeline converte immagini singole (o generate via prompt testuale) in modell
 
 ---
 
-### Stage 7: Category Routing & Rigging Dispatch
-- **Implementazione**: `api_rig_animate_export()` in [app.py:554](file:///c:/Users/Utente/Downloads/Pixal3D/app.py#L554), convalidato tramite `pixal3d/rigging/riggability_checker.py`.
-- **Rami Operativi**:
-  1. **Ramo Umanoide Canonico/Dinamico**:
-     - *Legacy Engine*: invoca `blender --background --python pixal3d/utils/blender_rig_pipeline.py` generando armatura 19 ossa ed export multi-formato (`.glb`, `.blend`, `.fbx`).
-     - *V2 Engine*: `pixal3d/rigging/joint_estimator.py` calcola le posizioni anatomiche dei giunti con precisione sub-voxel (< 2.5% errore su canoniche), ma **lo skinning v2 non esiste** (la Fase 3 non è implementata).
-  2. **Ramo Non-Umanoide / Oggetto**:
-     - Viene bypassato il rigging; la mesh viene esportata come asset statico con pivot calcolato alla base d'appoggio.
-  3. **Ramo Animale / Creatura**:
-     - ADR-02 prevede UniRig; essendo assente, ricade attualmente sul fallback statico o produce rig errati se forzato sull'armatura bipede.
-- **Tempo Tipico**: 3.5s – 6.0s (per il lancio e l'esecuzione headless di Blender).
-- **Punto di Fallimento**:
-  - `Bone Heat Weighting: failed to find solution for one or more bones` (errore tipico di Blender quando mesh complesse presentano auto-intersezioni o maglie disconnesse).
-  - Cross-bleeding dei pesi arto-torace su pose con mani vicine al corpo.
+### Stage 7: Category Routing, Pose-Aware Rigging & Universal Export
+- **Implementazione**: `api_rig_animate_export()` in [app.py:644](file:///c:/Users/Utente/Downloads/Pixal3D/app.py#L644) e `run_rig_and_animate()` in [pixal3d/utils/rig_and_animate.py:43](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/rig_and_animate.py#L43).
+- **Rami Operativi Verificati (Auto-Detect AI Morphology)**:
+  1. **Ramo Umanoide Canonico/Dinamico (Pose-Aware Fitting)**:
+     - `RiggingEngineV2` (`pixal3d/rigging/engine.py`) esegue l'estrazione volumetrica del curve-skeleton, stima i 19 giunti anatomici sub-voxel e applica il clamping SDF difensivo.
+     - I giunti calcolati vengono serializzati in JSON e passati a Blender tramite `--joints_json`.
+     - `blender_rig_pipeline.py` normalizza i giunti in perfetto accordo metrico con i vertici della mesh ($Z \in [0, 1.80\text{m}]$), posizionando ciascun osso nella reale postura tridimensionale (eliminando la simmetria speculare cieca e adattandosi a braccia protese, mani sui fianchi e asimmetrie).
+     - La pesatura analitica gaussiana applica il vincolo **Zero-Bleed**: i vertici centrali del torso sono schermati dai gruppi di vertici delle braccia, evitando lacerazioni del torace.
+     - Genera clip procedurali di animazione (walk, run, idle, jump, wave, spin) ed esporta per Unity (`.fbx` Mecanim compatibile) e Blender (`.blend`).
+  2. **Ramo Oggetto Rigido / Prop**:
+     - `RiggabilityChecker` rileva topologie monoblocco, arredi o assenza di arti a contatto col suolo (`branch: "c"`).
+     - Viene impostato il pivot alla base d'appoggio $[0, 0, Z_{\min}]$, la gerarchia ossea complessa viene esclusa (Root/Pivot essenziali) e la mesh viene esportata come asset statico rigido (.fbx Generic e .blend) pronto per scene e motori di gioco.
+  3. **Ramo Creature / Animali**:
+     - I quadrupedi e i volatili vengono catalogati come non umanoidi ed esportati come modelli statici puliti o instradati su rig generici.
+- **Tempo Tipico**: 3.5s – 8.0s (inclusa stima giunti sub-voxel ed esecuzione headless Blender 4.0.2).
+- **Esportazioni Generate per Ciascun Job**:
+  - `*_animated.glb`: visualizzabile e animabile direttamente nel browser via `<model-viewer autoplay>`.
+  - `*_unity.fbx`: conforme standard Mecanim, Forward -Z, Up Y, scale units 1.0, texture embedded.
+  - `*_blender.blend`: file nativo Blender con texture compattate (`pack_all_images`).
+  - `*_manifest.json`: metadati completi di job, diagnosi di morfologia AI e metriche dei vertici.

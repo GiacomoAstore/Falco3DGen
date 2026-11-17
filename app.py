@@ -185,11 +185,12 @@ def init_models():
         pipeline.image_cond_model_shape_1024 = build_image_cond_model(IMAGE_COND_CONFIGS["shape_1024"])
         pipeline.image_cond_model_tex_1024 = build_image_cond_model(IMAGE_COND_CONFIGS["tex_1024"])
         
+        cond_attrs = ['image_cond_model_ss', 'image_cond_model_shape_512',
+                      'image_cond_model_shape_1024', 'image_cond_model_tex_1024']
         if LOW_VRAM:
             # Low-VRAM mode: models stay on CPU, loaded to GPU on-demand per stage.
             print("[NAF] Pre-downloading NAF upsampler weights (CPU only)...")
-            for attr in ['image_cond_model_ss', 'image_cond_model_shape_512',
-                         'image_cond_model_shape_1024', 'image_cond_model_tex_1024']:
+            for attr in cond_attrs:
                 m = getattr(pipeline, attr, None)
                 if m is not None and getattr(m, 'use_naf_upsample', False):
                     m._load_naf()
@@ -200,16 +201,14 @@ def init_models():
             # Standard mode: all models loaded to GPU at once.
             pipeline.low_vram = False
             pipeline.cuda()
-            pipeline.image_cond_model_ss.cuda()
-            pipeline.image_cond_model_shape_512.cuda()
-            pipeline.image_cond_model_shape_1024.cuda()
-            pipeline.image_cond_model_tex_1024.cuda()
+            for attr in cond_attrs:
+                getattr(pipeline, attr).cuda()
             print("[NAF] Pre-loading NAF upsampler model...")
-            for attr in ['image_cond_model_ss', 'image_cond_model_shape_512',
-                         'image_cond_model_shape_1024', 'image_cond_model_tex_1024']:
+            for attr in cond_attrs:
                 m = getattr(pipeline, attr, None)
                 if m is not None and getattr(m, 'use_naf_upsample', False):
                     m._load_naf()
+            print("[Pipeline] Standard mode (all models on GPU).")
                 
         print("[MoGe-2] Loading model for camera estimation...")
         if LOW_VRAM:
@@ -277,18 +276,189 @@ def get_camera_params_wild_moge(image_input: Union[str, Image.Image], device="cu
     )["distance_from_x"]
     return {'camera_angle_x': camera_angle_x, 'distance': distance, 'mesh_scale': mesh_scale}
 
-def _cleanup_old_tmp_files(max_age_sec: int = 3600):
-    """Remove temporary files older than max_age_sec from TMP_DIR to prevent disk bloat."""
-    now = time.time()
+# ============================================================================
+# Multi-View Geometry & Bundle Helpers
+# ============================================================================
+
+def build_c2w_matrix(azimuth_deg: float, elevation_deg: float, distance: float) -> np.ndarray:
+    """Generate 4x4 camera-to-world matrix following Blender/NeRF convention (Z-up)."""
+    azim = math.radians(azimuth_deg)
+    elev = math.radians(elevation_deg)
+    x = distance * math.sin(azim) * math.cos(elev)
+    y = -distance * math.cos(azim) * math.cos(elev)
+    z = distance * math.sin(elev)
+    pos = np.array([x, y, z], dtype=np.float32)
+    forward = -pos / (np.linalg.norm(pos) + 1e-8)
+    z_cam = -forward
+    up_world = np.array([0.0, 0.0, 1.0], dtype=np.float32)
+    if abs(np.dot(forward, up_world)) > 0.999:
+        up_world = np.array([0.0, 1.0, 0.0], dtype=np.float32)
+    x_cam = np.cross(forward, up_world)
+    x_cam /= (np.linalg.norm(x_cam) + 1e-8)
+    y_cam = np.cross(z_cam, x_cam)
+    y_cam /= (np.linalg.norm(y_cam) + 1e-8)
+    c2w = np.eye(4, dtype=np.float32)
+    c2w[:3, 0] = x_cam
+    c2w[:3, 1] = y_cam
+    c2w[:3, 2] = z_cam
+    c2w[:3, 3] = pos
+    return c2w
+
+def load_rgba_pil(image_input: Union[str, Image.Image], pipe) -> Image.Image:
+    """Read image as RGBA, matting it with rembg if no valid alpha channel."""
+    if isinstance(image_input, str):
+        im = Image.open(image_input)
+    else:
+        im = image_input
+    if im.mode == 'RGBA':
+        alpha = np.array(im.getchannel(3))
+        if not np.all(alpha == 255):
+            return im
+    # Matting
+    if pipe.low_vram:
+        pipe.rembg_model.to(pipe.device)
+    out = pipe.rembg_model(im.convert('RGB'))
+    if pipe.low_vram:
+        pipe.rembg_model.cpu()
+    return out.convert('RGBA')
+
+def build_views_bundle(views_list: List[Dict], pipe, device="cuda") -> dict:
+    """
+    Constructs views bundle for pipeline.run_mv() from list of dicts:
+    [{"image": PIL.Image or path, "azimuth": float, "elevation": float, "camera_angle_x": float, "distance": float, "name": str}]
+    """
+    ref_dist = float(views_list[0].get("distance", 3.0))
+    ref_cam_angle = float(views_list[0].get("camera_angle_x", 0.34906585))
+    mesh_scale = float(views_list[0].get("mesh_scale", 1.0))
+
+    c2w_matrices = []
+    cam_angles = []
+    cam_dists = []
+    rgba_images = []
+
+    for v in views_list:
+        im = load_rgba_pil(v["image"], pipe)
+        rgba_images.append(im)
+        dist = float(v.get("distance", ref_dist))
+        azim = float(v.get("azimuth", 0.0))
+        elev = float(v.get("elevation", 0.0))
+        c2w = build_c2w_matrix(azim, elev, dist)
+        c2w_matrices.append(c2w)
+        cam_angles.append(float(v.get("camera_angle_x", ref_cam_angle)))
+        cam_dists.append(dist)
+
+    transform_matrix = torch.tensor(np.array(c2w_matrices), dtype=torch.float32)[None]  # [1, V, 4, 4]
+    camera_angle_x = torch.tensor(cam_angles, dtype=torch.float32)[None]                # [1, V]
+    camera_distance = torch.tensor(cam_dists, dtype=torch.float32)[None]                # [1, V]
+
+    def to_cond(img, sz):
+        resized = img.resize((sz, sz), Image.Resampling.LANCZOS)
+        alpha = torch.tensor(np.array(resized.getchannel(3))).float() / 255.0
+        rgb = torch.tensor(np.array(resized.convert("RGB"))).permute(2, 0, 1).float() / 255.0
+        return rgb * alpha.unsqueeze(0)
+
+    images = {
+        512: torch.stack([to_cond(im, 512) for im in rgba_images], dim=0)[None],
+        1024: torch.stack([to_cond(im, 1024) for im in rgba_images], dim=0)[None],
+    }
+
+    return {
+        "images": images,
+        "camera_angle_x": camera_angle_x,
+        "camera_distance": camera_distance,
+        "transform_matrix": transform_matrix,
+        "mesh_scale": mesh_scale,
+        "view_names": [v.get("name", f"view_{i}") for i, v in enumerate(views_list)],
+    }
+
+def get_cache_status() -> Dict[str, Any]:
+    """Calculate disk usage in TMP_DIR and GPU VRAM statistics."""
+    total_bytes = 0
+    file_count = 0
     try:
-        for entry in os.scandir(TMP_DIR):
-            if entry.is_file() and (now - entry.stat().st_mtime) > max_age_sec:
+        for root, dirs, files in os.walk(TMP_DIR):
+            for f in files:
+                fp = os.path.join(root, f)
                 try:
-                    os.remove(entry.path)
+                    total_bytes += os.path.getsize(fp)
+                    file_count += 1
                 except OSError:
                     pass
     except OSError:
         pass
+
+    vram_alloc_mb = 0.0
+    vram_res_mb = 0.0
+    if torch.cuda.is_available():
+        vram_alloc_mb = round(torch.cuda.memory_allocated() / (1024 * 1024), 2)
+        vram_res_mb = round(torch.cuda.memory_reserved() / (1024 * 1024), 2)
+
+    return {
+        "tmp_size_mb": round(total_bytes / (1024 * 1024), 2),
+        "tmp_files_count": file_count,
+        "vram_allocated_mb": vram_alloc_mb,
+        "vram_reserved_mb": vram_res_mb,
+    }
+
+def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, Any]:
+    """Purge temporary disk files recursively from TMP_DIR and flush GPU memory."""
+    freed_disk_bytes = 0
+    now = time.time()
+    if scope in ("all", "disk"):
+        try:
+            for item in os.listdir(TMP_DIR):
+                item_path = os.path.join(TMP_DIR, item)
+                try:
+                    st = os.stat(item_path)
+                    if max_age_sec > 0 and (now - st.st_mtime) < max_age_sec:
+                        continue
+                    if os.path.isfile(item_path) or os.path.islink(item_path):
+                        sz = st.st_size
+                        os.remove(item_path)
+                        freed_disk_bytes += sz
+                    elif os.path.isdir(item_path):
+                        for root, dirs, files in os.walk(item_path, topdown=False):
+                            for f in files:
+                                fp = os.path.join(root, f)
+                                try:
+                                    freed_disk_bytes += os.path.getsize(fp)
+                                    os.remove(fp)
+                                except OSError:
+                                    pass
+                            for d in dirs:
+                                try:
+                                    os.rmdir(os.path.join(root, d))
+                                except OSError:
+                                    pass
+                        try:
+                            os.rmdir(item_path)
+                        except OSError:
+                            pass
+                except OSError:
+                    pass
+        except OSError:
+            pass
+
+    vram_freed_mb = 0.0
+    if scope in ("all", "vram") and torch.cuda.is_available():
+        mem_before = torch.cuda.memory_allocated()
+        gc.collect()
+        torch.cuda.empty_cache()
+        torch.cuda.ipc_collect()
+        mem_after = torch.cuda.memory_allocated()
+        vram_freed_mb = round(max(0.0, (mem_before - mem_after) / (1024 * 1024)), 2)
+
+    status = get_cache_status()
+    return {
+        "status": "ok",
+        "disk_freed_mb": round(freed_disk_bytes / (1024 * 1024), 2),
+        "vram_freed_mb": vram_freed_mb,
+        "cache_status": status,
+    }
+
+def _cleanup_old_tmp_files(max_age_sec: int = 3600):
+    """Remove temporary files older than max_age_sec from TMP_DIR to prevent disk bloat."""
+    purge_system_cache(scope="disk", max_age_sec=max_age_sec)
 
 def pack_state(shape_slat, tex_slat, res):
     state_data = {
@@ -457,6 +627,23 @@ async def api_text_to_image(request: Request):
         "file_path": out_path,
     })
 
+@app.post("/api/clean_cache")
+async def api_clean_cache(request: Request):
+    """Purge temporary disk files and flush GPU VRAM."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    scope = body.get("scope", "all")
+    res = await asyncio.to_thread(purge_system_cache, scope=scope)
+    return JSONResponse(res)
+
+@app.get("/api/cache_status")
+async def api_cache_status():
+    """Report temporary disk cache usage and GPU VRAM stats."""
+    status = await asyncio.to_thread(get_cache_status)
+    return JSONResponse(status)
+
 @app.post("/api/rig_animate_export")
 async def api_rig_animate_export(request: Request):
     try:
@@ -465,7 +652,7 @@ async def api_rig_animate_export(request: Request):
         return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
-    rig_type = payload.get("rig_type", "humanoid")
+    rig_type = payload.get("rig_type", "auto")
     animation = payload.get("animation", "walk")
 
     try:
@@ -473,7 +660,7 @@ async def api_rig_animate_export(request: Request):
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
-    job_prefix = f"pixal3d_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
+    job_prefix = f"falco3dgen_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
     work_dir = os.path.join(TMP_DIR, f"rig_{uuid.uuid4().hex[:8]}")
     try:
         res = await asyncio.to_thread(
@@ -490,12 +677,15 @@ async def api_rig_animate_export(request: Request):
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
 
+    manifest_data = res.get("manifest_data", {})
     return JSONResponse({
         "animated_glb_url": f"/exports/{os.path.basename(res['animated_glb'])}",
         "unity_fbx_url": f"/exports/{os.path.basename(res['unity_fbx'])}",
         "blender_blend_url": f"/exports/{os.path.basename(res['blender_blend'])}",
         "manifest_url": f"/exports/{os.path.basename(res['manifest'])}",
-        "manifest": res.get("manifest_data", {}),
+        "manifest": manifest_data,
+        "morphology_detection": manifest_data.get("morphology_detection", {}),
+        "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
     })
 
 @app.get("/progress")
@@ -514,29 +704,28 @@ async def progress_poll(request: Request):
 @spaces.GPU(duration=30)
 def preprocess(image: FileData) -> FileData:
     init_models()
-    img = Image.open(image["path"])
+    img_path = image["path"] if isinstance(image, dict) else str(image)
+    img = Image.open(img_path)
     processed = pipeline.preprocess_image(img)
     out_path = os.path.join(TMP_DIR, f"preprocessed_{int(time.time()*1000)}.png")
     processed.save(out_path)
     return FileData(path=out_path)
 
-@app.api()
-@spaces.GPU(duration=120)
-def generate_3d(
-    image: FileData, 
-    seed: int, 
+def _run_3d_generation(
+    views_list: List[Dict],
+    seed: int,
     resolution: int,
+    ss_sampling_steps: int = 12,
     ss_guidance_strength: float = 7.5,
     ss_guidance_rescale: float = 0.7,
-    ss_sampling_steps: int = 12,
     ss_rescale_t: float = 5.0,
+    shape_slat_sampling_steps: int = 12,
     shape_slat_guidance_strength: float = 7.5,
     shape_slat_guidance_rescale: float = 0.5,
-    shape_slat_sampling_steps: int = 12,
     shape_slat_rescale_t: float = 3.0,
+    tex_slat_sampling_steps: int = 12,
     tex_slat_guidance_strength: float = 1.0,
     tex_slat_guidance_rescale: float = 0.0,
-    tex_slat_sampling_steps: int = 12,
     tex_slat_rescale_t: float = 3.0,
     manual_fov: float = -1.0,
     fov_unit: str = "deg",
@@ -546,61 +735,118 @@ def generate_3d(
     _cleanup_old_tmp_files()
     _reset_progress(session_id)
     _update_progress("Preprocessing & Camera Estimation", 0, 1)
-    
+
     torch.manual_seed(seed)
     hr_resolution = int(resolution)
-    
-    img = Image.open(image["path"])
-    # Image is already preprocessed by /preprocess endpoint, use directly in memory
-    image_preprocessed = img
-    
-    if manual_fov > 0:
-        # Convert to radians based on unit
-        if fov_unit == "rad":
-            camera_angle_x = float(manual_fov)
-            fov_deg = math.degrees(manual_fov)
-        else:
-            camera_angle_x = math.radians(manual_fov)
-            fov_deg = float(manual_fov)
-        grid_point = torch.tensor([-1.0, 0.0, 0.0])
-        distance = distance_from_fov(
-            camera_angle_x, grid_point,
-            torch.tensor([0 - WILD_EXTEND_PIXEL, WILD_IMAGE_RESOLUTION - 1 + WILD_EXTEND_PIXEL]),
-            WILD_MESH_SCALE, WILD_IMAGE_RESOLUTION
-        )["distance_from_x"]
-        camera_params = {'camera_angle_x': camera_angle_x, 'distance': distance, 'mesh_scale': WILD_MESH_SCALE}
-        print(f"[Camera] Using manual FOV: {fov_deg:.2f}° ({camera_angle_x:.4f} rad), distance: {distance:.4f}")
-    else:
-        camera_params = get_camera_params_wild_moge(
-            image_preprocessed, device="cuda",
-            mesh_scale=WILD_MESH_SCALE, extend_pixel=WILD_EXTEND_PIXEL,
-            image_resolution=WILD_IMAGE_RESOLUTION,
-        )
-    _update_progress("Preprocessing & Camera Estimation", 1, 1)
-    
-    ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
-                           "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
-    shape_sampler_override = {"steps": shape_slat_sampling_steps, "guidance_strength": shape_slat_guidance_strength,
-                              "guidance_rescale": shape_slat_guidance_rescale, "rescale_t": shape_slat_rescale_t}
-    tex_sampler_override = {"steps": tex_slat_sampling_steps, "guidance_strength": tex_slat_guidance_strength,
-                            "guidance_rescale": tex_slat_guidance_rescale, "rescale_t": tex_slat_rescale_t}
 
-    pipeline_type = f"{hr_resolution}_cascade"
+    if not views_list:
+        raise ValueError("No input views provided for 3D generation.")
+
+    main_v = views_list[0]
+    main_img = main_v["image"]
+    if isinstance(main_img, str):
+        main_img = Image.open(main_img)
+
     mesh_list = None
     mesh = None
     try:
-        mesh_list, (shape_slat, tex_slat, res) = pipeline.run(
-            image_preprocessed,
-            camera_params=camera_params,
-            seed=seed,
-            sparse_structure_sampler_params=ss_sampler_override,
-            shape_slat_sampler_params=shape_sampler_override,
-            tex_slat_sampler_params=tex_sampler_override,
-            preprocess_image=False,
-            return_latent=True,
-            pipeline_type=pipeline_type,
-            max_num_tokens=CASCADE_MAX_NUM_TOKENS,
-        )
+        if len(views_list) == 1:
+            # Standard single-image pipeline (canonical Pixal3D high-fidelity path)
+            pil_img = main_img if isinstance(main_img, Image.Image) else Image.open(main_img)
+            if manual_fov > 0:
+                if fov_unit == "rad":
+                    camera_angle_x = float(manual_fov)
+                    fov_deg = math.degrees(manual_fov)
+                else:
+                    camera_angle_x = math.radians(manual_fov)
+                    fov_deg = float(manual_fov)
+                grid_point = torch.tensor([-1.0, 0.0, 0.0])
+                distance = distance_from_fov(
+                    camera_angle_x, grid_point,
+                    torch.tensor([0 - WILD_EXTEND_PIXEL, WILD_IMAGE_RESOLUTION - 1 + WILD_EXTEND_PIXEL]),
+                    WILD_MESH_SCALE, WILD_IMAGE_RESOLUTION
+                )["distance_from_x"]
+                camera_params = {'camera_angle_x': camera_angle_x, 'distance': distance, 'mesh_scale': WILD_MESH_SCALE}
+                print(f"[Camera] Using manual FOV: {fov_deg:.2f}° ({camera_angle_x:.4f} rad), distance: {distance:.4f}")
+            else:
+                camera_params = get_camera_params_wild_moge(
+                    pil_img, device="cuda",
+                    mesh_scale=WILD_MESH_SCALE, extend_pixel=WILD_EXTEND_PIXEL,
+                    image_resolution=WILD_IMAGE_RESOLUTION,
+                )
+            _update_progress("Preprocessing & Camera Estimation", 1, 1)
+
+            ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
+                                   "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
+            shape_sampler_override = {"steps": shape_slat_sampling_steps, "guidance_strength": shape_slat_guidance_strength,
+                                      "guidance_rescale": shape_slat_guidance_rescale, "rescale_t": shape_slat_rescale_t}
+            tex_sampler_override = {"steps": tex_slat_sampling_steps, "guidance_strength": tex_slat_guidance_strength,
+                                    "guidance_rescale": tex_slat_guidance_rescale, "rescale_t": tex_slat_rescale_t}
+
+            pipeline_type = f"{hr_resolution}_cascade"
+            mesh_list, (shape_slat, tex_slat, res) = pipeline.run(
+                pil_img,
+                camera_params=camera_params,
+                seed=seed,
+                sparse_structure_sampler_params=ss_sampler_override,
+                shape_slat_sampler_params=shape_sampler_override,
+                tex_slat_sampler_params=tex_sampler_override,
+                preprocess_image=False,
+                return_latent=True,
+                pipeline_type=pipeline_type,
+                max_num_tokens=CASCADE_MAX_NUM_TOKENS,
+            )
+        else:
+            main_rgba = load_rgba_pil(main_img, pipeline)
+            main_v["image"] = main_rgba
+
+            if manual_fov > 0:
+                if fov_unit == "rad":
+                    camera_angle_x = float(manual_fov)
+                    fov_deg = math.degrees(manual_fov)
+                else:
+                    camera_angle_x = math.radians(manual_fov)
+                    fov_deg = float(manual_fov)
+                grid_point = torch.tensor([-1.0, 0.0, 0.0])
+                distance = distance_from_fov(
+                    camera_angle_x, grid_point,
+                    torch.tensor([0 - WILD_EXTEND_PIXEL, WILD_IMAGE_RESOLUTION - 1 + WILD_EXTEND_PIXEL]),
+                    WILD_MESH_SCALE, WILD_IMAGE_RESOLUTION
+                )["distance_from_x"]
+                camera_params = {'camera_angle_x': camera_angle_x, 'distance': distance, 'mesh_scale': WILD_MESH_SCALE}
+                print(f"[Camera] Using manual FOV: {fov_deg:.2f}° ({camera_angle_x:.4f} rad), distance: {distance:.4f}")
+            else:
+                camera_params = get_camera_params_wild_moge(
+                    main_rgba, device="cuda",
+                    mesh_scale=WILD_MESH_SCALE, extend_pixel=WILD_EXTEND_PIXEL,
+                    image_resolution=WILD_IMAGE_RESOLUTION,
+                )
+
+            main_v["camera_angle_x"] = camera_params["camera_angle_x"]
+            main_v["distance"] = camera_params["distance"]
+            main_v["mesh_scale"] = camera_params["mesh_scale"]
+
+            views_bundle = build_views_bundle(views_list, pipeline)
+            _update_progress("Preprocessing & Camera Estimation", 1, 1)
+
+            ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
+                                   "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
+            shape_sampler_override = {"steps": shape_slat_sampling_steps, "guidance_strength": shape_slat_guidance_strength,
+                                      "guidance_rescale": shape_slat_guidance_rescale, "rescale_t": shape_slat_rescale_t}
+            tex_sampler_override = {"steps": tex_slat_sampling_steps, "guidance_strength": tex_slat_guidance_strength,
+                                    "guidance_rescale": tex_slat_guidance_rescale, "rescale_t": tex_slat_rescale_t}
+
+            pipeline_type = f"{hr_resolution}_cascade"
+            mesh_list, (shape_slat, tex_slat, res) = pipeline.run_mv(
+                views_bundle,
+                seed=seed,
+                sparse_structure_sampler_params=ss_sampler_override,
+                shape_slat_sampler_params=shape_sampler_override,
+                tex_slat_sampler_params=tex_sampler_override,
+                return_latent=True,
+                pipeline_type=pipeline_type,
+                max_num_tokens=CASCADE_MAX_NUM_TOKENS,
+            )
 
         mesh = mesh_list[0]
         state_path = pack_state(shape_slat, tex_slat, res)
@@ -668,6 +914,162 @@ def generate_3d(
         torch.cuda.empty_cache()
 
 @app.api()
+@spaces.GPU(duration=120)
+def generate_3d(
+    image: FileData, 
+    seed: int, 
+    resolution: int,
+    ss_guidance_strength: float = 7.5,
+    ss_guidance_rescale: float = 0.7,
+    ss_sampling_steps: int = 12,
+    ss_rescale_t: float = 5.0,
+    shape_slat_guidance_strength: float = 7.5,
+    shape_slat_guidance_rescale: float = 0.5,
+    shape_slat_sampling_steps: int = 12,
+    shape_slat_rescale_t: float = 3.0,
+    tex_slat_guidance_strength: float = 1.0,
+    tex_slat_guidance_rescale: float = 0.0,
+    tex_slat_sampling_steps: int = 12,
+    tex_slat_rescale_t: float = 3.0,
+    manual_fov: float = -1.0,
+    fov_unit: str = "deg",
+    session_id: str = "",
+    extra_images: Optional[List[FileData]] = None,
+    views_metadata: Optional[str] = "",
+) -> Dict:
+    img_path = image["path"] if isinstance(image, dict) else str(image)
+    views_list = [{
+        "image": img_path,
+        "azimuth": 0.0,
+        "elevation": 0.0,
+        "name": "front"
+    }]
+
+    if views_metadata:
+        try:
+            meta = json.loads(views_metadata)
+            frames = meta.get("frames", meta if isinstance(meta, list) else [])
+            for fr in frames:
+                if fr.get("name") == "front" or fr.get("azimuth", 0.0) == 0.0:
+                    continue
+                v_path = fr.get("path") or fr.get("file_path") or fr.get("image")
+                if v_path and os.path.exists(v_path):
+                    views_list.append({
+                        "image": v_path,
+                        "azimuth": float(fr.get("azimuth", 0.0)),
+                        "elevation": float(fr.get("elevation", 0.0)),
+                        "name": fr.get("name", f"view_{len(views_list)}")
+                    })
+        except Exception as e:
+            print(f"[Warning] Failed to parse views_metadata: {e}")
+
+    if extra_images and not views_metadata:
+        angles = [90.0, 180.0, 270.0]
+        names = ["right", "back", "left"]
+        for idx, extra_fd in enumerate(extra_images):
+            extra_path = extra_fd["path"] if isinstance(extra_fd, dict) else str(extra_fd)
+            if extra_path and os.path.exists(extra_path):
+                azim = angles[idx] if idx < len(angles) else (idx + 1) * 90.0
+                name = names[idx] if idx < len(names) else f"view_{idx+1}"
+                views_list.append({
+                    "image": extra_path,
+                    "azimuth": azim,
+                    "elevation": 0.0,
+                    "name": name
+                })
+
+    return _run_3d_generation(
+        views_list=views_list,
+        seed=seed,
+        resolution=resolution,
+        ss_sampling_steps=ss_sampling_steps,
+        ss_guidance_strength=ss_guidance_strength,
+        ss_guidance_rescale=ss_guidance_rescale,
+        ss_rescale_t=ss_rescale_t,
+        shape_slat_sampling_steps=shape_slat_sampling_steps,
+        shape_slat_guidance_strength=shape_slat_guidance_strength,
+        shape_slat_guidance_rescale=shape_slat_guidance_rescale,
+        shape_slat_rescale_t=shape_slat_rescale_t,
+        tex_slat_sampling_steps=tex_slat_sampling_steps,
+        tex_slat_guidance_strength=tex_slat_guidance_strength,
+        tex_slat_guidance_rescale=tex_slat_guidance_rescale,
+        tex_slat_rescale_t=tex_slat_rescale_t,
+        manual_fov=manual_fov,
+        fov_unit=fov_unit,
+        session_id=session_id,
+    )
+
+@app.post("/api/generate_multiview")
+async def api_generate_multiview(request: Request):
+    """Direct REST endpoint for multi-view 3D generation."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+    views_in = payload.get("views", [])
+    if not views_in:
+        return JSONResponse({"error": "views list is required."}, status_code=400)
+
+    views_list = []
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    for idx, v in enumerate(views_in):
+        img_ref = v.get("image") or v.get("path") or v.get("url") or ""
+        if img_ref.startswith("/tmp/"):
+            img_ref = os.path.join(TMP_DIR, os.path.basename(img_ref))
+        elif img_ref.startswith("/assets/"):
+            img_ref = os.path.join(base_dir, img_ref.lstrip("/"))
+        elif not os.path.isabs(img_ref):
+            candidate = os.path.join(base_dir, img_ref)
+            if os.path.exists(candidate):
+                img_ref = candidate
+        if not os.path.exists(img_ref):
+            return JSONResponse({"error": f"Image file not found: {img_ref}"}, status_code=400)
+        
+        views_list.append({
+            "image": img_ref,
+            "azimuth": float(v.get("azimuth", 0.0 if idx == 0 else 90.0 * idx)),
+            "elevation": float(v.get("elevation", 0.0)),
+            "name": v.get("name", f"view_{idx}")
+        })
+
+    seed = int(payload.get("seed", 42))
+    resolution = int(payload.get("resolution", 1024))
+    manual_fov = float(payload.get("manual_fov", -1.0))
+    fov_unit = payload.get("fov_unit", "deg")
+    session_id = payload.get("session_id", uuid.uuid4().hex[:8])
+
+    try:
+        res = await asyncio.to_thread(
+            _run_3d_generation,
+            views_list=views_list,
+            seed=seed,
+            resolution=resolution,
+            ss_sampling_steps=int(payload.get("ss_sampling_steps", 12)),
+            ss_guidance_strength=float(payload.get("ss_guidance_strength", 7.5)),
+            shape_slat_sampling_steps=int(payload.get("shape_slat_sampling_steps", 12)),
+            shape_slat_guidance_strength=float(payload.get("shape_slat_guidance_strength", 7.5)),
+            manual_fov=manual_fov,
+            fov_unit=fov_unit,
+            session_id=session_id,
+        )
+        render_urls = {}
+        for mode, fds in res.get("render_paths", {}).items():
+            render_urls[mode] = [f"/tmp/{os.path.basename(fd['path'] if isinstance(fd, dict) else fd.path)}" for fd in fds]
+
+        return JSONResponse({
+            "render_urls": render_urls,
+            "state_path": res.get("state_path"),
+            "camera_angle_x": res.get("camera_angle_x"),
+            "distance": res.get("distance"),
+            "session_id": session_id,
+        })
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+@app.api()
 @spaces.GPU(duration=240)
 def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, session_id: str = "") -> FileData:
     init_models()
@@ -723,6 +1125,54 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         gc.collect()
         torch.cuda.empty_cache()
 
+@app.get("/api/models")
+async def api_list_models():
+    """List 3D models available in exports/ and tmp/ for gallery carousel."""
+    models = []
+    seen = set()
+    
+    # Check exports/
+    if os.path.exists(EXPORTS_DIR):
+        for fname in sorted(os.listdir(EXPORTS_DIR), reverse=True):
+            if fname.lower().endswith((".glb", ".gltf")):
+                fpath = os.path.join(EXPORTS_DIR, fname)
+                try:
+                    st = os.stat(fpath)
+                    models.append({
+                        "id": fname,
+                        "name": fname,
+                        "url": f"/exports/{fname}",
+                        "size_bytes": st.st_size,
+                        "modified": st.st_mtime,
+                        "source": "exports"
+                    })
+                    seen.add(fname)
+                except OSError:
+                    pass
+                
+    # Check tmp/ for result_*.glb
+    if os.path.exists(TMP_DIR):
+        for fname in sorted(os.listdir(TMP_DIR), reverse=True):
+            if fname.lower().startswith("result_") and fname.lower().endswith(".glb") and fname not in seen:
+                fpath = os.path.join(TMP_DIR, fname)
+                try:
+                    st = os.stat(fpath)
+                    models.append({
+                        "id": fname,
+                        "name": fname,
+                        "url": f"/tmp/{fname}",
+                        "size_bytes": st.st_size,
+                        "modified": st.st_mtime,
+                        "source": "tmp"
+                    })
+                    seen.add(fname)
+                    if len(models) >= 30:
+                        break
+                except OSError:
+                    pass
+
+    return JSONResponse({"models": models, "count": len(models)})
+
 # Mount assets, tmp, and exports for direct access
 app.mount("/assets", StaticFiles(directory="assets"), name="assets")
 app.mount("/tmp", StaticFiles(directory=TMP_DIR), name="tmp")
@@ -731,7 +1181,7 @@ app.mount("/exports", StaticFiles(directory=EXPORTS_DIR), name="exports")
 if __name__ == "__main__":
     import sys
     import importlib.util
-    parser = argparse.ArgumentParser(description="Pixal3D Demo Server")
+    parser = argparse.ArgumentParser(description="Falco3DGen Demo Server")
     parser.add_argument("--low_vram", action="store_true",
                         help="Enable low-VRAM mode: models lazy-load to GPU per stage.")
     parser.add_argument("--bg_init", action="store_true",
@@ -759,4 +1209,4 @@ if __name__ == "__main__":
     else:
         init_models()
     
-    app.launch(server_name=args.host, server_port=args.port, show_error=True, share=args.share)
+    app.launch(server_name=args.host, server_port=args.port, show_error=True, share=args.share, allowed_paths=[TMP_DIR, EXPORTS_DIR])

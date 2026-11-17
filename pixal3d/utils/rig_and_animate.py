@@ -11,7 +11,7 @@ import subprocess
 from typing import Dict, Optional
 
 
-VALID_RIG_TYPES = ("humanoid", "prop")
+VALID_RIG_TYPES = ("auto", "humanoid", "prop")
 VALID_ANIMATIONS = ("walk", "run", "idle", "jump", "wave", "spin")
 
 
@@ -43,8 +43,9 @@ def run_rig_and_animate(
     output_dir: str,
     exports_dir: Optional[str] = None,
     prefix: str = "pixal3d_asset",
-    rig_type: str = "humanoid",
+    rig_type: str = "auto",
     animation: str = "walk",
+    joints_data: Optional[Dict] = None,
     timeout: int = 180,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
@@ -66,6 +67,51 @@ def run_rig_and_animate(
         raise FileNotFoundError(f"Missing Blender pipeline script: {pipeline_script}")
 
     os.makedirs(output_dir, exist_ok=True)
+
+    # 1. AI Morphology & Riggability Router
+    morphology_info = {}
+    resolved_rig_type = rig_type
+    if rig_type == "auto":
+        try:
+            from pixal3d.rigging import estimate_humanoid_joints
+            engine_res = estimate_humanoid_joints(input_glb)
+            riggability = engine_res.get("riggability", {})
+            can_rig = bool(riggability.get("can_rig", False))
+            branch = riggability.get("branch", "c")
+            morphology_info = {
+                "branch": branch,
+                "policy": riggability.get("policy", ""),
+                "reason": riggability.get("reason", ""),
+                "can_rig": can_rig,
+                "pinned_limbs": riggability.get("pinned_limbs", []),
+                "num_primary_limbs": riggability.get("num_primary_limbs", 0),
+            }
+            if can_rig and branch in ("a", "b"):
+                resolved_rig_type = "humanoid"
+                if joints_data is None:
+                    joints_data = engine_res.get("joints")
+            else:
+                resolved_rig_type = "prop"
+        except Exception as exc:
+            print(f"[Rig & Animate] Auto-detection note: {exc}. Defaulting to humanoid.")
+            resolved_rig_type = "humanoid"
+    elif rig_type == "humanoid" and joints_data is None:
+        try:
+            from pixal3d.rigging import estimate_humanoid_joints
+            engine_res = estimate_humanoid_joints(input_glb)
+            joints_data = engine_res.get("joints")
+        except Exception as exc:
+            print(f"[Rig & Animate] Joint estimation note: {exc}")
+
+    joints_file = None
+    if joints_data and resolved_rig_type == "humanoid":
+        joints_file = os.path.join(output_dir, f"{prefix}_joints.json")
+        try:
+            with open(joints_file, "w", encoding="utf-8") as jf:
+                json.dump({"joints": joints_data}, jf, indent=2)
+        except Exception:
+            joints_file = None
+
     cmd = [
         blender_bin,
         "--background",
@@ -82,10 +128,12 @@ def run_rig_and_animate(
         "--prefix",
         prefix,
         "--rig_type",
-        rig_type,
+        resolved_rig_type,
         "--animation",
         animation,
     ]
+    if joints_file and os.path.isfile(joints_file):
+        cmd.extend(["--joints_json", os.path.abspath(joints_file)])
 
     proc = subprocess.run(
         cmd,
@@ -117,6 +165,9 @@ def run_rig_and_animate(
             manifest_data = json.load(f)
     except Exception:
         pass
+
+    manifest_data["morphology_detection"] = morphology_info
+    manifest_data["resolved_rig_type"] = resolved_rig_type
 
     result_paths = dict(expected_files)
     if exports_dir:

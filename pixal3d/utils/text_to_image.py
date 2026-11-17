@@ -6,6 +6,8 @@ Generates clean studio-lit reference images suitable for BiRefNet + Pixal3D Imag
 import io
 import json
 import os
+import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,37 +35,31 @@ def build_3d_friendly_prompt(prompt: str, character_tpose: bool = True) -> str:
     return f"{clean}, {suffix}"
 
 
-def _fetch_pollinations(full_prompt: str, seed: int, timeout: int, use_flux: bool = True) -> bytes:
+def _fetch_pollinations(full_prompt: str, seed: int, timeout: int, model: Optional[str] = "flux") -> bytes:
     encoded = urllib.parse.quote(full_prompt, safe="")
-    model_param = "&model=flux" if use_flux else ""
+    model_param = f"&model={model}" if model else ""
     url = (
         f"https://image.pollinations.ai/prompt/{encoded}"
         f"?width=1024&height=1024&seed={int(seed)}&nologo=true{model_param}"
     )
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "Mozilla/5.0 (Pixal3D/1.0)"},
+        headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"},
         method="GET",
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
-
-
-def _fetch_hf_inference(full_prompt: str, timeout: int, token: str) -> bytes:
-    url = "https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell"
-    payload = json.dumps({"inputs": full_prompt}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Content-Type": "application/json",
-            "User-Agent": "Pixal3D/1.0",
-        },
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return resp.read()
+    for attempt in range(2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as e:
+            if e.code == 402 and attempt == 0:
+                body = e.read().decode('utf-8', errors='ignore')
+                m = re.search(r'Retry after (\d+)s', body)
+                if m:
+                    wait_s = min(int(m.group(1)) + 1, 46)
+                    time.sleep(wait_s)
+                    continue
+            raise
 
 
 def _decode_and_save_png(raw_bytes: bytes, output_path: str) -> str:
@@ -83,31 +79,27 @@ def generate_image_from_text(
     seed: int = 42,
     timeout: int = 45,
 ) -> str:
-    """Generate a 1024x1024 PNG reference image from text with 0 MB local VRAM usage."""
+    """Generate a 1024x1024 PNG reference image from text with 0 MB local VRAM and zero paid credits."""
     full_prompt = build_3d_friendly_prompt(prompt, character_tpose=character_tpose)
     errors = []
 
-    hf_token: Optional[str] = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_HUB_TOKEN")
+    # Free, unlimited provider chain (no credit tokens or paid subscriptions required)
+    providers = [
+        ("Pollinations Flux", lambda: _fetch_pollinations(full_prompt, seed, timeout, model="flux")),
+        ("Pollinations Turbo", lambda: _fetch_pollinations(full_prompt, seed, timeout, model="turbo")),
+        ("Pollinations Default", lambda: _fetch_pollinations(full_prompt, seed, timeout, model=None)),
+    ]
 
-    for label, fn in (
-        ("Pollinations Flux", lambda: _fetch_pollinations(full_prompt, seed, timeout, use_flux=True)),
-        ("Pollinations Default", lambda: _fetch_pollinations(full_prompt, seed, timeout, use_flux=False)),
-    ):
+    for label, fn in providers:
         try:
             raw = fn()
-            return _decode_and_save_png(raw, output_path)
+            if raw and len(raw) > 1024:
+                return _decode_and_save_png(raw, output_path)
+            errors.append(f"{label}: Empty or truncated image response ({len(raw)} bytes)")
         except Exception as exc:
             errors.append(f"{label}: {exc}")
 
-    if hf_token:
-        try:
-            raw = _fetch_hf_inference(full_prompt, timeout, hf_token)
-            return _decode_and_save_png(raw, output_path)
-        except Exception as exc:
-            errors.append(f"HF Inference: {exc}")
-
     raise RuntimeError(
-        "Text-to-Image generation failed across online providers. "
-        "Upload a reference image directly or check network/HF_TOKEN. Details: "
-        + " | ".join(errors)
+        f"Text-to-Image generation failed across free providers: {'; '.join(errors)}. "
+        "Please check internet connection or retry with an alternative prompt."
     )

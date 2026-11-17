@@ -5,7 +5,34 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
-## [Unreleased] - Snapshot di Documentazione di Stato (Branch `docs/state-snapshot`) - 2026-11-17
+## [Unreleased] - Pipeline Universale 3D, Riconoscimento Morfologia, Rigger Posa-Reale e Cache Purge - 2026-11-17
+### Aggiunto
+- **Meccanismo di Purge Cache Multi-Livello**:
+  - Funzione backend `purge_system_cache(scope, max_age_sec)` in `app.py` che scansiona ed elimina ricorsivamente file e cartelle orfane (`render_*.jpg`, `state_*.npz`, `rig_*`, `_progress/`) in `TMP_DIR`.
+  - Flush memoria GPU VRAM con `gc.collect()`, `torch.cuda.empty_cache()` e `torch.cuda.ipc_collect()`.
+  - Nuovi endpoint REST: `POST /api/clean_cache` e `GET /api/cache_status`.
+  - Controlli utente nell'header della Web UI: pulsante `#btn-clear-cache` ("Purge Cache") e badge dinamico con dimensione occupata in MB.
+- **Text-to-Image Illimitato e Gratuito (Zero Crediti)**:
+  - Eliminazione dei fallback su endpoint HuggingFace a pagamento con token di fatturazione (che sollevavano HTTP 402 "Payment Required").
+  - Catena multi-provider gratuita con gestione intelligente dei cooldown e retry su Pollinations (Flux, Turbo, Default).
+- **Router Intelligente di Riconoscimento Morfologia (Mobile vs Rigido)**:
+  - Opzione default `Auto-Detect (AI Morphology)` nel dropdown `#rig-type` della Web UI.
+  - Routing algoritmico basato su `RiggingEngineV2`:
+    - Riconosce automaticamente oggetti rigidi / arredi / prop (`branch: "c"`), impostando il pivot alla base $[0, 0, Z_{\min}]$, azzerando l'armatura e generando asset statici per Unity (`.fbx` Generic) e Blender (`.blend`).
+    - Riconosce personaggi articolati umanoidi (`branch: "a"` e `"b"`), calcolando i giunti 3D precisi e passando alla scheletrizzazione.
+- **Correzione Posizione Scheletro (Pose-Aware Fitting)**:
+  - Eliminazione delle stazioni e percentuali fisse cieche in `blender_rig_pipeline.py`.
+  - Supporto per l'argomento `--joints_json` in `blender_rig_pipeline.py`.
+  - Normalizzazione geometrica coerente dei giunti 3D calcolati sul volume reale della mesh (allineamento sub-millimetrico a coordinate e vertici Blender).
+  - Gestione pose dinamiche e asimmetriche (es. braccio proteso in avanti, mano sul fianco, gamba flessa) con posizionamento indipendente di ciascun osso.
+  - Mascheratura Zero-Bleed: isolamento dei pesi delle ossa delle braccia rispetto ai vertici centrali del torso per prevenire strappi della geometria.
+- **Suite di Test E2E Web UI via Chrome CDP**:
+  - Script di collaudo `tests/test_ui_acceptance.js` che pilota headless Chrome CDP su porta 9225, validando status pill, cache purge, Text-to-Image, auto-detect rigging e verifica download FBX/BLEND.
+  - Screenshot di validazione salvato in `docs/state/screenshots/05_e2e_acceptance_verified.png`.
+
+---
+
+## [Snapshot-Docs] - Snapshot di Documentazione di Stato (Branch `docs/state-snapshot`) - 2026-11-17
 ### Aggiunto
 - Suite completa di 14 documenti descrittivi dello stato attuale del sistema in `docs/state/`:
   - `00-INDICE.md`: Mappa e sitemap dei documenti.

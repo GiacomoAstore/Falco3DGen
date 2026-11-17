@@ -15,6 +15,7 @@ services:
       NVIDIA_VISIBLE_DEVICES: "all"
       NVIDIA_DRIVER_CAPABILITIES: "compute,utility,graphics"
     volumes:
+      - .:/app
       - ./exports:/app/exports
       - ./tmp:/app/tmp
       - ./hf_cache:/root/.cache/huggingface

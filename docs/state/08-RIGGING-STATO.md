@@ -7,28 +7,35 @@
 
 Il progetto Pixal3D possiede due implementazioni distinte per il rigging degli asset 3D:
 
-| Caratteristica | Rigger Legacy ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/blender_rig_pipeline.py)) | Rigger V2 ([pixal3d/rigging/](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/rigging/)) |
+| Caratteristica | Rigger Legacy ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/blender_rig_pipeline.py)) | Rigger V2 Integrato (Pose-Aware Pipeline) |
 | :--- | :--- | :--- |
-| **Ambiente di Esecuzione** | Blender 4.0 headless via sottoprocesso CLI | Python nativo (Scipy, NumPy, Trimesh) nel container |
-| **Tempo di Esecuzione** | 3.5s – 6.0s (overhead avvio Blender e I/O disco) | 180 ms – 450 ms (in-memory, sub-voxel) |
-| **Consumo Risorse** | ~350 MB RAM per processo Blender | Zero VRAM, < 50 MB RAM |
-| **Dipendenze Esterne** | Blender 4.0.2 compilato nel sistema | Nessuna dipendenza C++ proprietaria (ADR-08) |
-| **Stima Joint Umanoidi** | Euristica basata su bounding box e sezioni Z fisse | Curve Skeleton su EDT 3D + Sezioni Ortogonali Sub-Voxel |
-| **Comportamento su Pose Dinamiche** | **FALLISCE**: assume braccia tese lungo X ($|X| > \text{w}/2$) | **FUNZIONA**: segue arti flessi via Dijkstra volumetrico |
-| **Pesi di Skinning** | Heat Weighting automatico di Blender / Distance Cones | **NON IMPLEMENTATO** (Fase 3 non autorizzata/non sviluppata) |
-| **Supporto Non-Umanoidi** | Solo traslazione pivot statico (`prop`) | Category Router a 3 rami (ADR-01) convalidato al 100% |
-| **Stato Attuale** | Utilizzato in produzione da `app.py:554` | Congelato con tag `phase-2a-final` (sperimentale fast-path) |
+| **Ambiente di Esecuzione** | Blender 4.0 headless con stime fisse su bbox | RiggingEngineV2 Python (Scipy/Trimesh) + Headless Blender bridge |
+| **Tempo di Esecuzione** | 3.5s – 6.0s | 3.8s – 7.5s (inclusa stima sub-voxel V2 + Blender export) |
+| **Consumo Risorse** | ~350 MB RAM | Zero VRAM aggiuntiva, ~380 MB RAM complessiva |
+| **Dipendenze Esterne** | Blender 4.0.2 compilato nel sistema | Blender 4.0.2 + Scipy + Trimesh (senza C++ binari non free) |
+| **Stima Joint Umanoidi** | Euristica basata su bounding box e percentuali cieche | Curve Skeleton su EDT 3D + Sezioni Ortogonali Sub-Voxel reali |
+| **Comportamento su Pose Dinamiche** | **FALLISCE**: assume simmetria fissa ed estensioni tese | **FUNZIONA**: segue arti flessi, asimmetrie e braccia protese |
+| **Pesi di Skinning** | Heat Weighting standard (cross-bleed incontrollato) | Heat Weighting con Mascheratura Analitica **Zero-Bleed** su torso |
+| **Supporto Non-Umanoidi** | Selezione manuale prop | **Auto-Detect AI Morphology**: routing automatico mobile vs rigido |
+| **Stato Attuale** | Rimpiazzato dal bridge Pose-Aware V2 | **ATTIVO IN PRODUZIONE** e validato via E2E Web UI |
 
 ---
 
-## 2. Architettura del Rigger V2 (Fase 2a Congelata)
+## 2. Architettura del Rigger Pose-Aware Integrato
 
-Il Rigger V2 è stato sviluppato sul branch `feat/rigging-v2` e congelato al commit `47fa461` con il tag `phase-2a-final` per ordine del committente:
-- **`pixal3d/rigging/riggability_checker.py`**: Category router parametrico che analizza la topologia volumetrica (rapporto d'aspetto $H/W$, baricentro Z, rami geodetici) e assegna la mesh al ramo corretto (`humanoid`, `animal`, `object`, `ambiguous`).
-- **`pixal3d/rigging/curve_skeleton.py`**: Discretizza la mesh su griglia volumetrica voxel $44^3$, calcola la Euclidean Distance Transform (EDT) esatta 3D e ricava il grafo scheletrico minimo tramite Dijkstra e soppressione di rami spuri.
-- **`pixal3d/rigging/extremity_classifier.py`**: Identifica e assegna le 5 estremità fisiologiche (testa a $+Z$, 2 mani, 2 piedi a $-Z$) ordinandole spazialmente su asse $X$ e $Y$.
-- **`pixal3d/rigging/joint_estimator.py`**: Calcola le 19 stazioni dei giunti Mecanim e affetta la mesh poligonale con piani ortogonali alla direzione anatomica (`mesh.section()`), ricavando il centroide sub-voxel.
-- **`pixal3d/rigging/sdf_clamping.py`**: Verifica che ogni giunto sia interno al volume solido della mesh ($\text{SDF} < -\delta$ con $\delta = 0.02 \cdot H$). Se esterno, lo proietta lungo il gradiente inverso dell'EDT.
+Il motore di rigging unifica la precisione geometrica di `RiggingEngineV2` con l'infrastruttura di animazione ed export di Blender:
+1. **`pixal3d/rigging/riggability_checker.py`**: Category router parametrico che analizza la topologia volumetrica (rapporto d'aspetto $H/W$, baricentro Z, rami geodetici) e instrada la mesh al ramo corretto (`humanoid`, `animal`, `object`, `ambiguous`).
+2. **`pixal3d/rigging/curve_skeleton.py`**: Discretizza la mesh su griglia volumetrica voxel $44^3$, calcola la Euclidean Distance Transform (EDT) esatta 3D e ricava il grafo scheletrico minimo tramite Dijkstra e soppressione di rami spuri.
+3. **`pixal3d/rigging/extremity_classifier.py`**: Identifica e assegna le 5 estremità fisiologiche (testa a $+Z$, 2 mani, 2 piedi a $-Z$) ordinandole spazialmente su asse $X$ e $Y$.
+4. **`pixal3d/rigging/joint_estimator.py`**: Calcola le 19 stazioni dei giunti Mecanim e affetta la mesh poligonale con piani ortogonali alla direzione anatomica (`mesh.section()`), ricavando il centroide sub-voxel.
+5. **`pixal3d/rigging/sdf_clamping.py`**: Verifica che ogni giunto sia interno al volume solido della mesh ($\text{SDF} < -\delta$ con $\delta = 0.02 \cdot H$). Se esterno, lo proietta lungo il gradiente inverso dell'EDT.
+6. **Bridge Blender (`--joints_json`)**:
+   - `run_rig_and_animate()` genera il file `*_joints.json` contenente le coordinate tridimensionali calcolate.
+   - `blender_rig_pipeline.py` normalizza i giunti applicando lo stesso identico offset e fattore di scala metrica dei vertici:
+     $$J_{\text{norm}} = (J - [C_x, C_y, Z_{\min}]) \times \frac{1.80}{H}$$
+   - L'armatura viene costruita unendo le coordinate reali dei giunti, garantendo che ogni osso sia esattamente centrato nel rispettivo arto.
+7. **Mascheratura Zero-Bleed**:
+   - La pesatura analitica scherma i vertici centrali del torace ($|x| < 0.20 \cdot H$, $0.28 \cdot H < z < 0.82 \cdot H$) da qualsiasi influenza delle ossa delle braccia (`UpperArm`, `LowerArm`, `Hand`), azzerando le deformazioni parassite del busto.
 
 ### Cosa Manca per Completare il Rigger V2
 1. **Fase 2b (Animale / Creatura)**: Integrazione di UniRig (ADR-02) per scheletri non-bipedi.

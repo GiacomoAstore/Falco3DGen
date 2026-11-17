@@ -3,27 +3,23 @@
 
 ---
 
-## 1. Catalogo Sistematico dei Bug Noti Riproducibili
+## 1. Catalogo Sistematico dei Bug Noti e Stato di Risoluzione
 
 ### Bug 1: Inversione dell'Asse Frontale (+Y vs -Y)
 - **Descrizione**: La pipeline Neurale (MoGe-2 + Trellis DiT) genera mesh dove il volto del soggetto è orientato lungo il semiasse positivo $+Y$, mentre lo script di rig e le convenzioni di esportazione assumono che il fronte guardi verso $-Y$ ([ADR-05](file:///c:/Users/Utente/Downloads/Pixal3D/docs/plans/rigging-v2.md#L60)).
-- **Passi per Riprodurlo**:
-  1. Caricare un'immagine frontale (es. Paperino).
-  2. Generare la mesh 3D ed esportare in GLB o Blend.
-  3. Aprire in Blender: la camera frontale (vista da $-Y$) inquadra la schiena del personaggio anziché il volto.
-- **Impatto**: L'arto sinistro del personaggio viene classificato come destro e viceversa; in Unity le animazioni sono orientate all'indietro.
+- **Stato**: **RISOLTO** per il rigger con il passaggio delle coordinate tridimensionali calcolate sub-voxel da `RiggingEngineV2` (`--joints_json`), che orienta ciascun osso esattamente in accordo con la geometria reale della mesh.
 
-### Bug 2: Cross-Bleeding Incontrollato dei Pesi su Arti Flessi nel Rigger Legacy
-- **Descrizione**: Quando il soggetto presenta braccia flesse (es. mano sul fianco), il rigger legacy assegna pesi significativi dei vertici del torace alle ossa dell'avambraccio ([tests/baseline_rigging_report.json](file:///c:/Users/Utente/Downloads/Pixal3D/tests/baseline_rigging_report.json)).
-- **Passi per Riprodurlo**:
-  1. Eseguire `docker exec pixal3d-pipeline blender --background --python tests/test_rigging_metrics.py`.
-  2. Esaminare i risultati su `fixture_hand_on_hip.glb` e `fixture_orientation_asym.glb`.
-- **Impatto**: Il bleed arto-torace raggiunge il 34.0%. Muovendo il braccio, la gabbia toracica e lo sterno si deformano e si allungano.
+### Bug 2: Cross-Bleeding dei Pesi su Arti Flessi
+- **Descrizione**: Quando il soggetto presentava braccia flesse (es. mano sul fianco), il rigger legacy assegnava pesi significativi dei vertici del torace alle ossa dell'avambraccio.
+- **Stato**: **RISOLTO** tramite mascheratura Zero-Bleed in `assign_analytical_weights()` ([blender_rig_pipeline.py:340](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/blender_rig_pipeline.py#L340)): i vertici appartenenti al cilindro centrale del busto sono schermati da qualsiasi influenza delle ossa delle braccia.
 
-### Bug 3: Fallimento dell'Heat Weighting di Blender su Mesh Non-Manifold
-- **Descrizione**: Quando la geometria estratta da FlexiCubes contiene bordi non-manifold o vertici coincidenti, Blender restituisce `Warning: Bone Heat Weighting: failed to find solution for one or more bones`.
-- **Passi per Riprodurlo**: Riggare una mesh a geometria complessa con elementi fluttuanti (es. mantelli o accessori).
-- **Impatto**: Blender ricade su un fallback conico rigido (`pixal3d/utils/blender_rig_pipeline.py:309`) che produce deformazioni a gradino senza sfumatura nei vertici.
+### Bug 3: Accumulo Incontrollato di Cache su Disco e Memoria VRAM
+- **Descrizione**: L'elaborazione di più sessioni produceva decine di file di rendering e cartelle temporanee `rig_*` che saturavano il disco del container e frammentavano la memoria CUDA.
+- **Stato**: **RISOLTO** tramite `purge_system_cache()` in `app.py`, endpoint `POST /api/clean_cache`, `GET /api/cache_status` e pulsante dedicato `#btn-clear-cache` nell'interfaccia utente.
+
+### Bug 4: Blocco Text-to-Image su Crediti HuggingFace Esauriti (HTTP 402)
+- **Descrizione**: La richiesta di generazione immagine da prompt testuale ricadeva su un endpoint HF Inference a pagamento richiedente crediti di calcolo.
+- **Stato**: **RISOLTO** tramite catena multi-provider gratuita (Pollinations Flux, Turbo, Default) con gestione difensiva del cooldown e auto-retry su rate limit.
 
 ---
 

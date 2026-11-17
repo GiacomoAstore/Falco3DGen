@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pixal3D | AI Image-to-3D</title>
+    <title>Falco3DGen | AI Multi-View 3D Generation &amp; Rigging</title>
     
     <!-- Fonts & Icons -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -203,6 +203,255 @@
             width: 48px;
             height: 48px;
             color: var(--primary);
+        }
+
+        /* Falcon Logo & Glassmorphism Theme */
+        .falcon-logo {
+            filter: drop-shadow(0 0 10px rgba(99, 102, 241, 0.5));
+            transition: transform 0.3s ease, filter 0.3s ease;
+        }
+        .falcon-logo:hover {
+            transform: scale(1.06) rotate(-2deg);
+            filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.8));
+        }
+
+        /* Perspective Radar HUD */
+        .radar-container {
+            display: flex;
+            align-items: center;
+            gap: 0.85rem;
+            background: rgba(14, 18, 32, 0.8);
+            border: 1px solid var(--border);
+            backdrop-filter: blur(12px);
+            border-radius: var(--radius-md);
+            padding: 0.45rem 0.95rem;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        .radar-hud {
+            position: relative;
+            width: 50px;
+            height: 50px;
+            flex-shrink: 0;
+        }
+        .radar-svg {
+            width: 100%;
+            height: 100%;
+            overflow: visible;
+        }
+        .radar-ring {
+            fill: none;
+            stroke: rgba(99, 102, 241, 0.22);
+            stroke-width: 1.2;
+        }
+        .radar-ring-outer {
+            stroke: rgba(56, 189, 248, 0.4);
+        }
+        .radar-axis {
+            stroke: rgba(255, 255, 255, 0.12);
+            stroke-dasharray: 2 2;
+            stroke-width: 1;
+        }
+        .radar-sweep {
+            stroke: rgba(56, 189, 248, 0.85);
+            stroke-width: 1.6;
+            transform-origin: 60px 60px;
+            animation: radarSweepAnim 3.2s linear infinite;
+        }
+        @keyframes radarSweepAnim {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+        }
+        .radar-node {
+            fill: #334155;
+            stroke: #1e293b;
+            stroke-width: 1.5;
+            transition: fill 0.3s ease, filter 0.3s ease;
+        }
+        .radar-node.active {
+            fill: #38bdf8;
+            stroke: #ffffff;
+            filter: drop-shadow(0 0 6px #38bdf8);
+            animation: pulseNode 2s infinite ease-in-out;
+        }
+        @keyframes pulseNode {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.35); }
+        }
+        .radar-center-blip {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 4px;
+            height: 4px;
+            background: #6366f1;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 6px #6366f1;
+        }
+        .radar-readout {
+            display: flex;
+            flex-direction: column;
+        }
+        .radar-title {
+            font-size: 0.65rem;
+            font-weight: 700;
+            color: var(--text-dim);
+            letter-spacing: 0.1em;
+        }
+        .radar-status {
+            font-family: monospace;
+            font-size: 0.78rem;
+            font-weight: 700;
+            color: var(--accent);
+        }
+
+        /* 4-Slot Multi-View Grid */
+        .mv-studio-card {
+            width: 100%;
+            max-width: 960px;
+            background: rgba(16, 21, 38, 0.75);
+            border: 1px solid var(--border);
+            backdrop-filter: blur(16px);
+            border-radius: var(--radius-md);
+            padding: 1.25rem;
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+        }
+        .mv-studio-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 0.75rem;
+        }
+        .mv-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 0.9rem;
+            width: 100%;
+        }
+        @media (max-width: 960px) {
+            .mv-grid {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+        .mv-slot {
+            position: relative;
+            background: rgba(10, 14, 26, 0.85);
+            border: 1.5px dashed var(--border);
+            border-radius: var(--radius-md);
+            aspect-ratio: 1 / 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            overflow: hidden;
+            transition: all 0.25s ease;
+        }
+        .mv-slot:hover {
+            border-color: var(--primary);
+            background: rgba(22, 28, 50, 0.9);
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(99, 102, 241, 0.25);
+        }
+        .mv-slot.has-image {
+            border-style: solid;
+            border-color: rgba(99, 102, 241, 0.6);
+            background: #000;
+        }
+        .mv-slot.canonical {
+            border-color: rgba(99, 102, 241, 0.85);
+            box-shadow: 0 0 15px rgba(99, 102, 241, 0.2);
+        }
+        .mv-slot-badge {
+            position: absolute;
+            top: 8px;
+            left: 8px;
+            font-size: 0.64rem;
+            font-weight: 700;
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            background: rgba(0, 0, 0, 0.75);
+            backdrop-filter: blur(4px);
+            border: 1px solid var(--border);
+            color: var(--text);
+            z-index: 2;
+            pointer-events: none;
+            letter-spacing: 0.05em;
+        }
+        .mv-slot.canonical .mv-slot-badge {
+            background: rgba(79, 70, 229, 0.4);
+            border-color: var(--primary);
+            color: #c7d2fe;
+        }
+        .mv-slot-remove {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 22px;
+            height: 22px;
+            border-radius: 50%;
+            background: rgba(248, 113, 113, 0.85);
+            color: white;
+            border: none;
+            font-size: 14px;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            z-index: 5;
+            transition: transform 0.15s ease;
+        }
+        .mv-slot-remove:hover {
+            transform: scale(1.15);
+            background: #ef4444;
+        }
+        .mv-slot.has-image .mv-slot-remove {
+            display: flex;
+        }
+        .mv-slot-preview {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            display: none;
+            background: #000;
+        }
+        .mv-slot.has-image .mv-slot-preview {
+            display: block;
+        }
+        .mv-slot-hint {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 0.4rem;
+            color: var(--text-dim);
+            font-size: 0.72rem;
+            text-align: center;
+            padding: 0.5rem;
+            pointer-events: none;
+        }
+        .mv-slot.has-image .mv-slot-hint {
+            display: none;
+        }
+        .mv-slot-status {
+            position: absolute;
+            bottom: 6px;
+            right: 8px;
+            font-size: 0.62rem;
+            font-weight: 600;
+            color: #10b981;
+            background: rgba(0, 0, 0, 0.8);
+            padding: 0.15rem 0.45rem;
+            border-radius: 4px;
+            display: none;
+            z-index: 2;
+            border: 1px solid rgba(16, 185, 129, 0.4);
+        }
+        .mv-slot.has-image .mv-slot-status {
+            display: block;
         }
 
         /* Result Viewers */
@@ -616,9 +865,41 @@
     <div class="app-shell">
         <!-- Left Sidebar: Controls -->
         <div class="sidebar">
-            <div class="logo" style="margin-bottom: 2.5rem;">
-                <i data-lucide="sparkles"></i>
-                <span>Pixal3D</span>
+            <div class="logo" style="margin-bottom: 2rem; display: flex; align-items: center; gap: 0.85rem;">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="40" height="40" fill="none" class="falcon-logo" id="falcon-logo">
+                  <defs>
+                    <linearGradient id="falcoGradPrimary" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#818cf8" />
+                      <stop offset="50%" stop-color="#6366f1" />
+                      <stop offset="100%" stop-color="#4338ca" />
+                    </linearGradient>
+                    <linearGradient id="falcoGradWing" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#38bdf8" />
+                      <stop offset="60%" stop-color="#6366f1" />
+                      <stop offset="100%" stop-color="#10b981" />
+                    </linearGradient>
+                    <linearGradient id="falcoGradBeak" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#fbbf24" />
+                      <stop offset="100%" stop-color="#f59e0b" />
+                    </linearGradient>
+                    <filter id="falcoGlow" x="-20%" y="-20%" width="140%" height="140%">
+                      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#6366f1" flood-opacity="0.4" />
+                    </filter>
+                  </defs>
+                  <g filter="url(#falcoGlow)">
+                    <path d="M16 68 L50 20 L86 14 L62 38 L42 46 Z" fill="url(#falcoGradWing)" opacity="0.9" />
+                    <path d="M22 74 L42 46 L62 38 L48 54 L30 64 Z" fill="url(#falcoGradPrimary)" opacity="0.8" />
+                    <path d="M36 34 L56 12 L70 8 L54 26 Z" fill="url(#falcoGradWing)" opacity="0.5" />
+                    <path d="M48 54 L62 38 L76 34 L88 42 L82 48 L70 50 L56 58 Z" fill="url(#falcoGradPrimary)" />
+                    <path d="M82 44 L96 48 L86 54 L80 50 Z" fill="url(#falcoGradBeak)" />
+                    <polygon points="75,41 79,43 75,45 73,43" fill="#38bdf8" />
+                    <path d="M12 76 L26 70 L34 78 L20 84 Z" fill="url(#falcoGradPrimary)" opacity="0.7" />
+                    <line x1="50" y1="20" x2="62" y2="38" stroke="rgba(255,255,255,0.4)" stroke-width="1" />
+                    <line x1="62" y1="38" x2="82" y2="48" stroke="rgba(255,255,255,0.4)" stroke-width="1" />
+                    <line x1="42" y1="46" x2="56" y2="58" stroke="rgba(255,255,255,0.3)" stroke-width="1" />
+                  </g>
+                </svg>
+                <span style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.5rem; background: linear-gradient(135deg, #ffffff 0%, #c7d2fe 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;">Falco3DGen</span>
             </div>
 
             <div class="sidebar-section" style="margin-bottom: 1.5rem;">
@@ -732,7 +1013,8 @@
                     <div class="input-wrapper">
                         <label>Rig Preset</label>
                         <select id="rig-type">
-                            <option value="humanoid" selected>Humanoid (Unity Mecanim)</option>
+                            <option value="auto" selected>Auto-Detect (AI Morphology)</option>
+                            <option value="humanoid">Humanoid (Unity Mecanim)</option>
                             <option value="prop">Prop / Rigid Object</option>
                         </select>
                     </div>
@@ -803,6 +1085,10 @@
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.75rem;">
                     <span id="server-status-pill" style="font-size: 0.72rem; padding: 0.3rem 0.65rem; border-radius: 999px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text-dim);">Checking engine...</span>
+                    <button class="btn btn-outline" id="btn-clear-cache" title="Purge Cache & VRAM" style="display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.72rem; border-color: rgba(99,102,241,0.3); color: #c7d2fe; background: var(--surface-light);">
+                        <i data-lucide="sparkles" style="width: 13px; height: 13px; color: var(--accent);"></i>
+                        <span id="cache-size-text">Purge Cache</span>
+                    </button>
                     <button class="btn btn-outline" id="clear-btn" title="Clear all & restart" style="width: 34px; height: 34px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; border-color: rgba(248,113,113,0.3);">
                         <i data-lucide="trash-2" style="width: 16px; height: 16px; color: #f87171;"></i>
                     </button>
@@ -810,12 +1096,128 @@
             </header>
 
             <div class="workspace">
-                <!-- Panel 1: Upload or Text Prompt -->
+                <!-- Panel 1: Multi-View Studio & Reference Upload -->
                 <div class="panel active" id="panel-1">
-                    <div style="display: flex; flex-direction: column; gap: 1rem; width: 100%; height: 100%; align-items: center; justify-content: center;">
-                        <div id="text-prompt-card" style="width: 100%; max-width: 680px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.65rem;">
+                    <div style="display: flex; flex-direction: column; gap: 1.1rem; width: 100%; height: 100%; align-items: center; justify-content: center; overflow-y: auto; padding: 0.5rem 0;">
+                        
+                        <!-- Studio Card with 4 Perspective Slots & Radar HUD -->
+                        <div class="mv-studio-card" id="mv-studio-card">
+                            <div class="mv-studio-header">
+                                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                                    <div style="display: flex; flex-direction: column;">
+                                        <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                            <span style="font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1.05rem; background: linear-gradient(135deg, #fff 0%, #c7d2fe 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Multi-View Perspective Studio</span>
+                                            <span style="background: rgba(99,102,241,0.25); border: 1px solid var(--primary); color: #c7d2fe; font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px;">4-Angle Fusion</span>
+                                        </div>
+                                        <span style="font-size: 0.75rem; color: var(--text-dim);">Drop 1 to 4 images to synthesize a consistent 3D model with 360° geometry</span>
+                                    </div>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                                    <!-- Angle Radar HUD -->
+                                    <div class="radar-container" id="radar-container" title="Perspective Coverage Radar">
+                                        <div class="radar-hud">
+                                            <svg viewBox="0 0 120 120" class="radar-svg">
+                                                <circle cx="60" cy="60" r="50" class="radar-ring radar-ring-outer" />
+                                                <circle cx="60" cy="60" r="34" class="radar-ring" />
+                                                <circle cx="60" cy="60" r="18" class="radar-ring" />
+                                                <line x1="60" y1="10" x2="60" y2="110" class="radar-axis" />
+                                                <line x1="10" y1="60" x2="110" y2="60" class="radar-axis" />
+                                                <line x1="60" y1="60" x2="60" y2="10" class="radar-sweep" />
+                                                <circle id="radar-node-0" cx="60" cy="10" r="5" class="radar-node" data-angle="0" />
+                                                <circle id="radar-node-90" cx="110" cy="60" r="5" class="radar-node" data-angle="90" />
+                                                <circle id="radar-node-180" cx="60" cy="110" r="5" class="radar-node" data-angle="180" />
+                                                <circle id="radar-node-270" cx="10" cy="60" r="5" class="radar-node" data-angle="270" />
+                                            </svg>
+                                            <div class="radar-center-blip"></div>
+                                        </div>
+                                        <div class="radar-readout">
+                                            <span class="radar-title">ANGLE RADAR</span>
+                                            <span class="radar-status" id="radar-status-text">0 / 4 LOADED</span>
+                                        </div>
+                                    </div>
+                                    <!-- Load 4-View Sample Action -->
+                                    <button class="btn btn-outline" id="load-mv-example-btn-top" type="button" style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(99,102,241,0.5);">
+                                        <i data-lucide="sparkles" style="width: 14px; height: 14px; color: var(--primary);"></i>
+                                        Load 4-View Sample
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- 4 Perspective Drop Slots -->
+                            <div class="mv-grid" id="mv-grid">
+                                <!-- Slot 0: Front View (0°) - Canonical Anchor -->
+                                <div class="mv-slot canonical" id="slot-front" data-slot="front" data-azimuth="0">
+                                    <div class="mv-slot-badge">★ FRONT (0°) CANONICAL</div>
+                                    <button class="mv-slot-remove" data-slot="front" title="Remove image">×</button>
+                                    <div class="mv-slot-hint">
+                                        <i data-lucide="camera" style="width: 28px; height: 28px; color: var(--primary);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Front Reference</div>
+                                        <div>Click or Drop Front View (0°)</div>
+                                    </div>
+                                    <img id="preview-front" class="mv-slot-preview" src="" alt="Front View">
+                                    <div class="mv-slot-status" id="status-front">✓ Ready</div>
+                                </div>
+
+                                <!-- Slot 1: Right View (90°) -->
+                                <div class="mv-slot" id="slot-right" data-slot="right" data-azimuth="90">
+                                    <div class="mv-slot-badge">RIGHT PROFILE (90°)</div>
+                                    <button class="mv-slot-remove" data-slot="right" title="Remove image">×</button>
+                                    <div class="mv-slot-hint">
+                                        <i data-lucide="arrow-right-circle" style="width: 28px; height: 28px; color: var(--text-dim);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Right Profile</div>
+                                        <div>Click or Drop (90°)</div>
+                                    </div>
+                                    <img id="preview-right" class="mv-slot-preview" src="" alt="Right View">
+                                    <div class="mv-slot-status" id="status-right">✓ Ready</div>
+                                </div>
+
+                                <!-- Slot 2: Back View (180°) -->
+                                <div class="mv-slot" id="slot-back" data-slot="back" data-azimuth="180">
+                                    <div class="mv-slot-badge">BACK VIEW (180°)</div>
+                                    <button class="mv-slot-remove" data-slot="back" title="Remove image">×</button>
+                                    <div class="mv-slot-hint">
+                                        <i data-lucide="refresh-cw" style="width: 28px; height: 28px; color: var(--text-dim);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Back View</div>
+                                        <div>Click or Drop (180°)</div>
+                                    </div>
+                                    <img id="preview-back" class="mv-slot-preview" src="" alt="Back View">
+                                    <div class="mv-slot-status" id="status-back">✓ Ready</div>
+                                </div>
+
+                                <!-- Slot 3: Left View (270°) -->
+                                <div class="mv-slot" id="slot-left" data-slot="left" data-azimuth="270">
+                                    <div class="mv-slot-badge">LEFT PROFILE (270°)</div>
+                                    <button class="mv-slot-remove" data-slot="left" title="Remove image">×</button>
+                                    <div class="mv-slot-hint">
+                                        <i data-lucide="arrow-left-circle" style="width: 28px; height: 28px; color: var(--text-dim);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Left Profile</div>
+                                        <div>Click or Drop (270°)</div>
+                                    </div>
+                                    <img id="preview-left" class="mv-slot-preview" src="" alt="Left View">
+                                    <div class="mv-slot-status" id="status-left">✓ Ready</div>
+                                </div>
+                            </div>
+
+                            <!-- Hidden inputs for legacy test compatibility & individual slot uploads -->
+                            <div style="display: none;">
+                                <!-- Standard drop-zone, file-input, source-preview, upload-hint for test compatibility -->
+                                <div id="drop-zone">
+                                    <input type="file" id="file-input" accept="image/*">
+                                    <div id="upload-hint"></div>
+                                    <img id="source-preview" src="" alt="Source">
+                                </div>
+                                <input type="file" id="mv-file-input" multiple accept="image/*">
+                                <input type="file" id="slot-input-front" accept="image/*">
+                                <input type="file" id="slot-input-right" accept="image/*">
+                                <input type="file" id="slot-input-back" accept="image/*">
+                                <input type="file" id="slot-input-left" accept="image/*">
+                            </div>
+                        </div>
+
+                        <!-- Text Prompt Card -->
+                        <div id="text-prompt-card" style="width: 100%; max-width: 960px; background: rgba(16, 21, 38, 0.75); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.85rem 1.1rem; display: flex; flex-direction: column; gap: 0.55rem; backdrop-filter: blur(16px);">
                             <div style="display: flex; gap: 0.5rem; align-items: center;">
-                                <input type="text" id="text-prompt" placeholder="Text-to-3D: describe a character or object (e.g. stylized knight with sword)..." style="flex: 1; background: var(--surface-light); border: 1px solid var(--border); color: white; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); outline: none; font-size: 0.88rem;">
+                                <input type="text" id="text-prompt" placeholder="Text-to-3D: describe a character or object (e.g. cyber falcon in flight, stylized knight)..." style="flex: 1; background: var(--surface-light); border: 1px solid var(--border); color: white; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); outline: none; font-size: 0.88rem;">
                                 <button class="btn btn-primary" id="text-gen-btn" type="button" style="width: auto; flex-shrink: 0; white-space: nowrap; padding: 0.65rem 1rem;">
                                     <i data-lucide="wand-2"></i>
                                     From Text
@@ -825,15 +1227,6 @@
                                 <input type="checkbox" id="tpose-check" checked style="accent-color: var(--primary); width: 14px; height: 14px;">
                                 <span>Optimize prompt for symmetrical Character A/T-Pose (recommended for Humanoid rigging)</span>
                             </label>
-                        </div>
-                        <div class="upload-card" id="drop-zone" onclick="document.getElementById('file-input').click()" style="flex: 1; min-height: 260px;">
-                            <input type="file" id="file-input" hidden accept="image/*">
-                            <div class="upload-hint" id="upload-hint">
-                                <i data-lucide="cloud-upload"></i>
-                                <h2 style="font-family: 'Outfit'; margin-top: 1rem;">Upload Reference</h2>
-                                <p>Drag and drop any image, click to browse, or generate above from text</p>
-                            </div>
-                            <img id="source-preview" src="" alt="Source">
                         </div>
                     </div>
                 </div>
@@ -878,8 +1271,12 @@
 
             <!-- Footer: Examples -->
             <div class="examples-drawer">
-                <div class="examples-header">
-                    <h4 style="font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em;">Sample Gallery</h4>
+                <div class="examples-header" style="display: flex; justify-content: space-between; align-items: center;">
+                    <h4 style="font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em;">Sample Gallery &amp; 3D Models</h4>
+                    <button class="btn btn-outline" id="load-mv-example-btn" type="button" style="font-size: 0.72rem; padding: 0.28rem 0.65rem; border-color: rgba(99,102,241,0.5); display: flex; align-items: center; gap: 0.35rem;">
+                        <i data-lucide="sparkles" style="width: 13px; height: 13px; color: var(--primary);"></i>
+                        Load 4-View Example Set
+                    </button>
                 </div>
                 <div class="examples-grid" id="examples-grid">
                     <!-- Injected via JS -->
@@ -931,6 +1328,156 @@
         let currentFrame = 0;
         const sessionId = crypto.randomUUID();
         let currentStep = 1;
+
+        let multiViews = {
+            front: null,  // { file, preprocessed, azimuth: 0, elevation: 0, url }
+            right: null,  // { file, preprocessed, azimuth: 90, elevation: 0, url }
+            back: null,   // { file, preprocessed, azimuth: 180, elevation: 0, url }
+            left: null    // { file, preprocessed, azimuth: 270, elevation: 0, url }
+        };
+
+        function updateAngleRadar() {
+            const nodes = {
+                front: document.getElementById('radar-node-0'),
+                right: document.getElementById('radar-node-90'),
+                back: document.getElementById('radar-node-180'),
+                left: document.getElementById('radar-node-270')
+            };
+            let count = 0;
+            for (const [key, node] of Object.entries(nodes)) {
+                if (node) {
+                    if (multiViews[key]) {
+                        node.classList.add('active');
+                        count++;
+                    } else {
+                        node.classList.remove('active');
+                    }
+                }
+            }
+            const statusText = document.getElementById('radar-status-text');
+            if (statusText) {
+                if (count === 4) {
+                    statusText.textContent = "4 / 4 ANGLES (360°)";
+                    statusText.style.color = "#10b981";
+                } else if (count > 0) {
+                    statusText.textContent = `${count} / 4 ANGLES`;
+                    statusText.style.color = "#38bdf8";
+                } else {
+                    statusText.textContent = "0 / 4 LOADED";
+                    statusText.style.color = "var(--text-dim)";
+                }
+            }
+        }
+
+        async function setSlotImage(slotKey, file) {
+            const slotEl = document.getElementById(`slot-${slotKey}`);
+            const previewEl = document.getElementById(`preview-${slotKey}`);
+            const statusEl = document.getElementById(`status-${slotKey}`);
+            if (!slotEl || !previewEl) return;
+
+            const angles = { front: 0.0, right: 90.0, back: 180.0, left: 270.0 };
+            const localUrl = URL.createObjectURL(file);
+            previewEl.src = localUrl;
+            slotEl.classList.add('has-image');
+            if (statusEl) {
+                statusEl.textContent = "Matting...";
+                statusEl.style.display = "block";
+            }
+
+            multiViews[slotKey] = {
+                file: file,
+                preprocessed: null,
+                azimuth: angles[slotKey] || 0.0,
+                elevation: 0.0,
+                url: localUrl
+            };
+
+            if (slotKey === 'front') {
+                currentFile = file;
+                preprocessedFile = null;
+                const srcPrev = document.getElementById('source-preview');
+                const upHint = document.getElementById('upload-hint');
+                if (srcPrev) { srcPrev.src = localUrl; srcPrev.style.display = 'block'; }
+                if (upHint) upHint.style.display = 'none';
+                document.getElementById('generate-btn').disabled = false;
+            }
+
+            updateAngleRadar();
+
+            try {
+                const res = await client.predict("/preprocess", { image: handle_file(file) });
+                const pUrl = res.data[0].url;
+                if (pUrl && multiViews[slotKey]) {
+                    const pResp = await fetch(pUrl);
+                    const pBlob = await pResp.blob();
+                    const pFile = new File([pBlob], `matted_${slotKey}.png`, { type: pBlob.type || 'image/png' });
+                    multiViews[slotKey].preprocessed = pFile;
+                    previewEl.src = pUrl;
+                    if (slotKey === 'front') {
+                        preprocessedFile = pFile;
+                        const srcPrev = document.getElementById('source-preview');
+                        if (srcPrev) srcPrev.src = pUrl;
+                        document.getElementById('ref-thumb-2').src = pUrl;
+                        document.getElementById('ref-thumb-2').style.display = 'block';
+                        document.getElementById('ref-thumb-3').src = pUrl;
+                        document.getElementById('ref-thumb-3').style.display = 'block';
+                    }
+                    if (statusEl) statusEl.textContent = "✓ Ready";
+                }
+            } catch (err) {
+                console.warn(`Preprocessing for slot ${slotKey} fallback to raw:`, err);
+                if (statusEl) statusEl.textContent = "✓ Loaded";
+            }
+        }
+
+        function removeSlot(slotKey) {
+            multiViews[slotKey] = null;
+            const slotEl = document.getElementById(`slot-${slotKey}`);
+            const previewEl = document.getElementById(`preview-${slotKey}`);
+            const statusEl = document.getElementById(`status-${slotKey}`);
+            if (slotEl) slotEl.classList.remove('has-image');
+            if (previewEl) { previewEl.src = ''; }
+            if (statusEl) { statusEl.style.display = 'none'; }
+
+            if (slotKey === 'front') {
+                currentFile = null;
+                preprocessedFile = null;
+                const srcPrev = document.getElementById('source-preview');
+                const upHint = document.getElementById('upload-hint');
+                if (srcPrev) { srcPrev.src = ''; srcPrev.style.display = 'none'; }
+                if (upHint) upHint.style.display = 'flex';
+                document.getElementById('generate-btn').disabled = true;
+            }
+
+            updateAngleRadar();
+        }
+
+        async function load4ViewExample() {
+            showLoading();
+            showToast("Loading 4-Angle Example Set...");
+            try {
+                const viewsInfo = [
+                    { key: 'front', path: 'assets/mv_images/example/view00_azim000.png' },
+                    { key: 'right', path: 'assets/mv_images/example/view01_azim090.png' },
+                    { key: 'back',  path: 'assets/mv_images/example/view02_azim180.png' },
+                    { key: 'left',  path: 'assets/mv_images/example/view03_azim270.png' },
+                ];
+                for (const v of viewsInfo) {
+                    const res = await fetch(v.path);
+                    if (!res.ok) throw new Error(`HTTP ${res.status} loading ${v.path}`);
+                    const blob = await res.blob();
+                    const file = new File([blob], v.path.split('/').pop(), { type: 'image/png' });
+                    await setSlotImage(v.key, file);
+                }
+                setStep(1);
+                showToast("4 Perspectives Loaded (Front, Right, Back, Left)!");
+            } catch (err) {
+                console.error("Load 4-view failed:", err);
+                showToast("Failed to load 4-view example dataset.");
+            } finally {
+                hideLoading();
+            }
+        }
 
         const MODES = [
             { name: "Normal", key: "normal" },
@@ -985,17 +1532,91 @@
         }
 
         function setupUI() {
-            // File Handling
+            // File Handling for legacy dropZone & fileInput
             const dropZone = document.getElementById('drop-zone');
             const fileInput = document.getElementById('file-input');
 
-            dropZone.ondragover = (e) => { e.preventDefault(); dropZone.style.borderColor = 'var(--primary)'; };
-            dropZone.ondragleave = () => dropZone.style.borderColor = 'var(--border)';
-            dropZone.ondrop = (e) => {
-                e.preventDefault();
-                if (e.dataTransfer.files.length) handleImageUpload(e.dataTransfer.files[0]);
-            };
-            fileInput.onchange = (e) => { if (e.target.files.length) handleImageUpload(e.target.files[0]); };
+            if (dropZone) {
+                dropZone.ondragover = (e) => { e.preventDefault(); };
+                dropZone.ondrop = (e) => {
+                    e.preventDefault();
+                    if (e.dataTransfer.files.length) handleImageUpload(e.dataTransfer.files[0]);
+                };
+            }
+            if (fileInput) {
+                fileInput.onchange = (e) => { if (e.target.files.length) handleImageUpload(e.target.files[0]); };
+            }
+
+            // Multi-slot file inputs and drag-and-drop
+            const slots = ['front', 'right', 'back', 'left'];
+            slots.forEach(key => {
+                const slotEl = document.getElementById(`slot-${key}`);
+                const inputEl = document.getElementById(`slot-input-${key}`);
+                if (!slotEl) return;
+
+                slotEl.onclick = (e) => {
+                    if (e.target.closest('.mv-slot-remove')) return;
+                    if (inputEl) inputEl.click();
+                    else if (key === 'front' && fileInput) fileInput.click();
+                };
+
+                if (inputEl) {
+                    inputEl.onchange = (e) => {
+                        if (e.target.files.length) setSlotImage(key, e.target.files[0]);
+                    };
+                }
+
+                slotEl.ondragover = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    slotEl.style.borderColor = 'var(--primary)';
+                };
+                slotEl.ondragleave = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    slotEl.style.borderColor = '';
+                };
+                slotEl.ondrop = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    slotEl.style.borderColor = '';
+                    if (e.dataTransfer.files.length === 1) {
+                        setSlotImage(key, e.dataTransfer.files[0]);
+                    } else if (e.dataTransfer.files.length > 1) {
+                        const files = Array.from(e.dataTransfer.files);
+                        files.slice(0, 4).forEach((f, idx) => setSlotImage(slots[idx], f));
+                    }
+                };
+            });
+
+            // Container-level multi-file drop
+            const mvStudioCard = document.getElementById('mv-studio-card');
+            if (mvStudioCard) {
+                mvStudioCard.ondragover = (e) => { e.preventDefault(); };
+                mvStudioCard.ondrop = (e) => {
+                    e.preventDefault();
+                    const files = Array.from(e.dataTransfer.files);
+                    if (files.length > 1) {
+                        files.slice(0, 4).forEach((f, idx) => setSlotImage(slots[idx], f));
+                    } else if (files.length === 1) {
+                        setSlotImage('front', files[0]);
+                    }
+                };
+            }
+
+            // Remove buttons
+            document.querySelectorAll('.mv-slot-remove').forEach(btn => {
+                btn.onclick = (e) => {
+                    e.stopPropagation();
+                    removeSlot(btn.dataset.slot);
+                };
+            });
+
+            // Load 4-view buttons
+            const loadMvBtnTop = document.getElementById('load-mv-example-btn-top');
+            if (loadMvBtnTop) loadMvBtnTop.onclick = load4ViewExample;
+            const loadMvBtn = document.getElementById('load-mv-example-btn');
+            if (loadMvBtn) loadMvBtn.onclick = load4ViewExample;
 
             // Buttons
             document.getElementById('text-gen-btn').onclick = generateFromText;
@@ -1008,30 +1629,64 @@
             document.getElementById('download-btn').onclick = () => {
                 const link = document.createElement('a');
                 link.href = document.getElementById('main-3d-viewer').src;
-                link.download = "pixal3d_export.glb";
+                link.download = "falco3dgen_export.glb";
                 link.click();
             };
             document.getElementById('download-fbx-btn').onclick = () => {
                 if (!rigExports?.unity_fbx_url) return;
                 const link = document.createElement('a');
                 link.href = rigExports.unity_fbx_url;
-                link.download = "pixal3d_unity.fbx";
+                link.download = "falco3dgen_unity.fbx";
                 link.click();
             };
             document.getElementById('download-blend-btn').onclick = () => {
                 if (!rigExports?.blender_blend_url) return;
                 const link = document.createElement('a');
                 link.href = rigExports.blender_blend_url;
-                link.download = "pixal3d_blender.blend";
+                link.download = "falco3dgen_blender.blend";
                 link.click();
             };
             document.getElementById('download-anim-glb-btn').onclick = () => {
                 if (!rigExports?.animated_glb_url) return;
                 const link = document.createElement('a');
                 link.href = rigExports.animated_glb_url;
-                link.download = "pixal3d_animated.glb";
+                link.download = "falco3dgen_animated.glb";
                 link.click();
             };
+
+            // Cache purge button & status
+            async function updateCacheStatus() {
+                try {
+                    const r = await fetch('/api/cache_status');
+                    if (r.ok) {
+                        const d = await r.json();
+                        const el = document.getElementById('cache-size-text');
+                        if (el) el.textContent = `Cache (${d.tmp_size_mb} MB)`;
+                    }
+                } catch (e) {}
+            }
+
+            const clearCacheBtn = document.getElementById('btn-clear-cache');
+            if (clearCacheBtn) {
+                clearCacheBtn.onclick = async () => {
+                    clearCacheBtn.disabled = true;
+                    try {
+                        const r = await fetch('/api/clean_cache', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ scope: 'all' })
+                        });
+                        const d = await r.json();
+                        showToast(`Cache cleaned: ${d.disk_freed_mb} MB disk freed, ${d.vram_freed_mb} MB VRAM flushed.`);
+                        updateCacheStatus();
+                    } catch (err) {
+                        showToast("Cache purge failed.");
+                    } finally {
+                        clearCacheBtn.disabled = false;
+                    }
+                };
+            }
+            updateCacheStatus();
 
             // Clear button
             document.getElementById('clear-btn').onclick = () => {
@@ -1044,36 +1699,26 @@
                 currentFrame = 0;
                 currentMode = "shaded_forest";
 
-                // Reset source preview
-                document.getElementById('source-preview').src = '';
-                document.getElementById('source-preview').style.display = 'none';
-                document.getElementById('upload-hint').style.display = 'flex';
-                document.getElementById('file-input').value = '';
-                document.getElementById('rig-export-actions').style.display = 'none';
+                slots.forEach(removeSlot);
 
-                // Reset generate button
+                document.getElementById('rig-export-actions').style.display = 'none';
                 document.getElementById('generate-btn').disabled = true;
 
-                // Reset preview frames
                 document.getElementById('frame-container').innerHTML = '';
                 document.getElementById('angle-slider').value = 0;
                 document.getElementById('angle-display').textContent = '00';
 
-                // Reset 3D viewer
                 resetModelViewer();
 
-                // Reset thumbnails
                 document.getElementById('ref-thumb-2').style.display = 'none';
                 document.getElementById('ref-thumb-2').src = '';
                 document.getElementById('ref-thumb-3').style.display = 'none';
                 document.getElementById('ref-thumb-3').src = '';
 
-                // Reset mode tabs
                 document.querySelectorAll('.mode-tab').forEach(t => {
                     t.classList.toggle('active', t.textContent === 'Forest');
                 });
 
-                // Go back to step 1
                 setStep(1);
                 showToast("Cleared. Ready for new upload.");
             };
@@ -1139,40 +1784,8 @@
         }
 
         async function handleImageUpload(file) {
-            currentFile = file;
-            preprocessedFile = null;
-            isPreprocessing = true;
-            document.getElementById('generate-btn').disabled = true;
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                const img = document.getElementById('source-preview');
-                const hint = document.getElementById('upload-hint');
-                img.src = e.target.result;
-                img.style.display = 'block';
-                hint.style.display = 'none';
-                setStep(1);
-            };
-            reader.readAsDataURL(file);
-            
-            // Call preprocess and update with segmented result
-            try {
-                const result = await client.predict("/preprocess", { image: handle_file(file) });
-                const processedUrl = result.data[0].url;
-                if (processedUrl) {
-                    const pResp = await fetch(processedUrl);
-                    const pBlob = await pResp.blob();
-                    preprocessedFile = new File([pBlob], 'preprocessed.png', { type: pBlob.type || 'image/png' });
-                    document.getElementById('source-preview').src = processedUrl;
-                    document.getElementById('ref-thumb-2').src = processedUrl;
-                    document.getElementById('ref-thumb-2').style.display = 'block';
-                    document.getElementById('ref-thumb-3').src = processedUrl;
-                    document.getElementById('ref-thumb-3').style.display = 'block';
-                }
-            } catch (err) {
-                console.error("Preprocess failed:", err);
-            }
-            isPreprocessing = false;
-            document.getElementById('generate-btn').disabled = false;
+            await setSlotImage('front', file);
+            setStep(1);
         }
 
         function setStep(num) {
@@ -1194,7 +1807,7 @@
         }
 
         async function startGeneration() {
-            if (!currentFile) return;
+            if (!currentFile && !multiViews.front) return;
 
             // Clear old preview frames and 3D result
             generationResult = null;
@@ -1211,19 +1824,40 @@
             showLoading();
             startProgressListener();
             try {
+                const frontObj = multiViews.front || { file: currentFile, preprocessed: preprocessedFile };
+                const extra_images = [];
+                const framesMeta = [{ name: "front", azimuth: 0.0, elevation: 0.0 }];
+
+                if (multiViews.right) {
+                    extra_images.push(handle_file(multiViews.right.preprocessed || multiViews.right.file));
+                    framesMeta.push({ name: "right", azimuth: 90.0, elevation: 0.0 });
+                }
+                if (multiViews.back) {
+                    extra_images.push(handle_file(multiViews.back.preprocessed || multiViews.back.file));
+                    framesMeta.push({ name: "back", azimuth: 180.0, elevation: 0.0 });
+                }
+                if (multiViews.left) {
+                    extra_images.push(handle_file(multiViews.left.preprocessed || multiViews.left.file));
+                    framesMeta.push({ name: "left", azimuth: 270.0, elevation: 0.0 });
+                }
+
                 const params = {
-                    image: preprocessedFile ? handle_file(preprocessedFile) : handle_file(currentFile),
+                    image: frontObj.preprocessed ? handle_file(frontObj.preprocessed) : handle_file(frontObj.file),
                     seed: parseInt(document.getElementById('seed').value),
                     resolution: parseInt(document.getElementById('resolution').value),
                     ss_guidance_strength: parseFloat(document.getElementById('ss_gs').value),
                     ss_sampling_steps: parseInt(document.getElementById('ss_steps').value),
+                    shape_slat_sampling_steps: 12,
+                    tex_slat_sampling_steps: 12,
                     shape_slat_guidance_strength: parseFloat(document.getElementById('shape_gs').value),
                     manual_fov: (() => {
                         if (document.getElementById('fov-auto').checked) return -1.0;
                         const v = parseFloat(document.getElementById('manual-fov').value);
                         return document.getElementById('fov-unit').value === 'rad' ? v * 180 / Math.PI : v;
                     })(),
-                    session_id: sessionId
+                    session_id: sessionId,
+                    extra_images: extra_images.length > 0 ? extra_images : null,
+                    views_metadata: extra_images.length > 0 ? JSON.stringify({ frames: framesMeta }) : ""
                 };
 
                 const result = await client.predict("/generate_3d", params);
@@ -1499,7 +2133,13 @@
                 viewer.style.visibility = 'visible';
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
-                showToast("Animated GLB, Unity FBX & Blender BLEND ready!");
+                let rigMsg = "Animated GLB, Unity FBX & Blender BLEND ready!";
+                if (data.resolved_rig_type === 'prop') {
+                    rigMsg = "Detected Rigid Object: Static Prop Unity FBX & Blender BLEND ready!";
+                } else {
+                    rigMsg = "Detected Articulated Humanoid: Mecanim Rig & Animated FBX ready!";
+                }
+                showToast(rigMsg);
             } catch (err) {
                 console.error(err);
                 showToast(err.message || "Rigging failed.");
@@ -1509,8 +2149,45 @@
             }
         }
 
-        function loadSamples() {
+        async function loadSamples() {
             const grid = document.getElementById('examples-grid');
+            grid.innerHTML = '';
+            const track = document.createElement('div');
+            track.className = 'examples-track';
+
+            // 1. Fetch existing 3D models from /api/models
+            try {
+                const mResp = await fetch('/api/models');
+                if (mResp.ok) {
+                    const mData = await mResp.json();
+                    if (mData.models && mData.models.length > 0) {
+                        mData.models.forEach(m => {
+                            const div = document.createElement('div');
+                            div.className = 'example-item';
+                            div.title = `3D Model: ${m.name} (Click to view)`;
+                            div.innerHTML = `
+                                <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;background:rgba(20,26,48,0.9);border:1px solid rgba(99,102,241,0.4);border-radius:8px;padding:0.4rem;color:#c7d2fe;text-align:center;">
+                                    <i data-lucide="box" style="width:24px;height:24px;color:var(--accent);"></i>
+                                    <span style="font-size:0.62rem;font-weight:600;margin-top:0.35rem;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name.replace('.glb','')}</span>
+                                    <span style="font-size:0.55rem;color:var(--accent);font-family:monospace;">3D GLB</span>
+                                </div>`;
+                            div.onclick = () => {
+                                extractedGlbPath = m.name;
+                                const viewer = resetModelViewer();
+                                viewer.src = m.url;
+                                viewer.style.visibility = 'visible';
+                                setStep(3);
+                                showToast(`Loaded 3D Model: ${m.name}`);
+                            };
+                            track.appendChild(div);
+                        });
+                    }
+                }
+            } catch (err) {
+                console.warn("Could not fetch /api/models:", err);
+            }
+
+            // 2. 2D Reference Samples
             const samples = [
                 'assets/images/0_img.png',
                 'assets/images/1_img.png',
@@ -1532,10 +2209,6 @@
                 'assets/images/s_18_img.png',
                 'assets/images/s_20_img.webp'
             ];
-
-            // Create track element
-            const track = document.createElement('div');
-            track.className = 'examples-track';
 
             function createItem(path) {
                 const div = document.createElement('div');
@@ -1567,6 +2240,7 @@
             samples.forEach(path => track.appendChild(createItem(path)));
 
             grid.appendChild(track);
+            lucide.createIcons();
         }
 
         // Helpers

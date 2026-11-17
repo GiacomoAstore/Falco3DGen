@@ -39,6 +39,7 @@ def parse_args():
     parser.add_argument("--prefix", default="pixal3d_asset", help="Output filename prefix")
     parser.add_argument("--rig_type", choices=RIG_TYPES, default="humanoid", help="Armature preset")
     parser.add_argument("--animation", choices=ANIMATION_PRESETS, default="walk", help="Animation preset")
+    parser.add_argument("--joints_json", default=None, help="Optional path to computed 3D joints JSON")
     return parser.parse_args(argv)
 
 
@@ -136,6 +137,13 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
         "width_x": max(xs) - min(xs),
         "depth_y": max(ys) - min(ys),
         "height_z": max(zs) - min(zs),
+        "transform_meta": {
+            "center_x": center_x,
+            "center_y": center_y,
+            "min_z": min_z,
+            "scale": scale,
+            "target_height": target_height,
+        },
     }
     return mesh_obj, bounds
 
@@ -187,8 +195,31 @@ def _estimate_arm_pose(mesh_obj, bounds):
     return shoulder_x, shoulder_z, elbow_x, elbow_y, elbow_z, hand_x, hand_y, hand_z
 
 
-def build_humanoid_armature(mesh_obj, bounds):
+def build_humanoid_armature(mesh_obj, bounds, joints_dict=None):
     h = bounds["height_z"]
+    meta = bounds.get("transform_meta", {})
+    cx = meta.get("center_x", 0.0)
+    cy = meta.get("center_y", 0.0)
+    min_z = meta.get("min_z", 0.0)
+    sc = meta.get("scale", 1.0)
+
+    def to_vec(raw_tuple_or_vec):
+        if raw_tuple_or_vec is None:
+            return None
+        return Vector((
+            (raw_tuple_or_vec[0] - cx) * sc,
+            (raw_tuple_or_vec[1] - cy) * sc,
+            (raw_tuple_or_vec[2] - min_z) * sc,
+        ))
+
+    norm_joints = {}
+    if joints_dict and isinstance(joints_dict, dict):
+        for k, v in joints_dict.items():
+            try:
+                norm_joints[k] = to_vec(v)
+            except Exception:
+                pass
+
     hip_x = max(0.065 * h, min(0.13 * h, 0.16 * bounds["width_x"]))
     shoulder_x, shoulder_z, elbow_x, elbow_y, elbow_z, hand_x, hand_y, hand_z = _estimate_arm_pose(mesh_obj, bounds)
 
@@ -199,64 +230,51 @@ def build_humanoid_armature(mesh_obj, bounds):
 
     bpy.ops.object.mode_set(mode="EDIT")
     try:
-        # Central spine hierarchy (Unity Mecanim compatible names, facing -Y)
-        _add_edit_bone(arm_data, "Hips", (0.0, 0.0, 0.50 * h), (0.0, 0.0, 0.56 * h),
-                       roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Spine", (0.0, 0.0, 0.56 * h), (0.0, 0.0, 0.67 * h),
-                       parent_name="Hips", connect=True, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Chest", (0.0, 0.0, 0.67 * h), (0.0, 0.0, 0.79 * h),
-                       parent_name="Spine", connect=True, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Neck", (0.0, 0.0, 0.79 * h), (0.0, 0.0, 0.85 * h),
-                       parent_name="Chest", connect=True, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Head", (0.0, 0.0, 0.85 * h), (0.0, 0.0, 0.99 * h),
-                       parent_name="Neck", connect=True, roll_target=(0.0, -1.0, 0.0))
+        # 1. Central spine hierarchy (Unity Mecanim compatible names, facing -Y)
+        hips_head = norm_joints.get("Hips") or Vector((0.0, 0.0, 0.50 * h))
+        spine_head = norm_joints.get("Spine") or Vector((0.0, 0.0, 0.56 * h))
+        chest_head = norm_joints.get("Chest") or Vector((0.0, 0.0, 0.67 * h))
+        neck_head = norm_joints.get("Neck") or Vector((0.0, 0.0, 0.79 * h))
+        head_head = norm_joints.get("Head") or Vector((0.0, 0.0, 0.85 * h))
+        head_tail = head_head + Vector((0.0, 0.0, max(0.10 * h, bounds["max_z"] - head_head.z)))
 
-        # Character Left = +X (viewer's right when facing -Y), Character Right = -X
+        _add_edit_bone(arm_data, "Hips", hips_head, spine_head, roll_target=(0.0, -1.0, 0.0))
+        _add_edit_bone(arm_data, "Spine", spine_head, chest_head, parent_name="Hips", connect=True, roll_target=(0.0, -1.0, 0.0))
+        _add_edit_bone(arm_data, "Chest", chest_head, neck_head, parent_name="Spine", connect=True, roll_target=(0.0, -1.0, 0.0))
+        _add_edit_bone(arm_data, "Neck", neck_head, head_head, parent_name="Chest", connect=True, roll_target=(0.0, -1.0, 0.0))
+        _add_edit_bone(arm_data, "Head", head_head, head_tail, parent_name="Neck", connect=True, roll_target=(0.0, -1.0, 0.0))
+
+        # 2. Left & Right Limbs (pose-aware with independent coordinates)
         for side, sign in (("Left", 1.0), ("Right", -1.0)):
-            _add_edit_bone(
-                arm_data, f"{side}Shoulder",
-                (sign * 0.04 * h, 0.0, shoulder_z),
-                (sign * shoulder_x, 0.0, shoulder_z),
-                parent_name="Chest", connect=False, roll_target=(0.0, 0.0, 1.0),
-            )
-            _add_edit_bone(
-                arm_data, f"{side}UpperArm",
-                (sign * shoulder_x, 0.0, shoulder_z),
-                (sign * elbow_x, elbow_y, elbow_z),
-                parent_name=f"{side}Shoulder", connect=True, roll_target=(0.0, 0.0, 1.0),
-            )
-            _add_edit_bone(
-                arm_data, f"{side}LowerArm",
-                (sign * elbow_x, elbow_y, elbow_z),
-                (sign * hand_x, hand_y, hand_z),
-                parent_name=f"{side}UpperArm", connect=True, roll_target=(0.0, 0.0, 1.0),
-            )
-            _add_edit_bone(
-                arm_data, f"{side}Hand",
-                (sign * hand_x, hand_y, hand_z),
-                (sign * (hand_x + 0.06 * h), hand_y, max(0.05 * h, hand_z - 0.02 * h)),
-                parent_name=f"{side}LowerArm", connect=True, roll_target=(0.0, 0.0, 1.0),
-            )
+            sh_joint = norm_joints.get(f"{side}Shoulder")
+            ua_joint = norm_joints.get(f"{side}UpperArm")
+            la_joint = norm_joints.get(f"{side}LowerArm")
+            hd_joint = norm_joints.get(f"{side}Hand")
 
-            # Legs: align_roll((0, +1, 0)) aligns local +Z to world +Y, so local +X equals world +X
-            _add_edit_bone(
-                arm_data, f"{side}UpperLeg",
-                (sign * hip_x, 0.0, 0.49 * h),
-                (sign * hip_x, 0.0, 0.27 * h),
-                parent_name="Hips", connect=False, roll_target=(0.0, 1.0, 0.0),
-            )
-            _add_edit_bone(
-                arm_data, f"{side}LowerLeg",
-                (sign * hip_x, 0.0, 0.27 * h),
-                (sign * hip_x, 0.0, 0.06 * h),
-                parent_name=f"{side}UpperLeg", connect=True, roll_target=(0.0, 1.0, 0.0),
-            )
-            _add_edit_bone(
-                arm_data, f"{side}Foot",
-                (sign * hip_x, 0.0, 0.06 * h),
-                (sign * hip_x, -0.09 * h, 0.01 * h),
-                parent_name=f"{side}LowerLeg", connect=True, roll_target=(0.0, 0.0, 1.0),
-            )
+            sh_head = chest_head + Vector((sign * 0.04 * h, 0.0, 0.0))
+            sh_tail = sh_joint or ua_joint or Vector((sign * shoulder_x, 0.0, shoulder_z))
+            ua_head = sh_tail
+            la_head = la_joint or Vector((sign * elbow_x, elbow_y, elbow_z))
+            hd_head = hd_joint or Vector((sign * hand_x, hand_y, hand_z))
+            hd_tail = hd_head + Vector((sign * 0.06 * h, 0.0, -0.02 * h))
+
+            _add_edit_bone(arm_data, f"{side}Shoulder", sh_head, sh_tail, parent_name="Chest", connect=False, roll_target=(0.0, 0.0, 1.0))
+            _add_edit_bone(arm_data, f"{side}UpperArm", ua_head, la_head, parent_name=f"{side}Shoulder", connect=True, roll_target=(0.0, 0.0, 1.0))
+            _add_edit_bone(arm_data, f"{side}LowerArm", la_head, hd_head, parent_name=f"{side}UpperArm", connect=True, roll_target=(0.0, 0.0, 1.0))
+            _add_edit_bone(arm_data, f"{side}Hand", hd_head, hd_tail, parent_name=f"{side}LowerArm", connect=True, roll_target=(0.0, 0.0, 1.0))
+
+            ul_joint = norm_joints.get(f"{side}UpperLeg")
+            ll_joint = norm_joints.get(f"{side}LowerLeg")
+            ft_joint = norm_joints.get(f"{side}Foot")
+
+            ul_head = ul_joint or Vector((sign * hip_x, 0.0, hips_head.z - 0.01 * h))
+            ll_head = ll_joint or Vector((sign * hip_x, 0.0, 0.27 * h))
+            ft_head = ft_joint or Vector((sign * hip_x, 0.0, 0.06 * h))
+            ft_tail = ft_head + Vector((0.0, -0.09 * h, -0.05 * h))
+
+            _add_edit_bone(arm_data, f"{side}UpperLeg", ul_head, ll_head, parent_name="Hips", connect=False, roll_target=(0.0, 1.0, 0.0))
+            _add_edit_bone(arm_data, f"{side}LowerLeg", ll_head, ft_head, parent_name=f"{side}UpperLeg", connect=True, roll_target=(0.0, 1.0, 0.0))
+            _add_edit_bone(arm_data, f"{side}Foot", ft_head, ft_tail, parent_name=f"{side}LowerLeg", connect=True, roll_target=(0.0, 0.0, 1.0))
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -319,10 +337,22 @@ def assign_analytical_weights(mesh_obj, arm_obj, bounds, max_influences=4):
     mesh_world = mesh_obj.matrix_world
     weighted_count = 0
 
+    arm_bone_names = {
+        "LeftUpperArm", "LeftLowerArm", "LeftHand",
+        "RightUpperArm", "RightLowerArm", "RightHand"
+    }
+    torso_half_width = 0.20 * bounds["height_z"]
+    torso_z_min = 0.28 * bounds["height_z"]
+    torso_z_max = 0.82 * bounds["height_z"]
+
     for v in mesh_obj.data.vertices:
         p = arm_inv @ (mesh_world @ v.co)
+        is_central_torso = (abs(p.x) < torso_half_width) and (torso_z_min < p.z < torso_z_max)
         scored = []
         for vg, head, tail, two_sigma_sq in bones_info:
+            if is_central_torso and vg.name in arm_bone_names:
+                # Enforce zero-bleed: arm bones must not influence central torso vertices
+                continue
             _, t = intersect_point_line(p, head, tail)
             t = max(0.0, min(1.0, t))
             closest = head.lerp(tail, t)
@@ -608,8 +638,18 @@ def main():
     target_height = 1.80 if args.rig_type == "humanoid" else 1.00
     mesh_obj, bounds = import_and_prepare_mesh(args.input_glb, target_height=target_height)
 
+    joints_dict = None
+    if getattr(args, "joints_json", None) and os.path.isfile(args.joints_json):
+        try:
+            with open(args.joints_json, "r", encoding="utf-8") as f:
+                loaded = json.load(f)
+                joints_dict = loaded.get("joints", loaded)
+                print(f"[Blender Rig] Loaded {len(joints_dict)} computed joints from {args.joints_json}")
+        except Exception as exc:
+            print(f"[Blender Rig] Warning: failed to load joints JSON ({exc})")
+
     if args.rig_type == "humanoid":
-        arm_obj = build_humanoid_armature(mesh_obj, bounds)
+        arm_obj = build_humanoid_armature(mesh_obj, bounds, joints_dict=joints_dict)
     else:
         arm_obj = build_prop_armature(bounds)
 
@@ -624,7 +664,7 @@ def main():
         "weighted_vertices": weighted_verts,
         "used_fallback_skinning": used_fallback,
         "bones": [b.name for b in arm_obj.data.bones],
-        "bounds_meters": {k: round(v, 4) for k, v in bounds.items()},
+        "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
     }
     glb_out, fbx_out, blend_out, manifest_out = export_outputs(
         arm_obj, mesh_obj, args.output_dir, args.prefix, manifest
