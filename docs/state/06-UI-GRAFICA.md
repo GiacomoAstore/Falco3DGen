@@ -102,6 +102,21 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Overlay controlli viewport: bottone `#wireframe-btn` e pulsante di reset orientamento.
   - Sidebar inferiore sbloccata con controlli `#rig-controls`: dropdown tipo scheletro (`Humanoid`, `Prop`), preset animazione (`Walk`, `Run`, `Idle`), bottone primario `#rig-btn` e bottoni di download differenziati (`#download-glb-btn`, `#download-blend-btn`, `#download-fbx-btn`).
 
+### 05. Suite Accettazione E2E Automatizzata (`05_e2e_acceptance_verified.png`)
+![05_e2e_acceptance_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/05_e2e_acceptance_verified.png)
+- **Controlli e Flussi Verificati**:
+  - Header con pulsante `#btn-clear-cache` e badge dimensione cache.
+  - Step 3 attivo con rendering 3D WebGL PBR.
+  - Controlli di rigging con selettore automatico `Auto-Detect (AI Morphology)` e download abilitati (`.fbx` Mecanim, `.blend`, `.glb`).
+
+### 06. Collaudo Live Interattivo Subagent Browser (`06_browser_subagent_e2e_verified.png`)
+![06_browser_subagent_e2e_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/06_browser_subagent_e2e_verified.png)
+- **Controlli e Flussi Verificati**:
+  - Generazione completa Text-to-Image con prompt personalizzato ("cybernetic falcon warrior").
+  - Estrazione mesh GLB ad alta fedeltà e caricamento automatico nella galleria modelli.
+  - Riconoscimento morfologico automatico via Blender Headless e player GLB animato con walk cycle.
+  - Disponibilità di tutti i download (Unity FBX con assi standard `Y-up/-Z-fwd`, Blender Scene `.blend`, GLB animato per web).
+
 ---
 
 ## 7. Elementi Grafici Grezzi, Non Rifiniti o Difetti di Layout

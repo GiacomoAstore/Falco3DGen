@@ -26,9 +26,9 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - Normalizzazione geometrica coerente dei giunti 3D calcolati sul volume reale della mesh (allineamento sub-millimetrico a coordinate e vertici Blender).
   - Gestione pose dinamiche e asimmetriche (es. braccio proteso in avanti, mano sul fianco, gamba flessa) con posizionamento indipendente di ciascun osso.
   - Mascheratura Zero-Bleed: isolamento dei pesi delle ossa delle braccia rispetto ai vertici centrali del torso per prevenire strappi della geometria.
-- **Suite di Test E2E Web UI via Chrome CDP**:
-  - Script di collaudo `tests/test_ui_acceptance.js` che pilota headless Chrome CDP su porta 9225, validando status pill, cache purge, Text-to-Image, auto-detect rigging e verifica download FBX/BLEND.
-  - Screenshot di validazione salvato in `docs/state/screenshots/05_e2e_acceptance_verified.png`.
+- **Suite di Test E2E Web UI via Chrome CDP & Subagent Browser Live**:
+  - Script di collaudo `tests/test_ui_acceptance.js` che pilota Chrome CDP su porta 9225, validando status pill, cache purge, Text-to-Image, auto-detect rigging e verifica download FBX/BLEND (screenshot `docs/state/screenshots/05_e2e_acceptance_verified.png`).
+  - Sessione di test interattiva end-to-end con subagent `browser` (Chrome DevTools): generata mesh 3D da testo, selezionata da carosello, renderizzata in `<model-viewer>`, eseguito auto-rigging morfologico e abilitati tutti i download per Unity e Blender (screenshot `docs/state/screenshots/06_browser_subagent_e2e_verified.png`).
 
 ---
 
