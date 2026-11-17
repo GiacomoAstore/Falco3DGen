@@ -1,0 +1,145 @@
+{
+  "tuning_set": {
+    "fixture_canonical_tpose": {
+      "expected": "a",
+      "actual": "a",
+      "match": true,
+      "policy": "canonical_direct_rig",
+      "pinned_limbs": []
+    },
+    "fixture_canonical_apose": {
+      "expected": "a",
+      "actual": "a",
+      "match": true,
+      "policy": "canonical_direct_rig",
+      "pinned_limbs": []
+    },
+    "fixture_hand_on_hip": {
+      "expected": "b",
+      "actual": "b",
+      "match": true,
+      "policy": "dynamic_rig_pinned",
+      "pinned_limbs": [
+        "left_arm"
+      ]
+    },
+    "fixture_arm_forward": {
+      "expected": "b",
+      "actual": "b",
+      "match": true,
+      "policy": "dynamic_rig_pinned",
+      "pinned_limbs": []
+    },
+    "fixture_big_head": {
+      "expected": "a",
+      "actual": "a",
+      "match": true,
+      "policy": "canonical_direct_rig",
+      "pinned_limbs": []
+    },
+    "fixture_no_neck": {
+      "expected": "a",
+      "actual": "a",
+      "match": true,
+      "policy": "canonical_direct_rig",
+      "pinned_limbs": []
+    },
+    "fixture_orientation_asym": {
+      "expected": "a",
+      "actual": "a",
+      "match": true,
+      "policy": "canonical_direct_rig",
+      "pinned_limbs": []
+    },
+    "fixture_quadruped_dog": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_quadruped",
+      "pinned_limbs": []
+    },
+    "fixture_biped_bird": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_creature",
+      "pinned_limbs": []
+    },
+    "fixture_rigid_sword_chair": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_quadruped",
+      "pinned_limbs": []
+    },
+    "fixture_ambiguous_centaur_robot": {
+      "expected": "ambiguous",
+      "actual": "ambiguous",
+      "match": true,
+      "policy": "ambiguo: chiedi all'utente",
+      "pinned_limbs": []
+    },
+    "fixture_non_riggable_fused": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_or_non_riggable",
+      "pinned_limbs": []
+    },
+    "real_fixture_paperino": {
+      "expected": "b",
+      "actual": "b",
+      "match": true,
+      "policy": "dynamic_rig_pinned",
+      "pinned_limbs": [
+        "left_arm"
+      ]
+    },
+    "real_fixture_animal": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_or_non_riggable",
+      "pinned_limbs": []
+    },
+    "real_fixture_object": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_or_non_riggable",
+      "pinned_limbs": []
+    }
+  },
+  "held_out_set": {
+    "held_out_alien_humanoid": {
+      "expected": "a",
+      "actual": "a",
+      "match": true,
+      "policy": "canonical_direct_rig",
+      "pinned_limbs": []
+    },
+    "held_out_spider_robot": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_prop",
+      "pinned_limbs": []
+    },
+    "held_out_floating_drone": {
+      "expected": "c",
+      "actual": "c",
+      "match": true,
+      "policy": "non_humanoid_prop",
+      "pinned_limbs": []
+    },
+    "held_out_slender_creature": {
+      "expected": "b",
+      "actual": "b",
+      "match": true,
+      "policy": "dynamic_rig_pinned",
+      "pinned_limbs": []
+    }
+  },
+  "tuning_accuracy_pct": 100.0,
+  "held_out_accuracy_pct": 100.0
+}

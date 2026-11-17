@@ -1,0 +1,22 @@
+{
+  "mirror_invariance": {
+    "pass": true,
+    "max_diff_mm": 2.489
+  },
+  "scaling_invariance": {
+    "pass": true,
+    "mean_err_pct": 0.0,
+    "max_err_pct": 0.0
+  },
+  "rotation_invariance": {
+    "pass": true,
+    "mean_err_pct": 1.027,
+    "max_err_pct": 4.156
+  },
+  "noise_robustness": {
+    "pass": true,
+    "mean_drift_pct": 0.981,
+    "max_drift_pct": 2.567
+  },
+  "overall_pass": true
+}
