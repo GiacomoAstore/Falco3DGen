@@ -18,11 +18,12 @@ import os
 import sys
 
 import bpy
+import mathutils
 from mathutils import Vector
 from mathutils.geometry import intersect_point_line
 
 
-ANIMATION_PRESETS = ("walk", "run", "idle", "jump", "wave", "spin")
+ANIMATION_PRESETS = ("walk", "run", "idle", "jump", "wave", "spin", "combat")
 RIG_TYPES = ("humanoid", "prop")
 
 
@@ -40,6 +41,12 @@ def parse_args():
     parser.add_argument("--rig_type", choices=RIG_TYPES, default="humanoid", help="Armature preset")
     parser.add_argument("--animation", choices=ANIMATION_PRESETS, default="walk", help="Animation preset")
     parser.add_argument("--joints_json", default=None, help="Optional path to computed 3D joints JSON")
+    parser.add_argument("--anim_speed", type=float, default=1.0, help="Animation speed multiplier")
+    parser.add_argument("--torso_dynamics", type=float, default=1.0, help="Torso & spine counter-rotation dynamics")
+    parser.add_argument("--hip_bounce", type=float, default=1.0, help="Hip bounce & lateral sway dynamics")
+    parser.add_argument("--head_stabilization", type=float, default=1.0, help="Head stabilization & gaze tracking")
+    parser.add_argument("--arm_amplitude", type=float, default=1.0, help="Arm swing arc amplitude multiplier")
+    parser.add_argument("--rebake_only", action="store_true", help="Only re-bake animation on an existing rigged GLB")
     return parser.parse_args(argv)
 
 
@@ -413,11 +420,13 @@ def _set_bone_pose(arm_obj, bone_name, frame, rot_xyz=None, loc_xyz=None):
         pbone.keyframe_insert(data_path="location", frame=frame)
 
 
-def generate_animation(arm_obj, rig_type: str, animation: str, bounds):
+def generate_animation(arm_obj, rig_type: str, animation: str, bounds, anim_params: dict = None):
     scene = bpy.context.scene
     scene.render.fps = 30
     scene.frame_start = 0
     scene.frame_end = 59
+
+    anim_params = anim_params or {}
 
     set_active_single(arm_obj)
     bpy.ops.object.mode_set(mode="POSE")
@@ -437,7 +446,15 @@ def generate_animation(arm_obj, rig_type: str, animation: str, bounds):
         if rig_type == "prop":
             _animate_prop(arm_obj, animation, h)
         else:
-            _animate_humanoid(arm_obj, animation, h)
+            _animate_humanoid(arm_obj, animation, h, anim_params=anim_params)
+
+        # Smooth all F-Curves with Auto-Bezier handles for seamless loops
+        if arm_obj.animation_data and arm_obj.animation_data.action:
+            for fc in arm_obj.animation_data.action.fcurves:
+                for pt in fc.keyframe_points:
+                    pt.interpolation = 'BEZIER'
+                    pt.handle_left_type = 'AUTO'
+                    pt.handle_right_type = 'AUTO'
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -470,7 +487,7 @@ def _animate_prop(arm_obj, animation: str, h: float):
             )
 
 
-def _animate_humanoid(arm_obj, animation: str, h: float):
+def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = None):
     # Note on bone axes set in build_humanoid_armature:
     # Spine/Chest/Neck/Head: local +Y = up (+Z world), local +Z = front (-Y world), local +X = left (+X world)
     #   -> +rot_x nods forward (-Y world); +rot_y twists left; +rot_z tilts side-to-side
@@ -479,71 +496,159 @@ def _animate_humanoid(arm_obj, animation: str, h: float):
     # Arms: local +Y = outward, local +Z = up (+Z world)
     #   -> LeftArm (+X): local +X = front (-Y world); +rot_z swings forward (-Y), -rot_z back; +rot_x raises/lowers
     #   -> RightArm (-X): local +X = back (+Y world); -rot_z swings forward (-Y), +rot_z back; -rot_x lowers
-    steps = 12
-    step_frames = [int(round(60 * i / steps)) for i in range(steps + 1)]
+    anim_params = anim_params or {}
+    torso_mult = anim_params.get("torso_dynamics", 1.0)
+    hip_mult = anim_params.get("hip_bounce", 1.0)
+    head_mult = anim_params.get("head_stabilization", 1.0)
+    arm_mult = anim_params.get("arm_amplitude", 1.0)
+    speed_mult = anim_params.get("anim_speed", 1.0)
+
+    # Dense keyframe sampling (every 2 frames over 60 frames = 31 keyframes)
+    step_frames = list(range(0, 61, 2))
 
     if animation in ("walk", "run"):
         is_run = animation == "run"
-        cycles = 2.0 if is_run else 1.0
-        leg_amp = 0.68 if is_run else 0.42
-        knee_amp = 1.05 if is_run else 0.55
-        arm_amp = 0.72 if is_run else 0.38
-        elbow_base = 1.25 if is_run else 0.30
-        bounce_amp = 0.035 * h if is_run else 0.018 * h
-        lean_x = 0.16 if is_run else 0.04
+        cycles = (2.0 if is_run else 1.0) * speed_mult
+        leg_amp = (0.65 if is_run else 0.44) * arm_mult
+        knee_amp = 1.05 if is_run else 0.60
+        arm_amp = (0.75 if is_run else 0.42) * arm_mult
+        elbow_base = 1.20 if is_run else 0.35
+        # Biomechanical double-frequency bounce and lateral sway
+        bounce_amp = (0.040 * h if is_run else 0.024 * h) * hip_mult
+        sway_amp = (0.015 * h if is_run else 0.012 * h) * hip_mult
+        lean_forward = 0.14 if is_run else 0.04
 
         for f in step_frames:
             phase = 2.0 * math.pi * cycles * (f / 60.0)
             s = math.sin(phase)
             c = math.cos(phase)
-            bounce = abs(math.sin(phase)) * bounce_amp - 0.5 * bounce_amp
+            phase2 = 2.0 * phase
+            s2 = math.sin(phase2)
+            c2 = math.cos(phase2)
 
-            _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(lean_x, 0.06 * s, 0.0), loc_xyz=(0.0, 0.0, bounce))
-            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(0.03, -0.05 * s, 0.0))
-            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(0.02, -0.06 * s, 0.0))
-            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(-0.05 * lean_x, 0.04 * s, 0.0))
+            # 1. HIPS: vertical double bounce + lateral weight sway + yaw/roll
+            bounce = (abs(c2) - 0.5) * bounce_amp
+            sway = s * sway_amp
+            hip_yaw = s * (0.12 * hip_mult)
+            hip_roll = s2 * (0.05 * hip_mult)
+            hip_pitch = lean_forward + c2 * 0.02
+            _set_bone_pose(arm_obj, "Hips", f,
+                           rot_xyz=(hip_pitch, hip_yaw, hip_roll),
+                           loc_xyz=(sway, 0.0, bounce))
 
-            # Left leg leads when s > 0 (-rot_x = forward)
-            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(-leg_amp * s, 0.0, 0.0))
-            l_knee = knee_amp * max(0.05, -c)
+            # 2. SPINE & CHEST: counter-torsion & forward/back flexion
+            spine_yaw = -s * (0.07 * torso_mult)
+            spine_pitch = 0.03 + c2 * 0.02
+            spine_roll = -s * (0.03 * torso_mult)
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(spine_pitch, spine_yaw, spine_roll))
+
+            chest_yaw = -s * (0.13 * torso_mult)
+            chest_pitch = 0.02 + c2 * 0.03
+            chest_roll = -s * (0.05 * torso_mult)
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(chest_pitch, chest_yaw, chest_roll))
+
+            # 3. NECK & HEAD: active stabilization with reflex lag
+            neck_pitch = -c2 * 0.025
+            neck_yaw = math.sin(phase - 0.2) * (0.04 * head_mult)
+            _set_bone_pose(arm_obj, "Neck", f, rot_xyz=(neck_pitch, neck_yaw, 0.0))
+
+            head_yaw = math.sin(phase - 0.45) * (0.08 * head_mult)
+            head_pitch = -c2 * 0.03 * head_mult
+            head_tilt = s * (0.025 * head_mult)
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(head_pitch, head_yaw, head_tilt))
+
+            # 4. SHOULDERS: subtle roll with arm stride
+            _set_bone_pose(arm_obj, "LeftShoulder", f, rot_xyz=(0.02 * c, -s * 0.04, 0.0))
+            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(-0.02 * c, s * 0.04, 0.0))
+
+            # 5. ARMS: counter-swing with dynamic elbow and wrist lag
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.06 + 0.04 * c, 0.0, -arm_amp * s))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, elbow_base + 0.25 * max(0.0, -s) * arm_mult))
+            _set_bone_pose(arm_obj, "LeftHand", f, rot_xyz=(0.0, 0.0, 0.08 * c))
+
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.06 - 0.04 * c, 0.0, -arm_amp * s))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -(elbow_base + 0.25 * max(0.0, s) * arm_mult)))
+            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.0, -0.08 * c))
+
+            # 6. LEGS: hip swing + knee lift + heel-toe contact
+            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(-leg_amp * s, -s * 0.03, 0.0))
+            l_knee = knee_amp * max(0.04, -c) + 0.12 * max(0.0, s)
             _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(l_knee, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "LeftFoot", f, rot_xyz=(0.15 * s, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftFoot", f, rot_xyz=(0.22 * s, 0.0, 0.0))
 
-            # Right leg opposite phase
-            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(leg_amp * s, 0.0, 0.0))
-            r_knee = knee_amp * max(0.05, c)
+            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(leg_amp * s, s * 0.03, 0.0))
+            r_knee = knee_amp * max(0.04, c) + 0.12 * max(0.0, -s)
             _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(r_knee, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "RightFoot", f, rot_xyz=(-0.15 * s, 0.0, 0.0))
-
-            # Counter-swing arms
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.12 if is_run else 0.05, 0.0, -arm_amp * s))
-            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, elbow_base + 0.18 * max(0.0, -s)))
-
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.12 if is_run else -0.05, 0.0, -arm_amp * s))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -(elbow_base + 0.18 * max(0.0, s))))
+            _set_bone_pose(arm_obj, "RightFoot", f, rot_xyz=(-0.22 * s, 0.0, 0.0))
 
     elif animation == "idle":
+        cycles = 1.0 * speed_mult
         for f in step_frames:
-            phase = 2.0 * math.pi * (f / 60.0)
+            phase = 2.0 * math.pi * cycles * (f / 60.0)
             s = math.sin(phase)
             c = math.cos(phase)
-            _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(0.0, 0.02 * s, 0.02 * c), loc_xyz=(0.0, 0.0, 0.008 * h * s))
-            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(-0.03 * s, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.03 * s, 0.06 * math.sin(0.5 * phase), 0.02 * c))
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.08 + 0.03 * s, 0.0, 0.04 * c))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.08 - 0.03 * s, 0.0, -0.04 * c))
+            s_slow = math.sin(0.5 * phase)
+
+            # Subtle breathing expansion & weight shifting
+            hips_sway = 0.008 * h * s_slow * hip_mult
+            hips_breath = 0.004 * h * s
+            _set_bone_pose(arm_obj, "Hips", f,
+                           rot_xyz=(0.01 * s, 0.03 * s_slow, 0.015 * c),
+                           loc_xyz=(hips_sway, 0.0, hips_breath))
+
+            # Chest breathes (inhale/exhale)
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(-0.02 * s, 0.01 * s_slow, 0.0))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(-0.05 * s * torso_mult, 0.0, 0.01 * c))
+
+            # Head looks naturally, subtle awareness
+            _set_bone_pose(arm_obj, "Neck", f, rot_xyz=(0.02 * s, 0.03 * s_slow, 0.0))
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.04 * s, 0.09 * s_slow * head_mult, 0.02 * c))
+
+            # Relaxed arms hanging with gentle breath pulse
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.06 + 0.02 * s, 0.0, 0.04 * c))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, 0.12 + 0.03 * s))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.06 - 0.02 * s, 0.0, -0.04 * c))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -0.12 - 0.03 * s))
+
+    elif animation == "combat":
+        cycles = 1.0 * speed_mult
+        for f in step_frames:
+            phase = 2.0 * math.pi * cycles * (f / 60.0)
+            s = math.sin(phase)
+            c = math.cos(phase)
+            # Martial guard: bent stance, alert head, ready fists
+            _set_bone_pose(arm_obj, "Hips", f,
+                           rot_xyz=(0.14, 0.08 * s, 0.0),
+                           loc_xyz=(0.01 * h * s, 0.0, -0.06 * h + 0.015 * h * abs(s)))
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(0.08, -0.06 * s, 0.0))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(0.06, -0.08 * s, 0.0))
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(-0.08, 0.04 * s, 0.0))
+
+            # Guarded arms
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.35, -0.20, -0.45 + 0.05 * s))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, 1.35 + 0.08 * c))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.35, 0.20, -0.35 - 0.05 * s))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -1.20 - 0.08 * c))
+
+            # Staggered legs
+            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(-0.25, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(0.42, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(0.15, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(0.35, 0.0, 0.0))
 
     elif animation == "jump":
         keyframes = {
-            0: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": 0.05, "leg": -0.02, "arm_raise": 0.0},
-            12: {"hips_loc": (0.0, 0.0, -0.08 * h), "hips_rot": (0.18, 0.0, 0.0), "knee": 0.70, "leg": -0.35, "arm_raise": -0.25},
-            28: {"hips_loc": (0.0, 0.0, 0.22 * h), "hips_rot": (-0.06, 0.0, 0.0), "knee": 0.45, "leg": -0.28, "arm_raise": 0.65},
-            44: {"hips_loc": (0.0, 0.0, -0.07 * h), "hips_rot": (0.16, 0.0, 0.0), "knee": 0.65, "leg": -0.32, "arm_raise": -0.15},
-            60: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": 0.05, "leg": -0.02, "arm_raise": 0.0},
+            0: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": 0.05, "leg": -0.02, "arm_raise": 0.0, "chest_pitch": 0.0},
+            12: {"hips_loc": (0.0, 0.0, -0.10 * h), "hips_rot": (0.24, 0.0, 0.0), "knee": 0.85, "leg": -0.45, "arm_raise": -0.35, "chest_pitch": 0.15},
+            28: {"hips_loc": (0.0, 0.0, 0.28 * h), "hips_rot": (-0.08, 0.0, 0.0), "knee": 0.40, "leg": -0.22, "arm_raise": 0.75, "chest_pitch": -0.10},
+            44: {"hips_loc": (0.0, 0.0, -0.09 * h), "hips_rot": (0.20, 0.0, 0.0), "knee": 0.75, "leg": -0.38, "arm_raise": -0.20, "chest_pitch": 0.12},
+            60: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": 0.05, "leg": -0.02, "arm_raise": 0.0, "chest_pitch": 0.0},
         }
         for f, p in keyframes.items():
             _set_bone_pose(arm_obj, "Hips", f, rot_xyz=p["hips_rot"], loc_xyz=p["hips_loc"])
-            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(0.5 * p["hips_rot"][0], 0.0, 0.0))
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(0.5 * p["chest_pitch"], 0.0, 0.0))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(p["chest_pitch"], 0.0, 0.0))
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(-0.5 * p["chest_pitch"], 0.0, 0.0))
             _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(p["leg"], 0.0, 0.0))
             _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(p["leg"], 0.0, 0.0))
             _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(p["knee"], 0.0, 0.0))
@@ -554,15 +659,17 @@ def _animate_humanoid(arm_obj, animation: str, h: float):
     elif animation == "wave":
         for f in step_frames:
             phase = 2.0 * math.pi * (f / 60.0)
-            wave = math.sin(2.0 * phase)
-            _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(0.0, 0.0, 0.03 * math.sin(phase)), loc_xyz=(0.0, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.02 * wave, 0.08 * math.sin(phase), 0.04))
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.10, 0.0, 0.05 * math.sin(phase)))
-            # Raise Right arm up & wave forearm
-            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(0.0, 0.35, 0.0))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.0, -0.95, -0.15))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, -0.75 + 0.42 * wave, -0.25))
-            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.20 * wave, 0.0))
+            wave = math.sin(2.5 * phase)
+            sway = math.sin(phase)
+            _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(0.0, 0.05 * sway, 0.02 * math.cos(phase)), loc_xyz=(0.01 * h * sway, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(0.0, 0.08 * sway, 0.0))
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.02 * wave, 0.12 * sway, 0.04))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.10, 0.0, 0.05 * sway))
+            # Dynamic high wave
+            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(0.0, 0.40, 0.0))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.0, -1.05, -0.20))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, -0.75 + 0.48 * wave, -0.25))
+            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.25 * wave, 0.0))
 
     elif animation == "spin":
         for f in step_frames:
@@ -570,6 +677,7 @@ def _animate_humanoid(arm_obj, animation: str, h: float):
             angle = 2.0 * math.pi * t
             _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(0.0, angle, 0.0),
                            loc_xyz=(0.0, 0.0, 0.015 * h * math.sin(2.0 * angle)))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(-0.02, 0.05 * math.sin(2 * angle), 0.0))
             _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(-0.10, 0.0, 0.0))
             _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.10, 0.0, 0.0))
 
@@ -635,6 +743,60 @@ def main():
     args = parse_args()
     reset_scene()
 
+    anim_params = {
+        "anim_speed": getattr(args, "anim_speed", 1.0),
+        "torso_dynamics": getattr(args, "torso_dynamics", 1.0),
+        "hip_bounce": getattr(args, "hip_bounce", 1.0),
+        "head_stabilization": getattr(args, "head_stabilization", 1.0),
+        "arm_amplitude": getattr(args, "arm_amplitude", 1.0),
+    }
+
+    if getattr(args, "rebake_only", False):
+        try:
+            bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.input_glb))
+            arm_obj = None
+            mesh_obj = None
+            for obj in bpy.data.objects:
+                if obj.type == "ARMATURE" and arm_obj is None:
+                    arm_obj = obj
+                elif obj.type == "MESH" and mesh_obj is None:
+                    mesh_obj = obj
+
+            if arm_obj and mesh_obj:
+                print(f"[Blender Rig] Fast rebake on existing armature '{arm_obj.name}' with animation '{args.animation}'")
+                bbox_corners = [mesh_obj.matrix_world @ mathutils.Vector(corner) for corner in mesh_obj.bound_box]
+                xs = [v.x for v in bbox_corners]
+                ys = [v.y for v in bbox_corners]
+                zs = [v.z for v in bbox_corners]
+                bounds = {
+                    "min": (min(xs), min(ys), min(zs)),
+                    "max": (max(xs), max(ys), max(zs)),
+                    "center": ((min(xs)+max(xs))*0.5, (min(ys)+max(ys))*0.5, (min(zs)+max(zs))*0.5),
+                    "height_z": max(zs) - min(zs),
+                }
+                generate_animation(arm_obj, args.rig_type, args.animation, bounds, anim_params=anim_params)
+                manifest = {
+                    "blender_version": bpy.app.version_string,
+                    "rig_type": args.rig_type,
+                    "animation": args.animation,
+                    "anim_params": anim_params,
+                    "rebake_only": True,
+                    "vertex_count": len(mesh_obj.data.vertices),
+                    "bones": [b.name for b in arm_obj.data.bones],
+                    "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
+                }
+                glb_out, fbx_out, blend_out, manifest_out = export_outputs(
+                    arm_obj, mesh_obj, args.output_dir, args.prefix, manifest
+                )
+                print(f"[Pixal3D Blender Fast Rebake] Exported GLB: {glb_out}")
+                print(f"[Pixal3D Blender Fast Rebake] Exported Unity FBX: {fbx_out}")
+                print(f"[Pixal3D Blender Fast Rebake] Exported Blender BLEND: {blend_out}")
+                print(f"[Pixal3D Blender Fast Rebake] Manifest: {manifest_out}")
+                return
+        except Exception as exc:
+            print(f"[Blender Rig] Fast rebake fallback due to error: {exc}")
+            reset_scene()
+
     target_height = 1.80 if args.rig_type == "humanoid" else 1.00
     mesh_obj, bounds = import_and_prepare_mesh(args.input_glb, target_height=target_height)
 
@@ -654,12 +816,13 @@ def main():
         arm_obj = build_prop_armature(bounds)
 
     weighted_verts, used_fallback = skin_mesh_to_armature(mesh_obj, arm_obj, bounds, args.rig_type)
-    generate_animation(arm_obj, args.rig_type, args.animation, bounds)
+    generate_animation(arm_obj, args.rig_type, args.animation, bounds, anim_params=anim_params)
 
     manifest = {
         "blender_version": bpy.app.version_string,
         "rig_type": args.rig_type,
         "animation": args.animation,
+        "anim_params": anim_params,
         "vertex_count": len(mesh_obj.data.vertices),
         "weighted_vertices": weighted_verts,
         "used_fallback_skinning": used_fallback,

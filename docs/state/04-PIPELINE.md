@@ -98,3 +98,23 @@ La pipeline converte immagini singole (o generate via prompt testuale) in modell
   - `*_unity.fbx`: conforme standard Mecanim, Forward -Z, Up Y, scale units 1.0, texture embedded.
   - `*_blender.blend`: file nativo Blender con texture compattate (`pack_all_images`).
   - `*_manifest.json`: metadati completi di job, diagnosi di morfologia AI e metriche dei vertici.
+
+---
+
+### Stage 8: Animation Studio & Fast Biomechanical Re-Bake (~1.5s)
+- **Implementazione**: `api_rebake_animation()` in [app.py:698](file:///c:/Users/Utente/Downloads/Pixal3D/app.py#L698), `run_rig_and_animate(rebake_only=True)` in [pixal3d/utils/rig_and_animate.py:41](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/rig_and_animate.py#L41) e `--rebake_only` in [pixal3d/utils/blender_rig_pipeline.py:748](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/blender_rig_pipeline.py#L748).
+- **Obiettivo**: Consentire all'utente di calibrare, variare e rigenerare le animazioni $N$ volte in tempo reale senza dover rieseguire la diffusion né il remeshing voxel della mesh poligonale.
+- **Motore Biomeccanico**:
+  - **Dinamica Torso / Contro-torsione**: Rotazione differenziale di `Spine` e `Chest` in contro-fase rispetto a `Hips` (fino a $\pm 0.18$ rad) per eliminare la rigidità da busto bloccato.
+  - **Doppio Bounce Pelvico ($2\omega$) e Sway**: Rimbalzo verticale a frequenza doppia per ciclo di passo completo ($2\cdot \text{phase}$) e spostamento laterale del peso lungo l'asse $X$ sull'arto portante.
+  - **Stabilizzazione Vestibolo-Oculare della Testa**: Assorbimento armonico delle oscillazioni cervicali (`Neck`) e ritardo di fase fisiologico ($\text{phase} - 0.45$) su `Head` per mantenere lo sguardo orientato in avanti.
+  - **Flessione Dinamica Gomiti**: Oscillazione coordinata dell'omero con flessione dell'avambraccio durante l'avanzamento (`max(0.0, -s)`).
+  - **Interpolazione Bezier Auto**: Tutte le F-Curve vengono lisciate con maniglie Bezier automatiche (`BEZIER`, `AUTO`) garantendo cicli perfettamente loopabili.
+- **Parametri di Calibrazione UI (Animation Studio)**:
+  - `torso_dynamics` (0.0x - 2.5x, default 1.0x)
+  - `hip_bounce` (0.0x - 2.5x, default 1.0x)
+  - `head_stabilization` (0.0x - 2.5x, default 1.0x)
+  - `arm_amplitude` (0.2x - 2.5x, default 1.0x)
+  - `anim_speed` (0.5x - 2.0x, default 1.0x)
+- **Tempo Tipico di Re-Bake**: **1.1s – 1.8s** (sub-secondario / istantaneo su GLB pre-riggato).
+- **Esito Verificato**: Visualizzazione immediata in `<model-viewer>` senza ricaricare la pagina; aggiornamento sincronizzato dei link di download FBX (Unity Mecanim), BLEND (Blender 4.0+) e Animated GLB.

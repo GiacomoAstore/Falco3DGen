@@ -908,20 +908,6 @@
                     2. Click Extract GLB to export.<br>
                     3. Download the generated GLB file.
                 </p>
-                <a href="https://ldyang694.github.io/projects/pixal3d/" target="_blank" class="btn btn-outline" style="margin-top: 1rem; padding: 0.6rem 1rem; font-size: 0.85rem;">
-                    <i data-lucide="globe" style="width: 16px;"></i>
-                    Project Page
-                </a>
-                <a href="https://huggingface.co/spaces/TencentARC/Pixal3D-Server" target="_blank" class="btn btn-outline" style="margin-top: 0.5rem; padding: 0.6rem 1rem; font-size: 0.85rem; flex-direction: column; gap: 0.25rem;">
-                    <div style="display: flex; align-items: center; gap: 0.5rem;">
-                        <i data-lucide="server" style="width: 16px;"></i>
-                        Free Deploy Server
-                    </div>
-                    <div style="display: flex; gap: 0.35rem;">
-                        <span style="background: linear-gradient(135deg, var(--accent), #059669); color: white; font-size: 0.55rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 4px; line-height: 1.4;">★ Recommended</span>
-                        <span style="background: linear-gradient(135deg, var(--primary), var(--primary-dark)); color: white; font-size: 0.55rem; font-weight: 700; padding: 0.1rem 0.45rem; border-radius: 4px; line-height: 1.4;">Free</span>
-                    </div>
-                </a>
             </div>
 
             <div class="sidebar-section">
@@ -1061,6 +1047,83 @@
                             <i data-lucide="film"></i>
                             Download Animated (.glb)
                         </button>
+                    </div>
+
+                    <!-- Animation Studio (Biomechanic Natural Motion) -->
+                    <div id="animation-studio-section" style="margin-top: 0.85rem; padding: 0.85rem; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 0.65rem;">
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <span style="font-weight: 700; font-size: 0.82rem; color: #fff; display: flex; align-items: center; gap: 0.4rem;">
+                                <i data-lucide="activity" style="width: 15px; height: 15px; color: var(--accent);"></i>
+                                Animation Studio
+                            </span>
+                            <span style="font-size: 0.62rem; background: rgba(99, 102, 241, 0.25); color: #c7d2fe; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-family: monospace;">FAST RE-BAKE ~1.5s</span>
+                        </div>
+                        <div style="font-size: 0.71rem; color: var(--text-dim); line-height: 1.35;">
+                            Motore biomeccanico ispirato a <strong>BlenderGPT</strong>: contro-torsione del busto, doppio bounce pelvico e stabilizzazione vestibolare della testa.
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label>Preset Movimento</label>
+                            <select id="studio-anim-preset">
+                                <option value="walk" selected>Walk Cycle (Passo naturale biomeccanico)</option>
+                                <option value="run">Run Cycle (Scatto atletico con flessione)</option>
+                                <option value="idle">Idle Breathing (Respiro organico &amp; sway)</option>
+                                <option value="combat">Combat Stance (Guardia marziale dinamica)</option>
+                                <option value="jump">Jump &amp; Impact (Salto con compressione)</option>
+                                <option value="wave">Wave Greeting (Saluto energico)</option>
+                                <option value="spin">360° Spin Turn</option>
+                            </select>
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                                <span>Dinamica Busto / Torsione</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-torso-val">1.0</span>x</span>
+                            </label>
+                            <input type="range" id="studio-torso" min="0.0" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-torso-val').innerText = parseFloat(this.value).toFixed(1)">
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                                <span>Rimbalzo Bacino (2&omega;) &amp; Sway</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-hip-val">1.0</span>x</span>
+                            </label>
+                            <input type="range" id="studio-hip" min="0.0" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-hip-val').innerText = parseFloat(this.value).toFixed(1)">
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                                <span>Stabilizzazione &amp; Gaze Testa</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-head-val">1.0</span>x</span>
+                            </label>
+                            <input type="range" id="studio-head" min="0.0" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-head-val').innerText = parseFloat(this.value).toFixed(1)">
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                                <span>Ampiezza Braccia &amp; Gomiti</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-arm-val">1.0</span>x</span>
+                            </label>
+                            <input type="range" id="studio-arm" min="0.2" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-arm-val').innerText = parseFloat(this.value).toFixed(1)">
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
+                                <span>Cadenza / Velocità</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-speed-val">1.0</span>x</span>
+                            </label>
+                            <input type="range" id="studio-speed" min="0.5" max="2.0" step="0.1" value="1.0" oninput="document.getElementById('studio-speed-val').innerText = parseFloat(this.value).toFixed(1)">
+                        </div>
+
+                        <div style="display: flex; gap: 0.5rem; margin-top: 0.25rem;">
+                            <button class="btn btn-primary" id="rebake-anim-btn" type="button" style="flex: 1; font-size: 0.8rem; padding: 0.55rem 0.5rem;">
+                                <i data-lucide="play-circle"></i>
+                                ⚡ Ricalcola Animazione
+                            </button>
+                            <button class="btn btn-outline" id="reset-anim-sliders-btn" type="button" title="Ripristina valori standard (1.0x)" style="padding: 0.55rem 0.7rem;">
+                                <i data-lucide="rotate-ccw"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1645,14 +1708,25 @@
                             humHintEl.style.color = "#a5b4fc";
                         }
                         if (animPresetEl) animPresetEl.disabled = false;
+                        const animStudioEl = document.getElementById('animation-studio-section');
+                        if (animStudioEl) animStudioEl.style.display = 'flex';
                     } else {
                         if (humHintEl) {
                             humHintEl.innerHTML = "○ <strong>Disattivato (Oggetto Rigido / Prop)</strong>: Nessuno scheletro montato, pivot calibrato alla base per Unity e Blender.";
                             humHintEl.style.color = "#94a3b8";
                         }
                         if (animPresetEl) animPresetEl.disabled = true;
+                        const animStudioEl = document.getElementById('animation-studio-section');
+                        if (animStudioEl) animStudioEl.style.display = 'none';
                     }
                 };
+            }
+
+            // Sync preset selectors
+            const studioPresetEl = document.getElementById('studio-anim-preset');
+            if (animPresetEl && studioPresetEl) {
+                animPresetEl.addEventListener('change', () => { studioPresetEl.value = animPresetEl.value; });
+                studioPresetEl.addEventListener('change', () => { animPresetEl.value = studioPresetEl.value; });
             }
 
             // Buttons
@@ -1663,6 +1737,10 @@
             document.getElementById('generate-btn').onclick = startGeneration;
             document.getElementById('extract-btn').onclick = startExtraction;
             document.getElementById('rig-btn').onclick = startRigAndAnimate;
+            const rebakeBtn = document.getElementById('rebake-anim-btn');
+            if (rebakeBtn) rebakeBtn.onclick = rebakeAnimation;
+            const resetSlidersBtn = document.getElementById('reset-anim-sliders-btn');
+            if (resetSlidersBtn) resetSlidersBtn.onclick = resetAnimSliders;
             document.getElementById('download-btn').onclick = () => {
                 const link = document.createElement('a');
                 link.href = document.getElementById('main-3d-viewer').src;
@@ -2139,6 +2217,35 @@
             }
         }
 
+        function getAnimationParams() {
+            return {
+                torso_dynamics: parseFloat(document.getElementById('studio-torso')?.value || '1.0'),
+                hip_bounce: parseFloat(document.getElementById('studio-hip')?.value || '1.0'),
+                head_stabilization: parseFloat(document.getElementById('studio-head')?.value || '1.0'),
+                arm_amplitude: parseFloat(document.getElementById('studio-arm')?.value || '1.0'),
+                anim_speed: parseFloat(document.getElementById('studio-speed')?.value || '1.0')
+            };
+        }
+
+        function resetAnimSliders() {
+            const defaults = {
+                'studio-torso': 1.0,
+                'studio-hip': 1.0,
+                'studio-head': 1.0,
+                'studio-arm': 1.0,
+                'studio-speed': 1.0
+            };
+            for (const [id, val] of Object.entries(defaults)) {
+                const el = document.getElementById(id);
+                if (el) {
+                    el.value = val;
+                    const valEl = document.getElementById(id + '-val');
+                    if (valEl) valEl.innerText = val.toFixed(1);
+                }
+            }
+            showToast("Parametri biomeccanici ripristinati a 1.0x (Standard)");
+        }
+
         async function startRigAndAnimate() {
             if (!extractedGlbPath) {
                 showToast("Extract a 3D GLB mesh first.");
@@ -2147,7 +2254,8 @@
             const forceHumanoidCheck = document.getElementById('force-humanoid-check');
             const forceHumanoid = forceHumanoidCheck ? forceHumanoidCheck.checked : true;
             const rigType = forceHumanoid ? 'humanoid' : 'prop';
-            const animation = document.getElementById('anim-preset').value;
+            const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'walk';
+            const animParams = getAnimationParams();
             const rigBtn = document.getElementById('rig-btn');
             rigBtn.disabled = true;
             showLoading();
@@ -2159,7 +2267,8 @@
                         glb_path: extractedGlbPath,
                         rig_type: rigType,
                         force_humanoid: forceHumanoid,
-                        animation: animation
+                        animation: animation,
+                        anim_params: animParams
                     })
                 });
                 const data = await resp.json();
@@ -2186,6 +2295,53 @@
             } finally {
                 hideLoading();
                 rigBtn.disabled = false;
+            }
+        }
+
+        async function rebakeAnimation() {
+            const targetGlb = rigExports?.animated_glb_url || extractedGlbPath;
+            if (!targetGlb) {
+                showToast("Carica o genera prima un modello 3D.");
+                return;
+            }
+            const forceHumanoidCheck = document.getElementById('force-humanoid-check');
+            const forceHumanoid = forceHumanoidCheck ? forceHumanoidCheck.checked : true;
+            const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'walk';
+            const animParams = getAnimationParams();
+            const rebakeBtn = document.getElementById('rebake-anim-btn');
+            if (rebakeBtn) rebakeBtn.disabled = true;
+            showLoading();
+            const t0 = performance.now();
+            try {
+                const resp = await fetch('/api/rebake_animation', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        glb_path: targetGlb,
+                        animation: animation,
+                        anim_params: animParams,
+                        force_humanoid: forceHumanoid
+                    })
+                });
+                const data = await resp.json();
+                if (!resp.ok || data.error) {
+                    throw new Error(data.error || 'Re-bake animazione fallito.');
+                }
+                rigExports = data;
+                const viewer = resetModelViewer();
+                viewer.setAttribute('autoplay', '');
+                viewer.src = data.animated_glb_url + '?t=' + Date.now();
+                viewer.style.visibility = 'visible';
+
+                document.getElementById('rig-export-actions').style.display = 'flex';
+                const dt = ((performance.now() - t0) / 1000).toFixed(1);
+                showToast(`Animazione biomeccanica '${animation}' ricalcolata in ${dt}s!`);
+            } catch (err) {
+                console.error(err);
+                showToast(err.message || "Re-bake animazione fallito.");
+            } finally {
+                hideLoading();
+                if (rebakeBtn) rebakeBtn.disabled = false;
             }
         }
 

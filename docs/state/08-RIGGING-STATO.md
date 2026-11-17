@@ -96,3 +96,24 @@ Tutti gli ADR sono documentati formalmente in [docs/plans/rigging-v2.md](file://
    - Sul rigger legacy attualmente attivo, il cross-bleeding dei pesi arto-torace su braccia flesse raggiunge il 34% ([tests/baseline_rigging_report.json](file:///c:/Users/Utente/Downloads/Pixal3D/tests/baseline_rigging_report.json)), deformando il modello durante le animazioni.
 4. **Assenza di Normalizzazione Posa a T-Pose per Unity**:
    - Se un personaggio viene generato in A-pose o con le braccia flesse, il rigger legacy esporta l'armatura direttamente nella bind pose asimmetrica. Unity Mecanim richiede una T-pose canonica per mappare l'Avatar Humanoid senza distorsioni.
+
+---
+
+## 6. Motore di Animazione Biomeccanico & Animation Studio (2026-11-17)
+
+Per risolvere la rigidità da busto e testa bloccati segnalata dagli utenti, è stato introdotto il motore di animazione biomeccanico avanzato in `pixal3d/utils/blender_rig_pipeline.py`:
+
+1. **Cinematica Naturale del Torso & Contro-Torsione**:
+   - Spine e Chest non sono più statici ma eseguono una contro-rotazione sul piano yaw ($\text{rot}_y = -s \cdot 0.13 \cdot \text{torso\_mult}$) opposta alla rotazione pelvica, con pitch ritmico sinusoidale coordinato alla respirazione e alla flessione dorsale.
+2. **Dinamica Pelvica con Doppio Rimbalzo ($2\omega$) e Sway Laterale**:
+   - La translazione verticale delle anche (`Hips`) segue la frequenza doppia del ciclo di passo: $\text{loc}_z = \text{bounce\_amp} \cdot (\cos(2\cdot\text{phase}) - 0.5)$.
+   - Il baricentro subisce uno spostamento laterale (sway) lungo $X$ sincronizzato sul piede d'appoggio: $\text{loc}_x = \text{sway\_amp} \cdot \sin(\text{phase})$.
+3. **Stabilizzazione Vestibolo-Oculare & Assorbimento Cervicale**:
+   - Il collo (`Neck`) dissipa le scosse del torace con oscillazioni a metà frequenza in controtendenza.
+   - La testa (`Head`) applica la stabilizzazione dello sguardo verso l'orizzonte con un ritardo di fase fisiologico ($\text{phase} - 0.45$), eliminando i movimenti robotici rigidi.
+4. **Flessione Dinamica dell'Avambraccio & Arco di Oscillazione**:
+   - Gomito flesso in avanti a $\text{elbow\_base} + 0.25 \cdot \max(0.0, -s)$ in accordo con la velocità di falcata.
+5. **Smoothing Auto-Bezier Universale**:
+   - Tutte le curve F-Curve in Blender vengono interpolate come `BEZIER` con maniglie `AUTO`, eliminando discontinuità e salti tra il frame 59 e il frame 0.
+6. **Architettura Fast Re-Bake (~1.5s)**:
+   - Tramite la modalità `--rebake_only` e l'endpoint `POST /api/rebake_animation`, l'utente può modificare in tempo reale gli slider (torso, bacino, testa, braccia, velocità) e vedere il risultato riprodotto in `<model-viewer>` in ~1.5 secondi senza dover ricalcolare la mesh 3D.

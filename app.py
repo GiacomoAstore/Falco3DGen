@@ -655,6 +655,7 @@ async def api_rig_animate_export(request: Request):
     rig_type = payload.get("rig_type", "auto")
     animation = payload.get("animation", "walk")
     force_humanoid = payload.get("force_humanoid", None)
+    anim_params = payload.get("anim_params", None)
     if force_humanoid is True:
         rig_type = "humanoid"
     elif force_humanoid is False:
@@ -677,6 +678,7 @@ async def api_rig_animate_export(request: Request):
             rig_type=rig_type,
             animation=animation,
             force_humanoid=force_humanoid,
+            anim_params=anim_params,
         )
     except FileNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
@@ -691,6 +693,55 @@ async def api_rig_animate_export(request: Request):
         "manifest_url": f"/exports/{os.path.basename(res['manifest'])}",
         "manifest": manifest_data,
         "morphology_detection": manifest_data.get("morphology_detection", {}),
+        "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
+    })
+
+@app.post("/api/rebake_animation")
+async def api_rebake_animation(request: Request):
+    """Re-bake animation on an existing rigged GLB or mesh using biometric animation engine."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+    glb_ref = payload.get("glb_path") or ""
+    animation = payload.get("animation", "walk")
+    anim_params = payload.get("anim_params", {})
+    force_humanoid = payload.get("force_humanoid", True)
+    rig_type = "humanoid" if force_humanoid else payload.get("rig_type", "humanoid")
+
+    try:
+        input_glb = _resolve_glb_input(glb_ref)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    job_prefix = f"falco3dgen_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
+    work_dir = os.path.join(TMP_DIR, f"rebake_{uuid.uuid4().hex[:8]}")
+    try:
+        res = await asyncio.to_thread(
+            run_rig_and_animate,
+            input_glb=input_glb,
+            output_dir=work_dir,
+            exports_dir=EXPORTS_DIR,
+            prefix=job_prefix,
+            rig_type=rig_type,
+            animation=animation,
+            force_humanoid=force_humanoid,
+            anim_params=anim_params,
+            rebake_only=True,
+        )
+    except FileNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=503)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    manifest_data = res.get("manifest_data", {})
+    return JSONResponse({
+        "animated_glb_url": f"/exports/{os.path.basename(res['animated_glb'])}",
+        "unity_fbx_url": f"/exports/{os.path.basename(res['unity_fbx'])}",
+        "blender_blend_url": f"/exports/{os.path.basename(res['blender_blend'])}",
+        "manifest_url": f"/exports/{os.path.basename(res['manifest'])}",
+        "manifest": manifest_data,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
     })
 

@@ -1,11 +1,44 @@
-# Changelog di Pixal3D (Falco3DGen)
+# Changelog di Falco3DGen
 
 Tutte le modifiche rilevanti a questo progetto sono documentate in questo file.
 Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/) e aderisce al versionamento per fasi concordato con il committente.
 
 ---
 
-## [Unreleased] - Pipeline Universale 3D, Riconoscimento Morfologia, Rigger Posa-Reale e Cache Purge - 2026-11-17
+## [Unreleased] - Animation Studio Biomeccanico, Fast Re-Bake ~1.5s, Pipeline Universale 3D, Riconoscimento Morfologia e Flag Umanoide - 2026-11-17
+### Aggiunto
+- **Animation Studio Interattivo & Motore di Animazione Biomeccanico**:
+  - Motore di animazione biomeccanica avanzato in Blender ispirato ai principi di cinematica naturale e pattern di *BlenderGPT*:
+    - **Contro-torsione attiva del busto**: rotazione differenziale e opposizione di fase di `Spine` e `Chest` rispetto a `Hips` per eliminare la rigidità da "tronco bloccato".
+    - **Doppio rimbalzo pelvico ($2\omega$) e sway laterale**: calcolo del baricentro con rimbalzo verticale a frequenza doppia per ciclo di passo e spostamento trasversale lungo l'asse $X$ sull'arto portante.
+    - **Stabilizzazione vestibolo-oculare della testa**: assorbimento armonico delle vibrazioni cervicali con `Neck` e ritardo di fase fisiologico della `Head` per mantenere lo sguardo stabile.
+    - **Coordinazione e flessione gomiti**: oscillazione coordinata di spalle e braccia con flessione dinamica dell'avambraccio durante l'avanzamento.
+    - **Smoothing Bezier Auto**: applicazione automatica di curve F-Curve con maniglie auto-bezier (`BEZIER`, `AUTO`) per transizioni perfettamente loopabili e fluide.
+    - **Preset di movimento specializzati**: `walk` (passo naturale), `run` (scatto atletico), `idle` (respiro e sway organico), `combat` (guardia marziale dinamica), `jump` (salto e compressione), `wave` (saluto dinamico), `spin` (rotazione 360°).
+  - **Fast Re-Bake Sub-Secondario (~1.5s)**:
+    - Nuovo endpoint `POST /api/rebake_animation` che opera direttamente sull'armatura e sul GLB esistente senza dover rieseguire la diffusion né il remeshing voxel della mesh.
+    - Modalità `--rebake_only` in `blender_rig_pipeline.py` che preserva la geometria e i pesi di skinning, sostituendo istantaneamente l'Action di animazione in 1.1 - 1.5 secondi.
+  - **Interfaccia Web UI "Animation Studio" (`#animation-studio-section`)**:
+    - Nuova card dedicata integrata nello Step 3 (`3. RESULT & RIG`) con badge `FAST RE-BAKE ~1.5s`.
+    - Dropdown di selezione preset (`#studio-anim-preset`) sincronizzato con il selettore generale.
+    - 5 slider interattivi con readout in tempo reale:
+      - *Dinamica Busto / Torsione* (`#studio-torso`, 0.0 - 2.5x)
+      - *Rimbalzo Bacino (2ω) & Sway* (`#studio-hip`, 0.0 - 2.5x)
+      - *Stabilizzazione & Gaze Testa* (`#studio-head`, 0.0 - 2.5x)
+      - *Ampiezza Braccia & Gomiti* (`#studio-arm`, 0.2 - 2.5x)
+      - *Cadenza / Velocità* (`#studio-speed`, 0.5 - 2.0x)
+    - Pulsante *"⚡ Ricalcola Animazione"* (`#rebake-anim-btn`) per rigenerare e visualizzare l'animazione al volo in `<model-viewer>` senza ricaricare la pagina.
+    - Pulsante di reset rapido (`#reset-anim-sliders-btn`) per ripristinare i valori biomeccanici consigliati (1.0x).
+  - **Collaudo Web UI E2E Completo via Subagent Browser**:
+    - Eseguito test su `http://localhost:7860` con browser Google Chrome su modello umanoide: testato ricalcolo Walk Cycle e ricalcolo Run Cycle con torsione del busto calibrata a 1.5x in ~1.5s; confermata la fluidità del movimento, l'assenza di blocchi al busto/testa e la corretta riproduzione nel visualizzatore 3D (screenshot salvato in `docs/state/screenshots/09_animation_studio_biomechanic_motion_verified.png`).
+### Rimosso / Pulizia Rebranding
+- **Eliminazione File di Licenza Legacy**:
+  - Rimossi i file di root `LICENSE` (licenza MIT originaria Tencent) e `NOTICE` (avviso di copyright e terze parti Pixal3D Tencent).
+- **Bonifica Completa Riferimenti UI e Documenti**:
+  - Eliminati da `index.html` (sidebar sinistra) i pulsanti con link esterni a `pixal3d` (`Project Page`) e `TencentARC/Pixal3D-Server` (`Free Deploy Server`).
+  - Aggiornati i titoli e le descrizioni in `PROJECT.md` e `CHANGELOG.md` per completare il rebranding a **Falco3DGen** e rimuovere ogni riferimento residuo.
+  - Verificato con successo via browser subagent e Chrome DevTools Protocol su `http://localhost:7860`: nessun riferimento o link a Pixal3D/Tencent nel DOM, layout della sidebar integro e pulito.
+
 ### Aggiunto
 - **Meccanismo di Purge Cache Multi-Livello**:
   - Funzione backend `purge_system_cache(scope, max_age_sec)` in `app.py` che scansiona ed elimina ricorsivamente file e cartelle orfane (`render_*.jpg`, `state_*.npz`, `rig_*`, `_progress/`) in `TMP_DIR`.

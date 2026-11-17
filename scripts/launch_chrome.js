@@ -13,7 +13,8 @@ const PROFILE_DIR = path.join(process.env.LOCALAPPDATA, 'Google', 'Chrome', 'Rem
 function checkPort(port) {
     return new Promise((resolve) => {
         const req = http.get(`http://127.0.0.1:${port}/json/version`, (res) => {
-            resolve(res.statusCode === 200);
+            // Qualsiasi risposta HTTP (anche 404) indica che il server DevTools e' attivo sul socket
+            resolve(true);
         });
         req.on('error', () => resolve(false));
         req.setTimeout(1000, () => {

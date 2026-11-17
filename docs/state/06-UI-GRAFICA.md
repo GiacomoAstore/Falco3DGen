@@ -133,6 +133,15 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Esecuzione di Blender headless con generazione e montaggio dell'armatura Mecanim a 19 ossa posizionate sui giunti 3D anatomici reali.
   - Player 3D interattivo con ciclo di camminata attivo (`walk cycle`) e abilitazione dei download conformi a Unity (FBX animato) e Blender (`.blend` riggato).
 
+### 09. Collaudo Animation Studio con Motore Biomeccanico e Fast Re-Bake (`09_animation_studio_biomechanic_motion_verified.png`)
+![09_animation_studio_biomechanic_motion_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/09_animation_studio_biomechanic_motion_verified.png)
+- **Controlli e Flussi Verificati**:
+  - Nuova card integrata **Animation Studio** (`#animation-studio-section`) con badge `FAST RE-BAKE ~1.5s`.
+  - Dropdown preset `#studio-anim-preset` con preset specializzati: Walk, Run, Idle, Combat, Jump, Wave, Spin.
+  - 5 slider biomeccanici interattivi con readout dinamico del moltiplicatore: Dinamica Busto / Torsione (calibrata a 1.5x), Rimbalzo Bacino (2ω) & Sway, Stabilizzazione & Gaze Testa, Ampiezza Braccia & Gomiti, Cadenza / Velocità.
+  - Pulsante interattivo `#rebake-anim-btn` ("⚡ Ricalcola Animazione"): ricalcola l'azione in 1.1s - 1.5s direttamente su Blender headless e aggiorna istantaneamente `<model-viewer>` senza ricaricare la pagina né perdere la mesh poligonale.
+  - Animazione naturale fluida con eliminazione della rigidità di busto/testa, contro-torsione del torace rispetto al bacino, stabilizzazione vestibolare dello sguardo e curve Auto-Bezier.
+
 ---
 
 ## 7. Elementi Grafici Grezzi, Non Rifiniti o Difetti di Layout

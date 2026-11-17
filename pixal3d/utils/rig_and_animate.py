@@ -48,6 +48,8 @@ def run_rig_and_animate(
     joints_data: Optional[Dict] = None,
     timeout: int = 180,
     force_humanoid: Optional[bool] = None,
+    anim_params: Optional[Dict] = None,
+    rebake_only: bool = False,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
     if force_humanoid is True:
@@ -157,6 +159,12 @@ def run_rig_and_animate(
     ]
     if joints_file and os.path.isfile(joints_file):
         cmd.extend(["--joints_json", os.path.abspath(joints_file)])
+    if anim_params:
+        for p_name in ("anim_speed", "torso_dynamics", "hip_bounce", "head_stabilization", "arm_amplitude"):
+            if p_name in anim_params and anim_params[p_name] is not None:
+                cmd.extend([f"--{p_name}", str(float(anim_params[p_name]))])
+    if rebake_only:
+        cmd.append("--rebake_only")
 
     proc = subprocess.run(
         cmd,
