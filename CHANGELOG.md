@@ -1,0 +1,90 @@
+# Changelog di Pixal3D (Falco3DGen)
+
+Tutte le modifiche rilevanti a questo progetto sono documentate in questo file.
+Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/) e aderisce al versionamento per fasi concordato con il committente.
+
+---
+
+## [Unreleased] - Snapshot di Documentazione di Stato (Branch `docs/state-snapshot`) - 2026-11-17
+### Aggiunto
+- Suite completa di 14 documenti descrittivi dello stato attuale del sistema in `docs/state/`:
+  - `00-INDICE.md`: Mappa e sitemap dei documenti.
+  - `01-SINTESI.md`: Sintesi esecutiva in una pagina (funzionalità, rischi, domande aperte).
+  - `02-ARCHITETTURA.md`: Topologia Docker, diagrammi Mermaid, alberatura repository e comandi.
+  - `03-TECNOLOGIE.md`: Versioni dello stack, hardware RTX 5070 Ti, Blackwell `sm_120`, inventario pesi HuggingFace.
+  - `04-PIPELINE.md`: Analisi dettagliata dei 7 stage generativi e di rigging.
+  - `05-FUNZIONI.md`: Matrice di tutte le feature UI e API REST con prova di verifica e stato.
+  - `06-UI-GRAFICA.md`: Analisi UI glassmorphic, 4 screenshot documentati ed elementi grezzi.
+  - `07-EXPORT-BLENDER-UNITY.md`: Dettaglio formati esportati (.glb, .blend, .fbx), compatibilità e convenzioni assi/scale.
+  - `08-RIGGING-STATO.md`: Confronto rigger legacy vs v2, indice ADR-01..09, tabella benchmark e problemi aperti.
+  - `09-TEST-E-QUALITA.md`: Censimento test unitari/metamorfici, inventario fixture e gap di copertura.
+  - `10-LICENZE-E-DIPENDENZE.md`: Analisi legale modelli (DINOv3 non-commerciale, RMBG-2.0 CC-BY-NC, Blender GPL).
+  - `11-LIMITI-NOTI-E-DEBITO.md`: Catalogo bug riproducibili, valori hardcoded, censimento TODO/FIXME e sicurezza.
+  - `12-REGOLE-E-PROCESSO.md`: Regole vincolanti (`GEMINI.md`), flusso git, governance e cronologia decisioni.
+  - `13-DOMANDE-APERTE.md`: Elenco di 10 decisioni di business e architetturali pendenti.
+- 4 Screenshot di alta qualità a 1920x1080 acquisiti via Chrome headless in `docs/state/screenshots/`.
+- Questo file `CHANGELOG.md` retroattivo nella radice del repository.
+
+---
+
+## [phase-2a-final] - Chiusura e Congelamento Fase 2a (Fast-Path Umanoide v0) - 2026-11-17
+**Commit Base**: `47fa461` | **Autore**: Giacomo
+### Modificato
+- Congelamento formale dell'algoritmo di stima giunti umanoidi al commit `47fa461`.
+- Chiusura delle iterazioni di micro-taratura su singoli personaggi (Paperino) per focalizzazione su perimetro multi-categoria generale.
+- Dichiarazione dello stato della Fase 2a come *"sperimentale fast-path v0"* in attesa delle decisioni sul motore di skinning (Fase 3).
+
+---
+
+## [phase-2a2] - Rilascio Fase 2a.2 (Test Metamorfici e Ground Truth Manifest) - 2026-11-17
+**Commit**: `47fa461`, `174c1ba`, `5d26310` | **Autore**: Giacomo
+### Aggiunto
+- Suite di test metamorfici `tests/test_metamorphic.py` per validare le invarianze su specchio ($X \to -X$), scala ($\times 1.5$), rotazione yaw ($5^\circ$) e rumore gaussiano vertici.
+- Manifest crittografico SHA-256 `tests/fixtures/gt_manifest.json` per garantire l'immutabilità delle annotazioni ground truth.
+- 4 fixture di validazione held-out in `tests/fixtures/held_out/` per testare modelli mai visti in fase di taratura.
+- Generatore parametrico di manichini sintetici `tests/test_mannequin_generator.py` con benchmark su 30 campioni randomizzati.
+- Documento di specifica anatomica ADR-09 in `docs/plans/rigging-v2.md`.
+### Migliorato
+- Clamping difensivo con proiezione vettoriale lungo il gradiente inverso dell'EDT 3D (`pixal3d/rigging/sdf_clamping.py`).
+- Rilevamento delle stazioni toraciche (Hips, Spine, Chest, Neck, Head) con vincolo di simmetria condizionato alla reale planarità della mesh.
+
+---
+
+## [phase-2a1] - Iterazione Correttiva 2a.1 (Raffinamento Sub-Voxel Continuo) - 2026-11-17
+**Commit**: `7ee2fc9` | **Autore**: Giacomo
+### Aggiunto
+- Algoritmo di affettamento planare continuo sub-voxel ortogonale alla tangente anatomica dell'arto (`ADR-06`), abbattendo l'errore medio su pose canoniche dall'8% all'1.02% H.
+- Suite di test di regressione unificata `tests/test_phase2a1_unified.py`.
+- Documento di specifica architetturale ADR-06, ADR-07 e ADR-08 in `docs/plans/rigging-v2.md`.
+
+---
+
+## [phase-2a0] - Implementazione Iniziale Motore Rigging V2 - 2026-11-16
+**Commit**: `bc0cae2` | **Autore**: Giacomo
+### Aggiunto
+- Moduli core del rigger nativo Python in `pixal3d/rigging/` (senza dipendenze C++ proprietarie):
+  - `curve_skeleton.py`: Scheletro a curve via EDT su occupancy grid e Dijkstra.
+  - `extremity_classifier.py`: Riconoscimento delle 5 estremità topologiche (testa, mani, piedi).
+  - `joint_estimator.py`: Calcolo preliminare delle stazioni Mecanim.
+  - `sdf_clamping.py`: Clamping di sicurezza all'interno del volume solido.
+  - `riggability_checker.py`: Category router per smistamento di umanoidi, animali e oggetti.
+- Suite di fixture sintetiche canoniche e dinamiche in `tests/fixtures/`.
+- Architecture Decision Records da ADR-01 ad ADR-05 in `docs/plans/rigging-v2.md`.
+
+---
+
+## [0.2.0] - Pipeline End-to-End con Auto-Rigging Legacy e 3D Export - 2026-11-16
+**Commit**: `b5afaf2` | **Autore**: Giacomo
+### Aggiunto
+- Pipeline completa di generazione 3D single-view e text-to-image basata su architettura Trellis/Pixal3D.
+- Rigger legacy basato su script Blender 4.0 headless `pixal3d/utils/blender_rig_pipeline.py`.
+- Esportazione multi-formato coordinata: `.glb` animato, `.fbx` per Unity Mecanim e `.blend` nativo con texture impacchettate.
+- Interfaccia utente web responsive glassmorphic in `index.html` con integrazione `<model-viewer>`.
+- Ambiente di esecuzione containerizzato Docker e `docker-compose.yml` ottimizzato per NVIDIA RTX 5070 Ti (Blackwell `sm_120`).
+
+---
+
+## [0.1.0] - Initial Commit - 2026-11-13
+**Commit**: `96a2be9` | **Autore**: GiacomoAstore
+### Aggiunto
+- Struttura iniziale del repository Pixal3D con moduli per modelli DiT, sparse tensor e dataset.
