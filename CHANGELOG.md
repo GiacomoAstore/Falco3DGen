@@ -31,6 +31,13 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
     - Pulsante di reset rapido (`#reset-anim-sliders-btn`) per ripristinare i valori biomeccanici consigliati (1.0x).
   - **Collaudo Web UI E2E Completo via Subagent Browser**:
     - Eseguito test su `http://localhost:7860` con browser Google Chrome su modello umanoide: testato ricalcolo Walk Cycle e ricalcolo Run Cycle con torsione del busto calibrata a 1.5x in ~1.5s; confermata la fluidità del movimento, l'assenza di blocchi al busto/testa e la corretta riproduzione nel visualizzatore 3D (screenshot salvato in `docs/state/screenshots/09_animation_studio_biomechanic_motion_verified.png`).
+- **Revisione Anatomica Completa Gait Cycle (Perry Gait Analysis / Animator's Survival Kit)**:
+  - Sostituite le formule trigonometriche grezze con curve a 8 stazioni biomeccaniche canoniche in `_evaluate_leg_gait()` (`pixal3d/utils/blender_rig_pipeline.py`):
+    - **Flessione reale del ginocchio**: picco di **65.4°** (1.14 rad) in fase di swing per staccare il piede dal terreno, e flessione di carico (loading response) a **20°** sull'impatto. Eliminata l'iperestensione a bastone rigido (< 7°).
+    - **Cinematica naturale di caviglia e piede**: atterraggio sobrio di tallone (-5.7°), pianta completamente piatta (0°) durante il carico, spinta di avampiede (+21°), eliminando la torsione a spatola con suola esposta.
+    - **Oscillazione incrociata verificata delle braccia**: assi locali calibrati empiricamente in Blender per oscillazione antero-posteriore coordinata (±20.1°) e flessione costante in avanti dei gomiti (da 12.6° a 32.7°).
+  - **Collaudo Web UI Visivo E2E**: verificato il passo naturale con screenshot `docs/state/screenshots/10_perry_gait_natural_motion_verified.png`.
+  - **Stabilizzazione Daemon Chrome (`scripts/launch_chrome.js`)**: introdotta modalità `--daemon` con `stdio: 'ignore'` per mantenere attivo Chrome DevTools in background senza chiusure da broken pipe.
 ### Rimosso / Pulizia Rebranding
 - **Eliminazione File di Licenza Legacy**:
   - Rimossi i file di root `LICENSE` (licenza MIT originaria Tencent) e `NOTICE` (avviso di copyright e terze parti Pixal3D Tencent).

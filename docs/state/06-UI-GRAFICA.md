@@ -142,6 +142,12 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Pulsante interattivo `#rebake-anim-btn` ("⚡ Ricalcola Animazione"): ricalcola l'azione in 1.1s - 1.5s direttamente su Blender headless e aggiorna istantaneamente `<model-viewer>` senza ricaricare la pagina né perdere la mesh poligonale.
   - Animazione naturale fluida con eliminazione della rigidità di busto/testa, contro-torsione del torace rispetto al bacino, stabilizzazione vestibolare dello sguardo e curve Auto-Bezier.
 
+### 10. Collaudo Cinematica Perry Gait con Flessione Ginocchio 65° e Braccia Incrociate (`10_perry_gait_natural_motion_verified.png`)
+![10_perry_gait_natural_motion_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/10_perry_gait_natural_motion_verified.png)
+- **Controlli e Flussi Verificati**:
+  - Risoluzione definitiva dei difetti di iperestensione a bastone (ginocchia ora piegate a ~65° in swing e 20° in impatto), piede a spatola (pianta piana a 0°, contatto tallone morbido a -5.7°) e braccia immobili (oscillazione coordinata ±20° con gomiti flessi).
+  - Visualizzazione in `<model-viewer>` del ciclo di camminata naturale e pronto per esportazione FBX Unity Mecanim e Blender.
+
 ---
 
 ## 7. Elementi Grafici Grezzi, Non Rifiniti o Difetti di Layout

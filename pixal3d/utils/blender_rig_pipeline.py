@@ -487,15 +487,103 @@ def _animate_prop(arm_obj, animation: str, h: float):
             )
 
 
+def _evaluate_leg_gait(phi: float, is_run: bool = False, leg_mult: float = 1.0):
+    """
+    Evaluates anatomically authentic human gait kinematics for phase phi in [0, 2*pi).
+    phi = 0 represents Heel Strike (Contact).
+    Returns (hip_pitch, knee_flexion, foot_pitch) in radians.
+    """
+    p = phi % (2.0 * math.pi)
+    t = p / (2.0 * math.pi)
+
+    if not is_run:
+        # --- NATURAL WALK CYCLE (Perry Gait Analysis / Animator's Survival Kit) ---
+        # 1. Hip Pitch: forward swing (-0.38 rad = ~-22° in Blender, where -rot_x is forward)
+        hip_pitch = (-0.38 * math.cos(p) + 0.04) * leg_mult
+
+        # 2. Knee Flexion (rot_x > 0 bends knee backward). Range [0.06 rad (3.5°) to 1.15 rad (66°)!]
+        if t < 0.15:
+            # Contact (0.08) to Loading Response / Impact Absorption (0.35 rad = 20°)
+            k_prog = t / 0.15
+            knee = 0.08 + 0.27 * math.sin(k_prog * math.pi * 0.5)
+        elif t < 0.40:
+            # Loading Peak (0.35) down to Mid-Stance extension (0.06 rad = 3.5°)
+            k_prog = (t - 0.15) / 0.25
+            knee = 0.06 + 0.29 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+        elif t < 0.50:
+            # Pre-swing push-off preparation (0.06 to 0.32)
+            k_prog = (t - 0.40) / 0.10
+            knee = 0.06 + 0.26 * (0.5 * (1.0 - math.cos(k_prog * math.pi)))
+        elif t < 0.72:
+            # Deep Swing Peak: knee flexes to 1.15 rad = 66° to clear the ground!
+            k_prog = (t - 0.50) / 0.22
+            knee = 0.32 + 0.83 * math.sin(k_prog * math.pi * 0.5)
+        elif t < 0.90:
+            # Terminal Swing: rapid opening from 1.15 down to 0.18 rad
+            k_prog = (t - 0.72) / 0.18
+            knee = 0.18 + 0.97 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+        else:
+            # Final reach to heel contact (0.18 down to 0.08 rad)
+            k_prog = (t - 0.90) / 0.10
+            knee = 0.08 + 0.10 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+
+        # 3. Foot Pitch:
+        # In Blender Foot local X = [-1, 0, 0]:
+        # rot_x < 0 tilts toe UP (dorsiflexion); rot_x > 0 tilts toe DOWN (plantarflexion).
+        if t < 0.08:
+            # Soft heel-strike landing: toe slightly up (-0.10 rad = -5.7°), natural and subtle!
+            f_prog = t / 0.08
+            foot = -0.10 * (1.0 - f_prog)
+        elif t < 0.38:
+            # Flat foot firmly supporting body weight (0.0 rad)
+            foot = 0.0
+        elif t < 0.52:
+            # Push-off on ball of foot: heel rises, foot plantar-flexes (+0.38 rad = +22°)
+            f_prog = (t - 0.38) / 0.14
+            foot = 0.38 * math.sin(f_prog * math.pi * 0.5)
+        elif t < 0.65:
+            # Toe-off departure returning smoothly to neutral
+            f_prog = (t - 0.52) / 0.13
+            foot = 0.38 * (0.5 * (1.0 + math.cos(f_prog * math.pi)))
+        else:
+            # Swing phase: relaxed neutral foot (0.0 rad)
+            foot = 0.0
+
+    else:
+        # --- ATHLETIC RUN CYCLE ---
+        hip_pitch = (-0.52 * math.cos(p) + 0.08) * leg_mult
+        if t < 0.20:
+            # Shock absorption under running impact (0.15 to 0.55 rad = 31°)
+            k_prog = t / 0.20
+            knee = 0.15 + 0.40 * math.sin(k_prog * math.pi * 0.5)
+        elif t < 0.45:
+            # Strong push-off extension (0.55 down to 0.12)
+            k_prog = (t - 0.20) / 0.25
+            knee = 0.12 + 0.43 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+        elif t < 0.70:
+            # Powerful high knee swing (up to 1.45 rad = 83°!)
+            k_prog = (t - 0.45) / 0.25
+            knee = 0.12 + 1.33 * math.sin(k_prog * math.pi * 0.5)
+        else:
+            # Forward leg reaching out for next impact
+            k_prog = (t - 0.70) / 0.30
+            knee = 0.15 + 1.30 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+
+        if t < 0.10:
+            foot = -0.08 * (1.0 - t / 0.10)
+        elif t < 0.35:
+            foot = 0.0
+        elif t < 0.55:
+            foot = 0.50 * math.sin((t - 0.35) / 0.20 * math.pi * 0.5)
+        elif t < 0.68:
+            foot = 0.50 * (0.5 * (1.0 + math.cos((t - 0.55) / 0.13 * math.pi)))
+        else:
+            foot = 0.0
+
+    return hip_pitch, knee, foot
+
+
 def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = None):
-    # Note on bone axes set in build_humanoid_armature:
-    # Spine/Chest/Neck/Head: local +Y = up (+Z world), local +Z = front (-Y world), local +X = left (+X world)
-    #   -> +rot_x nods forward (-Y world); +rot_y twists left; +rot_z tilts side-to-side
-    # Legs: local +Y = down (-Z world), local +Z = back (+Y world), local +X = left (+X world)
-    #   -> -rot_x swings leg forward (-Y world); +rot_x swings leg back (+Y world) & bends knee backward
-    # Arms: local +Y = outward, local +Z = up (+Z world)
-    #   -> LeftArm (+X): local +X = front (-Y world); +rot_z swings forward (-Y), -rot_z back; +rot_x raises/lowers
-    #   -> RightArm (-X): local +X = back (+Y world); -rot_z swings forward (-Y), +rot_z back; -rot_x lowers
     anim_params = anim_params or {}
     torso_mult = anim_params.get("torso_dynamics", 1.0)
     hip_mult = anim_params.get("hip_bounce", 1.0)
@@ -509,77 +597,85 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
     if animation in ("walk", "run"):
         is_run = animation == "run"
         cycles = (2.0 if is_run else 1.0) * speed_mult
-        leg_amp = (0.65 if is_run else 0.44) * arm_mult
-        knee_amp = 1.05 if is_run else 0.60
-        arm_amp = (0.75 if is_run else 0.42) * arm_mult
-        elbow_base = 1.20 if is_run else 0.35
-        # Biomechanical double-frequency bounce and lateral sway
-        bounce_amp = (0.040 * h if is_run else 0.024 * h) * hip_mult
-        sway_amp = (0.015 * h if is_run else 0.012 * h) * hip_mult
-        lean_forward = 0.14 if is_run else 0.04
+        bounce_amp = (0.045 * h if is_run else 0.026 * h) * hip_mult
+        sway_amp = (0.016 * h if is_run else 0.012 * h) * hip_mult
+        lean_forward = 0.12 if is_run else 0.04
 
         for f in step_frames:
             phase = 2.0 * math.pi * cycles * (f / 60.0)
             s = math.sin(phase)
             c = math.cos(phase)
             phase2 = 2.0 * phase
-            s2 = math.sin(phase2)
             c2 = math.cos(phase2)
 
-            # 1. HIPS: vertical double bounce + lateral weight sway + yaw/roll
-            bounce = (abs(c2) - 0.5) * bounce_amp
+            # 1. HIPS: Biomechanical weight compression (recoil on impact at phase2) + lateral sway
+            # Lowest Z occurs just after contact (Down pose ~ frame 7 & 37)
+            bounce = -bounce_amp * (0.5 * (1.0 + math.cos(phase2 - 0.7)))
             sway = s * sway_amp
-            hip_yaw = s * (0.12 * hip_mult)
-            hip_roll = s2 * (0.05 * hip_mult)
-            hip_pitch = lean_forward + c2 * 0.02
+            hip_yaw = s * (0.09 * hip_mult)
+            hip_roll = math.sin(phase2) * (0.04 * hip_mult)
+            hip_pitch = lean_forward + c2 * 0.015
             _set_bone_pose(arm_obj, "Hips", f,
                            rot_xyz=(hip_pitch, hip_yaw, hip_roll),
                            loc_xyz=(sway, 0.0, bounce))
 
-            # 2. SPINE & CHEST: counter-torsion & forward/back flexion
-            spine_yaw = -s * (0.07 * torso_mult)
-            spine_pitch = 0.03 + c2 * 0.02
-            spine_roll = -s * (0.03 * torso_mult)
-            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(spine_pitch, spine_yaw, spine_roll))
+            # 2. SPINE & CHEST: Natural counter-torsion & rhythmic thoracic breathing
+            # Chest counter-rotates opposite to Hips to balance body momentum
+            spine_yaw = -s * (0.06 * torso_mult)
+            spine_pitch = 0.02 + c2 * 0.015
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(spine_pitch, spine_yaw, 0.0))
 
-            chest_yaw = -s * (0.13 * torso_mult)
-            chest_pitch = 0.02 + c2 * 0.03
-            chest_roll = -s * (0.05 * torso_mult)
-            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(chest_pitch, chest_yaw, chest_roll))
+            chest_yaw = -s * (0.14 * torso_mult)
+            chest_pitch = 0.03 + c2 * 0.02
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(chest_pitch, chest_yaw, 0.0))
 
-            # 3. NECK & HEAD: active stabilization with reflex lag
-            neck_pitch = -c2 * 0.025
-            neck_yaw = math.sin(phase - 0.2) * (0.04 * head_mult)
+            # 3. NECK & HEAD: Vestibulo-Ocular Stabilization (head gaze locks onto horizon)
+            neck_pitch = -c2 * 0.02
+            neck_yaw = math.sin(phase - 0.25) * (0.03 * head_mult)
             _set_bone_pose(arm_obj, "Neck", f, rot_xyz=(neck_pitch, neck_yaw, 0.0))
 
-            head_yaw = math.sin(phase - 0.45) * (0.08 * head_mult)
-            head_pitch = -c2 * 0.03 * head_mult
-            head_tilt = s * (0.025 * head_mult)
+            head_yaw = math.sin(phase - 0.50) * (0.06 * head_mult)
+            head_pitch = -c2 * 0.025 * head_mult
+            head_tilt = s * (0.02 * head_mult)
             _set_bone_pose(arm_obj, "Head", f, rot_xyz=(head_pitch, head_yaw, head_tilt))
 
-            # 4. SHOULDERS: subtle roll with arm stride
-            _set_bone_pose(arm_obj, "LeftShoulder", f, rot_xyz=(0.02 * c, -s * 0.04, 0.0))
-            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(-0.02 * c, s * 0.04, 0.0))
+            # 4. SHOULDERS: Natural clavicle roll and dip
+            _set_bone_pose(arm_obj, "LeftShoulder", f, rot_xyz=(0.02 * c, -s * 0.03, 0.0))
+            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(-0.02 * c, s * 0.03, 0.0))
 
-            # 5. ARMS: counter-swing with dynamic elbow and wrist lag
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.06 + 0.04 * c, 0.0, -arm_amp * s))
-            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, elbow_base + 0.25 * max(0.0, -s) * arm_mult))
-            _set_bone_pose(arm_obj, "LeftHand", f, rot_xyz=(0.0, 0.0, 0.08 * c))
+            # 5. ARMS: Coordinated counter-swing and dynamic elbow flexion
+            # Opposite arm swings forward with lead leg:
+            # Left leg contacts at phase = 0 (cos=1): Left leg is forward -> Left arm is BACK, Right arm is FORWARD!
+            # Using verified Blender axes: rot_z = +swing moves LeftHand BACK and RightHand FORWARD!
+            arm_swing = (0.50 if is_run else 0.35) * arm_mult * c
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.08 + 0.03 * s, 0.0, arm_swing))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.08 - 0.03 * s, 0.0, arm_swing))
 
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.06 - 0.04 * c, 0.0, -arm_amp * s))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -(elbow_base + 0.25 * max(0.0, s) * arm_mult)))
-            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.0, -0.08 * c))
+            # Dynamic elbow flexion: bends forward naturally, especially when arm swings forward!
+            # Left arm swings forward when c < 0 (i.e. -c > 0)
+            # Right arm swings forward when c > 0
+            l_elbow = (0.35 if is_run else 0.22) + (0.55 if is_run else 0.35) * max(0.0, -c) * arm_mult
+            r_elbow = (0.35 if is_run else 0.22) + (0.55 if is_run else 0.35) * max(0.0, c) * arm_mult
+            # Verified: LeftLowerArm bends forward with -rot_z; RightLowerArm with +rot_z
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, -l_elbow))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, r_elbow))
 
-            # 6. LEGS: hip swing + knee lift + heel-toe contact
-            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(-leg_amp * s, -s * 0.03, 0.0))
-            l_knee = knee_amp * max(0.04, -c) + 0.12 * max(0.0, s)
+            # Gentle wrist drag
+            _set_bone_pose(arm_obj, "LeftHand", f, rot_xyz=(0.0, 0.0, 0.06 * s))
+            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.0, -0.06 * s))
+
+            # 6. LEGS: Anatomically verified gait curves with 66° knee flexion and natural flat foot!
+            # Left leg phase = phase (contact at 0); Right leg phase = phase + pi (contact at pi)
+            l_hip, l_knee, l_foot = _evaluate_leg_gait(phase, is_run=is_run, leg_mult=arm_mult)
+            r_hip, r_knee, r_foot = _evaluate_leg_gait(phase + math.pi, is_run=is_run, leg_mult=arm_mult)
+
+            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(l_hip, -s * 0.02, 0.0))
             _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(l_knee, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "LeftFoot", f, rot_xyz=(0.22 * s, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftFoot", f, rot_xyz=(l_foot, 0.0, 0.0))
 
-            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(leg_amp * s, s * 0.03, 0.0))
-            r_knee = knee_amp * max(0.04, c) + 0.12 * max(0.0, -s)
+            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(r_hip, s * 0.02, 0.0))
             _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(r_knee, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "RightFoot", f, rot_xyz=(-0.22 * s, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightFoot", f, rot_xyz=(r_foot, 0.0, 0.0))
 
     elif animation == "idle":
         cycles = 1.0 * speed_mult
