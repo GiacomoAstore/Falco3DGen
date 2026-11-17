@@ -61,16 +61,34 @@ class RiggingEngineV2:
         # 5. Riggability check (branch a, b, c, or ambiguous)
         riggability = self.checker.check(classification, clamped_data, skeleton_data)
 
+        # 6. Pinned limb mask and low confidence assignment
+        pinned_limbs = riggability.get("pinned_limbs", [])
+        pinned_mask = {}
+        confidences = dict(raw_joints_data["confidences"])
+        for k in clamped_data["joints"]:
+            is_pinned = False
+            for pl in pinned_limbs:
+                prefix = "Left" if pl.startswith("left") else "Right"
+                part = "Arm" if "arm" in pl else "Leg"
+                if k.startswith(prefix) and (part in k or "Shoulder" in k or "Foot" in k or "Hand" in k):
+                    is_pinned = True
+                    break
+            pinned_mask[k] = 0 if is_pinned else 1
+            if is_pinned:
+                confidences[k] = 0.30
+
         t1 = time.perf_counter()
         mem_end = process.memory_info().rss / (1024 * 1024)
 
         return {
             "joints": clamped_data["joints"],
             "raw_joints": clamped_data["raw_joints"],
-            "confidences": raw_joints_data["confidences"],
+            "confidences": confidences,
+            "pinned_mask": pinned_mask,
             "refinement_applied": raw_joints_data.get("refinement_applied", {}),
             "sdf_values": clamped_data["sdf_values"],
             "displacements": clamped_data["displacements"],
+            "displacements_mm": clamped_data.get("displacements_mm", {}),
             "sanity_metrics": clamped_data["sanity_metrics"],
             "classification": {
                 "num_primary_limbs": classification["num_primary_limbs"],

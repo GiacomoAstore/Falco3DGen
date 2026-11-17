@@ -20,7 +20,7 @@ class CurveSkeletonExtractor:
         # 1. Coordinate normalization: align height to Z
         extents = mesh_work.bounds[1] - mesh_work.bounds[0]
         rotated_y_to_z = False
-        if extents[1] > extents[2] * 1.3:
+        if extents[1] > extents[2] * 1.3 and extents[0] > extents[2] * 0.95:
             rot = np.array([
                 [1.0,  0.0,  0.0, 0.0],
                 [0.0,  0.0, -1.0, 0.0],

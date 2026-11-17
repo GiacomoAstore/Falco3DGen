@@ -1,4 +1,5 @@
 import numpy as np
+from scipy.ndimage import distance_transform_edt
 from scipy.spatial import cKDTree
 import trimesh
 from typing import Dict, Any
@@ -11,71 +12,74 @@ class SDFClamper:
     def clamp_joints(self, joints: Dict[str, list], mesh: trimesh.Trimesh, height: float) -> Dict[str, Any]:
         """
         Enforces that all joints have signed distance SDF <= -delta (strictly inside the volume).
-        Distinguishes sanity metrics (clamping activations, displacements, thin-wall fallbacks)
-        from estimation accuracy.
+        Uses a robust volumetric occupancy distance transform (EDT) that handles non-watertight,
+        non-manifold, or multi-island geometries without false concave surface fold attractions.
+        Distinguishes sanity metrics from estimation accuracy.
         """
         delta = self.config.sdf_delta
-        clamped_joints = {}
-        sdf_values = {}
-        displacements = {}
-
-        verts = mesh.vertices
-        normals = mesh.vertex_normals
-        tree = cKDTree(verts)
-
         joint_names = list(joints.keys())
         points = np.array([joints[k] for k in joint_names], dtype=np.float64)
 
-        # Query closest mesh vertices
-        distances, nearest_indices = tree.query(points)
+        extents = mesh.bounds[1] - mesh.bounds[0]
+        pitch = float(np.max(extents) / 50)
+        vox = mesh.voxelized(pitch=pitch)
+        vox_filled = vox.fill()
+        vol = vox_filled.matrix.astype(bool)
+
+        dt_inside = distance_transform_edt(vol) * pitch
+        dt_outside = distance_transform_edt(~vol) * pitch
+        sdf_grid = -dt_inside + dt_outside
+
+        valid_indices = np.argwhere(sdf_grid <= -delta)
+        has_deep_interior = len(valid_indices) > 0
+        if has_deep_interior:
+            tree_interior = cKDTree(valid_indices)
+        else:
+            interior_any = np.argwhere(vol)
+            tree_interior = cKDTree(interior_any) if len(interior_any) > 0 else None
+
+        clamped_joints = {}
+        sdf_values = {}
+        displacements = {}
+        displacements_mm = {}
+        clamped_names = []
 
         num_clamped = 0
         thin_geometry_count = 0
         displacement_list = []
 
+        vox_indices = np.clip(vox.points_to_indices(points), 0, np.array(vol.shape) - 1)
+
         for i, name in enumerate(joint_names):
             pt_raw = points[i].copy()
-            pt = pt_raw.copy()
-            idx = nearest_indices[i]
-            nearest_vert = verts[idx]
-            normal = normals[idx]
-            
-            norm_len = np.linalg.norm(normal)
-            if norm_len > 1e-6:
-                normal = normal / norm_len
+            v_idx = vox_indices[i]
+            sdf_val = float(sdf_grid[v_idx[0], v_idx[1], v_idx[2]])
+
+            if sdf_val <= -delta:
+                # Joint is already sufficiently deep within the mesh volume
+                disp = 0.0
+                clamped_pt = pt_raw
             else:
-                normal = np.array([0.0, 0.0, 1.0])
-
-            vec = pt - nearest_vert
-            proj_normal = float(np.dot(vec, normal))
-            
-            # Check signed distance: positive = outside, negative = inside
-            if proj_normal > -delta:
-                # Joint violates SDF <= -delta; clamp inward along inverted normal
-                target_depth = delta * 1.5
-                clamped_pt = nearest_vert - normal * target_depth
-                
-                # Check if opposite surface is closer than target_depth (thin geometry)
-                # Query nearest vertex to clamped point excluding current neighborhood
-                opp_dists, opp_indices = tree.query([clamped_pt], k=5)
-                # If closest surface distance is very small, we are in a thin feature (e.g. ear/fingertip)
-                if np.min(opp_dists[0]) < delta * 0.5:
-                    thin_geometry_count += 1
-                    # Center in local thickness
-                    clamped_pt = nearest_vert - normal * (np.min(opp_dists[0]) * 0.5)
-
-                disp = np.linalg.norm(clamped_pt - pt_raw)
-                pt = clamped_pt
-                sdf_val = -target_depth
+                # Joint violates SDF <= -delta; clamp to nearest interior voxel
                 num_clamped += 1
-                displacement_list.append(disp)
-                displacements[name] = float(disp)
-            else:
-                sdf_val = proj_normal
-                displacements[name] = 0.0
+                clamped_names.append(name)
+                if tree_interior is not None:
+                    _, nearest_interior_idx = tree_interior.query(v_idx)
+                    target_v_idx = valid_indices[nearest_interior_idx] if has_deep_interior else interior_any[nearest_interior_idx]
+                    clamped_pt = vox.indices_to_points(np.array([target_v_idx]))[0]
+                    sdf_val = float(sdf_grid[target_v_idx[0], target_v_idx[1], target_v_idx[2]])
+                    if not has_deep_interior:
+                        thin_geometry_count += 1
+                else:
+                    clamped_pt = pt_raw
 
-            clamped_joints[name] = pt.tolist()
+                disp = float(np.linalg.norm(clamped_pt - pt_raw))
+                displacement_list.append(disp)
+
+            clamped_joints[name] = clamped_pt.tolist()
             sdf_values[name] = float(sdf_val)
+            displacements[name] = float(disp)
+            displacements_mm[name] = round(disp * 1000.0, 2)
 
         clamped_ratio_pct = (num_clamped / len(joint_names)) * 100.0
         mean_disp = float(np.mean(displacement_list)) if displacement_list else 0.0
@@ -91,6 +95,8 @@ class SDFClamper:
             "inside_pct": inside_pct,
             "clamped_joints_count": num_clamped,
             "clamped_joints_ratio_pct": round(clamped_ratio_pct, 2),
+            "clamped_joints_list": clamped_names,
+            "mean_clamping_distance_mm": round(mean_disp * 1000.0, 2),
             "mean_clamping_distance_pct": round(mean_disp_pct, 3),
             "max_clamping_distance_pct": round(max_disp_pct, 3),
             "thin_geometry_fallback_count": thin_geometry_count
@@ -101,5 +107,6 @@ class SDFClamper:
             "raw_joints": {k: points[i].tolist() for i, k in enumerate(joint_names)},
             "sdf_values": sdf_values,
             "displacements": displacements,
+            "displacements_mm": displacements_mm,
             "sanity_metrics": sanity_metrics
         }

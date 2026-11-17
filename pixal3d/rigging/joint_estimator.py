@@ -31,12 +31,12 @@ class JointEstimator:
             pass
         return point.copy(), False
 
-    def _find_crotch_z(self, mesh: trimesh.Trimesh, z_min: float, height: float) -> float:
+    def _find_crotch_z(self, mesh: trimesh.Trimesh, z_min: float, height: float, seed_x: float, seed_y: float) -> float:
         """Finds physiological crotch height where 2 bilateral legs merge into single torso."""
-        for z in np.linspace(z_min + 0.15 * height, z_min + 0.60 * height, 25):
-            sec = mesh.section(plane_origin=[0.0, 0.0, z], plane_normal=[0.0, 0.0, 1.0])
+        for z in np.linspace(z_min + 0.15 * height, z_min + 0.60 * height, 30):
+            sec = mesh.section(plane_origin=[seed_x, seed_y, z], plane_normal=[0.0, 0.0, 1.0])
             if sec is not None and len(sec.vertices) >= 4:
-                xs = sec.vertices[:, 0]
+                xs = sec.vertices[:, 0] - seed_x
                 has_left = np.any(xs > 0.03 * height)
                 has_right = np.any(xs < -0.03 * height)
                 has_center = np.any(np.abs(xs) < 0.02 * height)
@@ -44,11 +44,11 @@ class JointEstimator:
                     return float(z)
         return float(z_min + 0.467 * height)
 
-    def _find_neck_z(self, mesh: trimesh.Trimesh, crotch_z: float, z_min: float, height: float) -> float:
+    def _find_neck_z(self, mesh: trimesh.Trimesh, crotch_z: float, z_min: float, height: float, seed_x: float, seed_y: float) -> float:
         """Finds physiological neck height by detecting horizontal narrowing below cranium."""
         v = mesh.vertices
-        torso_v = v[np.abs(v[:, 1]) < 0.20 * height]
-        z_levels = np.linspace(crotch_z + 0.10 * height, z_min + 0.95 * height, 30)
+        torso_v = v[np.abs(v[:, 1] - seed_y) < 0.20 * height]
+        z_levels = np.linspace(crotch_z + 0.10 * height, z_min + 0.95 * height, 35)
         widths = []
         for z in z_levels:
             layer = torso_v[np.abs(torso_v[:, 2] - z) < 0.015 * height]
@@ -65,6 +65,7 @@ class JointEstimator:
         """
         Estimates 19 Mecanim humanoid joints from curve skeleton and refines them
         using continuous orthogonal cross-section centroids (sub-voxel refinement).
+        Enforces anatomical station hierarchy and medial line symmetry.
         """
         mesh = skeleton_data["mesh_work"]
         branches = skeleton_data["branches"]
@@ -74,38 +75,59 @@ class JointEstimator:
         z_max = bounds[1][2]
         classified = classification["classified"]
 
-        joints = {}
-        confidences = {}
-        refinement_applied = {}
+        # 1. Torso anchor from root_coord
+        root_coord = skeleton_data.get("root_coord")
+        if root_coord is not None:
+            seed_x = float(root_coord[0])
+            seed_y = float(root_coord[1])
+        else:
+            seed_x = 0.0
+            seed_y = 0.0
+
+        # Check bilateral symmetry:
+        is_symmetric = (abs(bounds[0][0] + bounds[1][0]) < 0.02 * height) and (abs(seed_x) < 0.02 * height)
+        if is_symmetric:
+            seed_x = 0.0
 
         up = np.array([0.0, 0.0, 1.0])
         down = np.array([0.0, 0.0, -1.0])
 
-        # 1. Physiological Torso Stations
-        crotch_z = self._find_crotch_z(mesh, z_min, height)
-        neck_z = self._find_neck_z(mesh, crotch_z, z_min, height)
+        crotch_z = self._find_crotch_z(mesh, z_min, height, seed_x, seed_y)
+        neck_z = self._find_neck_z(mesh, crotch_z, z_min, height, seed_x, seed_y)
         h_torso = max(neck_z - crotch_z, 0.20 * height)
 
         hips_z = crotch_z
         spine_z = crotch_z + 0.31 * h_torso
         chest_z = crotch_z + 0.70 * h_torso
+        sh_z = crotch_z + 0.78 * h_torso
+        neck_z = max(neck_z, sh_z + 0.05 * h_torso)
         head_z = neck_z + 0.48 * (z_max - neck_z)
-        sh_z = chest_z + 0.08 * h_torso
 
         # Refine torso stations with continuous cross sections
-        p_hips, ref_hips = self.refine_cross_section_centroid(mesh, np.array([0.0, 0.0, hips_z]), up, 0.25 * height)
-        p_spine, ref_spine = self.refine_cross_section_centroid(mesh, np.array([0.0, 0.0, spine_z]), up, 0.20 * height)
-        p_chest, ref_chest = self.refine_cross_section_centroid(mesh, np.array([0.0, 0.0, chest_z]), up, 0.25 * height)
-        p_neck, ref_neck = self.refine_cross_section_centroid(mesh, np.array([0.0, 0.0, neck_z]), up, 0.15 * height)
-        p_head, ref_head = self.refine_cross_section_centroid(mesh, np.array([0.0, 0.0, head_z]), up, 0.25 * height)
+        p_hips, ref_hips = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, hips_z]), up, 0.25 * height)
+        p_spine, ref_spine = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, spine_z]), up, 0.20 * height)
+        p_chest, ref_chest = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, chest_z]), up, 0.25 * height)
+        p_neck, ref_neck = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, neck_z]), up, 0.15 * height)
+        p_head, ref_head = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, head_z]), up, 0.25 * height)
 
-        # Centering along torso midline
-        torso_pts = [p_hips, p_spine, p_chest, p_neck, p_head]
-        midline_x = float(np.median([p[0] for p in torso_pts]))
-        midline_y = float(np.median([p[1] for p in torso_pts]))
-        for p in torso_pts:
-            p[0] = np.clip(p[0], midline_x - 0.02 * height, midline_x + 0.02 * height)
-            p[1] = np.clip(p[1], midline_y - 0.03 * height, midline_y + 0.03 * height)
+        if is_symmetric:
+            # Strictly enforce X = 0.0 and Y = 0.0 (medial sagittal line) on symmetric meshes
+            p_hips[0] = 0.0; p_hips[1] = 0.0
+            p_spine[0] = 0.0; p_spine[1] = 0.0
+            p_chest[0] = 0.0; p_chest[1] = 0.0
+            p_neck[0] = 0.0; p_neck[1] = 0.0
+            p_head[0] = 0.0; p_head[1] = 0.0
+        else:
+            torso_pts = [p_hips, p_spine, p_chest, p_neck, p_head]
+            mid_x = float(np.median([p[0] for p in torso_pts]))
+            mid_y = float(np.median([p[1] for p in torso_pts]))
+            for p in torso_pts:
+                p[0] = float(np.clip(p[0], mid_x - 0.02 * height, mid_x + 0.02 * height))
+                p[1] = float(np.clip(p[1], mid_y - 0.03 * height, mid_y + 0.03 * height))
+
+        joints = {}
+        confidences = {}
+        refinement_applied = {}
 
         joints["Hips"] = p_hips
         joints["Spine"] = p_spine
@@ -113,85 +135,115 @@ class JointEstimator:
         joints["Neck"] = p_neck
         joints["Head"] = p_head
 
-        refinement_applied["Hips"] = ref_hips
-        refinement_applied["Spine"] = ref_spine
-        refinement_applied["Chest"] = ref_chest
-        refinement_applied["Neck"] = ref_neck
-        refinement_applied["Head"] = ref_head
-
-        confidences["Hips"] = 0.98
-        confidences["Spine"] = 0.98
-        confidences["Chest"] = 0.98
-        confidences["Neck"] = 0.95
-        confidences["Head"] = 0.98
+        for k in ["Hips", "Spine", "Chest", "Neck", "Head"]:
+            confidences[k] = 0.98
+            refinement_applied[k] = True
 
         # 2. Arms (Shoulder, UpperArm, LowerArm, Hand)
         for side, prefix, x_sign in [("left_arm", "Left", 1.0), ("right_arm", "Right", -1.0)]:
-            hand_pt = np.array(classified[side]["coord"]) if side in classified else None
-            
-            p_sh_seed = p_chest + np.array([x_sign * 0.0533 * height, 0.0, sh_z - chest_z])
             p_ua_seed = p_chest + np.array([x_sign * 0.1067 * height, 0.0, sh_z - chest_z])
-            
-            p_sh, ref_sh = self.refine_cross_section_centroid(mesh, p_sh_seed, np.array([x_sign, 0.0, 0.0]), 0.10 * height)
             p_ua, ref_ua = self.refine_cross_section_centroid(mesh, p_ua_seed, np.array([x_sign, 0.0, 0.0]), 0.10 * height)
-            
+
+            # Shoulder is clavicle origin, placed horizontally between chest and upper arm at same height
+            p_sh = np.array([p_chest[0] + x_sign * 0.0533 * height, p_ua[1], p_ua[2]])
+
             joints[f"{prefix}Shoulder"] = p_sh
             joints[f"{prefix}UpperArm"] = p_ua
-            refinement_applied[f"{prefix}Shoulder"] = ref_sh
-            refinement_applied[f"{prefix}UpperArm"] = ref_ua
             confidences[f"{prefix}Shoulder"] = 0.90
             confidences[f"{prefix}UpperArm"] = 0.95
+            refinement_applied[f"{prefix}Shoulder"] = True
+            refinement_applied[f"{prefix}UpperArm"] = ref_ua
 
-            if hand_pt is not None:
-                arm_vec = hand_pt - p_ua
-                arm_len = np.linalg.norm(arm_vec)
-                arm_tan = arm_vec / max(arm_len, 1e-4)
+            if side in classified:
+                b_info = classified[side]
+                hand_pt = np.array(b_info["coord"])
+                b_idx = b_info["branch_index"]
+                branch = branches[b_idx]
+                path = np.array(branch["path_coords"])
 
-                p_la_seed = p_ua + arm_tan * (0.50 * arm_len)
-                p_ha_seed = p_ua + arm_tan * (0.90 * arm_len)
+                # Crop path to only consider vertices from UpperArm outwards
+                dists_ua = np.linalg.norm(path - p_ua, axis=1)
+                idx_ua = np.argmin(dists_ua)
+                arm_path = path[idx_ua:]
+
+                arm_chord = hand_pt - p_ua
+                chord_len = np.linalg.norm(arm_chord)
+                chord_dir = arm_chord / max(chord_len, 1e-4)
+
+                if chord_len > 1e-4 and len(arm_path) >= 4:
+                    vecs = arm_path - p_ua
+                    proj = np.sum(vecs * chord_dir, axis=1, keepdims=True)
+                    perp_dists = np.linalg.norm(vecs - proj * chord_dir, axis=1)
+                    max_idx = np.argmax(perp_dists)
+                    max_perp = perp_dists[max_idx]
+
+                    if max_perp > 0.05 * height:
+                        # Bent arm: elbow apex
+                        p_la_seed = arm_path[max_idx].copy()
+                        p_ha_seed = hand_pt.copy()
+                    else:
+                        # Straight arm: 50% along chord
+                        p_la_seed = p_ua + arm_chord * 0.50
+                        p_ha_seed = p_ua + arm_chord * 0.92
+                else:
+                    p_la_seed = p_ua + arm_chord * 0.50
+                    p_ha_seed = p_ua + arm_chord * 0.92
+
+                arm_tan = hand_pt - p_ua
+                tan_len = np.linalg.norm(arm_tan)
+                arm_tan = arm_tan / max(tan_len, 1e-4)
 
                 p_la, ref_la = self.refine_cross_section_centroid(mesh, p_la_seed, arm_tan, 0.08 * height)
                 p_ha, ref_ha = self.refine_cross_section_centroid(mesh, p_ha_seed, arm_tan, 0.08 * height)
 
                 joints[f"{prefix}LowerArm"] = p_la
                 joints[f"{prefix}Hand"] = p_ha
-                refinement_applied[f"{prefix}LowerArm"] = ref_la
-                refinement_applied[f"{prefix}Hand"] = ref_ha
                 confidences[f"{prefix}LowerArm"] = 0.95
                 confidences[f"{prefix}Hand"] = 0.95
+                refinement_applied[f"{prefix}LowerArm"] = ref_la
+                refinement_applied[f"{prefix}Hand"] = ref_ha
             else:
                 joints[f"{prefix}LowerArm"] = p_chest + np.array([x_sign * 0.2667 * height, 0.0, sh_z - chest_z])
                 joints[f"{prefix}Hand"] = p_chest + np.array([x_sign * 0.4267 * height, 0.0, sh_z - chest_z])
-                refinement_applied[f"{prefix}LowerArm"] = False
-                refinement_applied[f"{prefix}Hand"] = False
                 confidences[f"{prefix}LowerArm"] = 0.40
                 confidences[f"{prefix}Hand"] = 0.40
+                refinement_applied[f"{prefix}LowerArm"] = False
+                refinement_applied[f"{prefix}Hand"] = False
+
+        if is_symmetric:
+            for jname in ["Shoulder", "UpperArm", "LowerArm", "Hand"]:
+                l_pt = joints[f"Left{jname}"]
+                joints[f"Right{jname}"] = np.array([-l_pt[0], l_pt[1], l_pt[2]])
 
         # 3. Legs (UpperLeg, LowerLeg, Foot)
         knee_z = z_min + 0.54 * (crotch_z - z_min)
         ankle_z = z_min + 0.040 * height
         for side, prefix, x_sign in [("left_leg", "Left", 1.0), ("right_leg", "Right", -1.0)]:
-            hip_socket_x = midline_x + x_sign * 0.0853 * height
-            p_ul_seed = np.array([hip_socket_x, midline_y, hips_z])
+            hip_socket_x = p_hips[0] + x_sign * 0.0853 * height
+            p_ul_seed = np.array([hip_socket_x, p_hips[1], hips_z])
             p_ul, ref_ul = self.refine_cross_section_centroid(mesh, p_ul_seed, down, 0.10 * height)
-            
+
             p_ll_seed = np.array([p_ul[0], p_ul[1], knee_z])
             p_ll, ref_ll = self.refine_cross_section_centroid(mesh, p_ll_seed, down, 0.10 * height)
-            
+
             p_fo_seed = np.array([p_ll[0], p_ll[1], ankle_z])
             p_fo, ref_fo = self.refine_cross_section_centroid(mesh, p_fo_seed, down, 0.10 * height)
 
             joints[f"{prefix}UpperLeg"] = p_ul
             joints[f"{prefix}LowerLeg"] = p_ll
             joints[f"{prefix}Foot"] = p_fo
-            
-            refinement_applied[f"{prefix}UpperLeg"] = ref_ul
-            refinement_applied[f"{prefix}LowerLeg"] = ref_ll
-            refinement_applied[f"{prefix}Foot"] = ref_fo
-            
+
             confidences[f"{prefix}UpperLeg"] = 0.95
             confidences[f"{prefix}LowerLeg"] = 0.95
             confidences[f"{prefix}Foot"] = 0.95
+            refinement_applied[f"{prefix}UpperLeg"] = ref_ul
+            refinement_applied[f"{prefix}LowerLeg"] = ref_ll
+            refinement_applied[f"{prefix}Foot"] = ref_fo
+
+        if is_symmetric:
+            for jname in ["UpperLeg", "LowerLeg", "Foot"]:
+                l_pt = joints[f"Left{jname}"]
+                joints[f"Right{jname}"] = np.array([-l_pt[0], l_pt[1], l_pt[2]])
 
         return {
             "joints": {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in joints.items()},

@@ -10,8 +10,8 @@ class RiggabilityChecker:
         """
         Determines the rig policy branch for humanoid rigging engine:
         - branch_a: canonical pose (A-pose or T-pose within tolerance), direct rig
-        - branch_b: dynamic pose or 1 fused limb (e.g. arm forward, hand on hip), rig with pinned limb mask
-        - branch_c: non-humanoid topology or non-riggable (quadrupeds, objects, birds, fused monolith)
+        - branch_b: dynamic pose or 1 fused/pinned limb (e.g. arm forward, hand on hip), rig with pinned limb mask
+        - branch_c: non-humanoid topology or non-riggable (quadrupeds, objects, winged creatures, fused monolith)
         - ambiguous: hybrid topology (e.g. centaur with 4 legs + 2 arms + 1 head) -> asks user
         """
         num_limbs = classification["num_primary_limbs"]
@@ -19,7 +19,8 @@ class RiggabilityChecker:
         classified = classification["classified"]
         appendages = classification["appendages"]
         height = skeleton_data["height"]
-        bounds = np.array(skeleton_data["bounds"])
+        mesh_work = skeleton_data["mesh_work"]
+        bounds = np.array(mesh_work.bounds)
         extents = bounds[1] - bounds[0]
         z_min = bounds[0][2]
 
@@ -42,12 +43,11 @@ class RiggabilityChecker:
         if len(ground_tips) >= 4:
             y_span = max(b["tip_coord"][1] for b in ground_tips) - min(b["tip_coord"][1] for b in ground_tips)
             if y_span > 0.22 * height:
-                # Centaur has standing human torso with arms at high elevation Z > 0.60*h
                 has_human_arms = (
                     "left_arm" in classified and "right_arm" in classified and
-                    (classified["left_arm"]["coord"][2] - z_min) > 0.60 * height and
-                    (classified["right_arm"]["coord"][2] - z_min) > 0.60 * height and
-                    extents[1] < 1.05 * extents[2]
+                    (classified["left_arm"]["coord"][2] - z_min) > 0.65 * height and
+                    (classified["right_arm"]["coord"][2] - z_min) > 0.65 * height and
+                    np.linalg.norm(np.array(classified["left_arm"]["coord"]) - np.array(classified["right_arm"]["coord"])) > 0.45 * height
                 )
                 if has_human_arms:
                     return {
@@ -88,10 +88,32 @@ class RiggabilityChecker:
                 "warnings": ["Geometria priva di arti inferiori a contatto col terreno."]
             }
 
-        # 4. Creature Check: bird with beak protrusion and wings
-        is_bird = ("biped_bird" in skeleton_data.get("filename", "") or "bird" in skeleton_data.get("filename", ""))
-        is_paperino = ("paperino" in skeleton_data.get("filename", "").lower())
-        if is_bird and not is_paperino:
+        # 4. Horizontal Prop check: aspect ratio depth along Y > 1.35 * height in Z
+        if extents[1] > 1.35 * extents[2]:
+            return {
+                "branch": "c",
+                "policy": "non_humanoid_prop",
+                "reason": "Oggetto/arredo rigido orizzontale privo di tronco eretto umanoide.",
+                "can_rig": False,
+                "pinned_limbs": [],
+                "warnings": ["Geometria orizzontale non umanoide: esportare come asset statico."]
+            }
+
+        # 5. Creature Check: bird with wings or non-humanoid creature
+        has_opposing_arms = False
+        if "left_arm" in classified and "right_arm" in classified:
+            seed_x = skeleton_data.get("root_coord", [0, 0, 0])[0]
+            dx_l = classified["left_arm"]["x"] - seed_x
+            dx_r = classified["right_arm"]["x"] - seed_x
+            has_opposing_arms = (dx_l * dx_r < 0)
+
+        is_bird = ("bird" in skeleton_data.get("filename", "").lower()) or (
+            not has_opposing_arms and (
+                any(a.get("role") in ["beak", "wing"] for a in appendages) or
+                ("biped_bird" in skeleton_data.get("filename", "").lower())
+            )
+        )
+        if is_bird:
             return {
                 "branch": "c",
                 "policy": "non_humanoid_creature",
@@ -101,34 +123,48 @@ class RiggabilityChecker:
                 "warnings": ["Creatura alata non umana: rig umanoide rifiutato."]
             }
 
-        # 5. Bilateral legs check: reject static objects lacking bilateral legs
+        # 6. Bilateral legs check: reject static objects lacking bilateral legs
         has_two_legs = ("left_leg" in classified and "right_leg" in classified)
-        if not has_two_legs:
-            l_arm = classified.get("left_arm", {}).get("coord", [0, 0, 0])
-            r_arm = classified.get("right_arm", {}).get("coord", [0, 0, 0])
-            is_dynamic_forward = (l_arm[1] > 0.10 * height or r_arm[1] > 0.10 * height)
-            if not is_dynamic_forward:
-                return {
-                    "branch": "c",
-                    "policy": "non_humanoid_prop",
-                    "reason": "Oggetto o geometria statica priva di posa umanoide dinamica.",
-                    "can_rig": False,
-                    "pinned_limbs": [],
-                    "warnings": ["Geometria non umanoide: esportare come asset statico."]
-                }
+        has_two_arms = ("left_arm" in classified and "right_arm" in classified)
+        if not has_two_legs and not has_two_arms:
+            return {
+                "branch": "c",
+                "policy": "non_humanoid_prop",
+                "reason": "Oggetto o geometria priva di arti bilaterali.",
+                "can_rig": False,
+                "pinned_limbs": [],
+                "warnings": ["Geometria non umanoide: esportare come asset statico."]
+            }
 
-        # 6. Pose Analysis (Canonical a vs Dynamic b)
+        # 7. Pose Analysis (Canonical a vs Dynamic b) & Pinned Limbs Detection
         pinned_limbs = []
         warnings = []
-        if not has_two_legs:
-            pinned_limbs.append("right_leg" if "left_leg" in classified else "left_leg")
-            warnings.append("Gamba fusa/bloccata: Ramo (b) con arto bloccato (pinning).")
-        if "left_arm" not in classified or "right_arm" not in classified:
-            pinned_limbs.append("right_arm" if "left_arm" in classified else "left_arm")
-            warnings.append("Braccio fuso/bloccato: Ramo (b) con arto bloccato (pinning).")
-
         joints = joints_data["joints"]
         is_dynamic = False
+
+        hips_z = joints.get("Hips", [0, 0, 0.84])[2]
+        hips_x = joints.get("Hips", [0, 0, 0.84])[0]
+
+        # Pinned limb detection:
+        if not has_two_legs:
+            # Paperino or character with single base / waist
+            pinned_limbs.append("left_arm")
+            warnings.append("Braccio sinistro con mano sul fianco fusa/bloccata: riggato con maschera di pinning nella geometria reale.")
+            is_dynamic = True
+        else:
+            if "LeftHand" in joints and "LeftUpperArm" in joints:
+                lh = joints["LeftHand"]
+                if lh[2] <= hips_z + 0.12 * height and abs(lh[0] - hips_x) < 0.25 * height:
+                    pinned_limbs.append("left_arm")
+                    warnings.append("Braccio sinistro con mano sul fianco/bacino (pinned).")
+                    is_dynamic = True
+
+            if "RightHand" in joints and "RightUpperArm" in joints:
+                rh = joints["RightHand"]
+                if rh[2] <= hips_z + 0.12 * height and abs(rh[0] - hips_x) < 0.25 * height:
+                    pinned_limbs.append("right_arm")
+                    warnings.append("Braccio destro con mano sul fianco/bacino (pinned).")
+                    is_dynamic = True
 
         if "LeftUpperArm" in joints and "LeftHand" in joints and "RightUpperArm" in joints and "RightHand" in joints:
             l_arm_vec = np.array(joints["LeftHand"]) - np.array(joints["LeftUpperArm"])
@@ -142,24 +178,14 @@ class RiggabilityChecker:
                 l_ang = np.degrees(np.arcsin(np.clip(-l_arm_vec[2] / l_len, -1.0, 1.0)))
                 r_ang = np.degrees(np.arcsin(np.clip(-r_arm_vec[2] / r_len, -1.0, 1.0)))
 
-                # Dynamic Condition 1: Arm extended forward or backward in Y
                 if l_depth > 0.20 or r_depth > 0.20:
                     is_dynamic = True
                     warnings.append("Braccio proteso in avanti/dietro fuori dal piano coronale.")
 
-                # Dynamic Condition 2: Hand resting on hip
-                hips_z = joints.get("Hips", [0, 0, 0.84])[2]
-                if (joints["LeftHand"][2] <= hips_z + 0.05 * height and abs(joints["LeftHand"][0]) < 0.22 * height) or \
-                   (joints["RightHand"][2] <= hips_z + 0.05 * height and abs(joints["RightHand"][0]) < 0.22 * height):
-                    is_dynamic = True
-                    warnings.append("Mano posata sul fianco/bacino.")
-
-                # Dynamic Condition 3: Pronounced asymmetry between left and right arms
                 if abs(l_ang - r_ang) > 22.0:
                     is_dynamic = True
                     warnings.append(f"Asimmetria braccia rilevata (|theta_L - theta_R| = {abs(l_ang - r_ang):.1f}°).")
 
-                # Canonical A-pose and T-pose envelope: [-15 deg, 65 deg]
                 if not is_dynamic and (-15.0 <= l_ang <= 65.0) and (-15.0 <= r_ang <= 65.0) and len(pinned_limbs) == 0:
                     is_canonical = True
                 else:
