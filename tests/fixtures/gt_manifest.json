@@ -1,0 +1,102 @@
+{
+  "manifest_version": "1.0.0",
+  "description": "Cryptographic SHA-256 manifest of immutable Ground Truth fixtures for Pixal3D",
+  "entries": {
+    "fixture_ambiguous_centaur_robot_truth.json": {
+      "sha256": "8c01402ce631ea93b1fcde15e8c09b002d227fdc87b4c135c5af9fc4210369be",
+      "category": "ambiguous",
+      "subcategory": "centaur_hybrid",
+      "expected_pose_type": "ambiguous",
+      "joints_count": 0,
+      "size_bytes": 234
+    },
+    "fixture_arm_forward_truth.json": {
+      "sha256": "6a25a7f87acc058700c1de6309198a4673b6443973e13073ee8144f5bdccb899",
+      "category": "humanoid",
+      "subcategory": "arm_forward",
+      "expected_pose_type": "dynamic",
+      "joints_count": 19,
+      "size_bytes": 1432
+    },
+    "fixture_big_head_truth.json": {
+      "sha256": "536262a99b6f453f9101b9d64bf3142e7831dcc1d41b5169d8b291c39748717a",
+      "category": "humanoid",
+      "subcategory": "big_head",
+      "expected_pose_type": "canonical",
+      "joints_count": 17,
+      "size_bytes": 1262
+    },
+    "fixture_biped_bird_truth.json": {
+      "sha256": "1f901947eb17db09d8c6dd5894ac5a759d91ba1d5e949007f2e32dde32ec60cc",
+      "category": "animal",
+      "subcategory": "biped_bird",
+      "expected_pose_type": "biped_creature",
+      "joints_count": 0,
+      "size_bytes": 176
+    },
+    "fixture_canonical_apose_truth.json": {
+      "sha256": "7cc80162f9a93a3680b22354d068dcc7d5f6ae06f2ff33c6dd183a246bdd20b6",
+      "category": "humanoid",
+      "subcategory": "canonical_apose",
+      "expected_pose_type": "canonical",
+      "joints_count": 19,
+      "size_bytes": 1377
+    },
+    "fixture_canonical_tpose_truth.json": {
+      "sha256": "dcad1a15fd181a3bf5cfe9d00c5284f9b27a56716f17dc68b4c66d67d9e58882",
+      "category": "humanoid",
+      "subcategory": "canonical_tpose",
+      "expected_pose_type": "canonical",
+      "joints_count": 19,
+      "size_bytes": 1363
+    },
+    "fixture_hand_on_hip_truth.json": {
+      "sha256": "df85320aba08849216d986baa0efdf2a1964b16717ea73217ab74d980a6ef6ce",
+      "category": "humanoid",
+      "subcategory": "hand_on_hip",
+      "expected_pose_type": "dynamic",
+      "joints_count": 19,
+      "size_bytes": 1405
+    },
+    "fixture_no_neck_truth.json": {
+      "sha256": "595d53a20fb570c1095fc556404a29bfeb59e69a341a00e553eb1abb31b7a008",
+      "category": "humanoid",
+      "subcategory": "no_neck",
+      "expected_pose_type": "canonical",
+      "joints_count": 17,
+      "size_bytes": 1239
+    },
+    "fixture_non_riggable_fused_truth.json": {
+      "sha256": "9b78af8f011a908be213e4ae2e29a6463c5a70f9b7b0cd2583c0c1f6668030a9",
+      "category": "humanoid",
+      "subcategory": "fused_monolith",
+      "expected_pose_type": "non_riggable",
+      "joints_count": 0,
+      "size_bytes": 256
+    },
+    "fixture_orientation_asym_truth.json": {
+      "sha256": "5f4ad14a33d11c414b405ce774075ffe8c5fa8dc0ab17709a96e96cfe03b4f64",
+      "category": "humanoid",
+      "subcategory": "orientation_asym",
+      "expected_pose_type": "canonical",
+      "joints_count": 19,
+      "size_bytes": 1491
+    },
+    "fixture_quadruped_dog_truth.json": {
+      "sha256": "1fc2f0c4c2e8d3c38a07ee88bd4fabcd4bf288a04c05e2c3cc1203472643f4bf",
+      "category": "animal",
+      "subcategory": "quadruped_dog",
+      "expected_pose_type": "quadruped",
+      "joints_count": 0,
+      "size_bytes": 193
+    },
+    "fixture_rigid_sword_chair_truth.json": {
+      "sha256": "56530a043891f477757213ba9bdda55763f240fabbf32488d476e599e0d3565e",
+      "category": "object",
+      "subcategory": "rigid_chair",
+      "expected_pose_type": "static",
+      "joints_count": 0,
+      "size_bytes": 168
+    }
+  }
+}
