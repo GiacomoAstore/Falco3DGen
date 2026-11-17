@@ -29,6 +29,7 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 - **Suite di Test E2E Web UI via Chrome CDP & Subagent Browser Live**:
   - Script di collaudo `tests/test_ui_acceptance.js` che pilota Chrome CDP su porta 9225, validando status pill, cache purge, Text-to-Image, auto-detect rigging e verifica download FBX/BLEND (screenshot `docs/state/screenshots/05_e2e_acceptance_verified.png`).
   - Sessione di test interattiva end-to-end con subagent `browser` (Chrome DevTools): generata mesh 3D da testo, selezionata da carosello, renderizzata in `<model-viewer>`, eseguito auto-rigging morfologico e abilitati tutti i download per Unity e Blender (screenshot `docs/state/screenshots/06_browser_subagent_e2e_verified.png`).
+  - Collaudo Multi-View Image-to-3D con 4 proiezioni ortogonali reali della Villa (`fronte.png`, `destro.png`, `retro.png`, `sinistro.png`) eseguito interamente via Web UI: fusione 360° via Flow Matching, estrazione mesh GLB (`result_1794925806539.glb`), classificazione automatica corretta come oggetto rigido statico (`Prop / Rigid Object`) ed esportazione FBX Unity e Blender Scene (screenshot `docs/state/screenshots/07_villa_multiview_e2e_verified.png`).
 
 ---
 

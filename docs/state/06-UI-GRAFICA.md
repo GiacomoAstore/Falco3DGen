@@ -117,6 +117,14 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Riconoscimento morfologico automatico via Blender Headless e player GLB animato con walk cycle.
   - Disponibilità di tutti i download (Unity FBX con assi standard `Y-up/-Z-fwd`, Blender Scene `.blend`, GLB animato per web).
 
+### 07. Collaudo Multi-View Image-to-3D della Villa a 4 Proiezioni (`07_villa_multiview_e2e_verified.png`)
+![07_villa_multiview_e2e_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/07_villa_multiview_e2e_verified.png)
+- **Controlli e Flussi Verificati**:
+  - Caricamento delle 4 proiezioni ortogonali nel Multi-View Perspective Studio: `fronte.png` (Front 0°), `destro.png` (Right 90°), `retro.png` (Back 180°), `sinistro.png` (Left 270°).
+  - Matting BiRefNet su ciascuna proiezione con indicatore Angle Radar a `4 / 4 ANGLES (360°)`.
+  - Sintesi multivista e generazione mesh 3D fotorealistica della Villa nel WebGL `<model-viewer>`.
+  - Morphology Router ha classificato automaticamente la Villa come oggetto rigido statico (`Prop / Rigid Object`) senza scheletro bipedico, abilitando i download Unity FBX e Blender Scene.
+
 ---
 
 ## 7. Elementi Grafici Grezzi, Non Rifiniti o Difetti di Layout
