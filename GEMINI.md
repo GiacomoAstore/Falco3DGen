@@ -21,4 +21,9 @@
   - `docs/plans/`: aggiornare piani e Architecture Decision Records (ADR) se la modifica impatta decisioni strutturali o requisiti concordati.
 - **Vincolo di Completamento**: Nessun task o iterazione di codice può essere dichiarata conclusa se la documentazione corrispondente non riflette fedelmente il nuovo stato verificato.
 
+## 4. Gestione Totalmente Automatica del Browser (Zero Intervento Utente)
+- **Regola Obbligatoria**: Prima di delegare qualsiasi test al subagent `browser` o iniziare un collaudo Web UI, l'assistente DEVE eseguire autonomamente `powershell -ExecutionPolicy Bypass -File scripts/ensure_browser_ready.ps1` (o verificare che la porta 9222 sia attiva) per garantire che Google Chrome (o Brave) sia aperto a schermo con remote debugging attivo.
+- **Divieto Assoluto**: È TASSATIVAMENTE VIETATO chiedere all'utente di avviare il browser, navigare su `chrome://inspect`, abilitare porte di debug o gestire processi orfani. Qualsiasi avvio, ripristino o apertura di finestra deve avvenire in modo trasparente, autonomo e istantaneo da parte dell'assistente.
+
+
 
