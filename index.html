@@ -454,6 +454,174 @@
             display: block;
         }
 
+        /* -------------------------------------------------------------
+           TARGET ENGINE QUICK SELECTOR & 1-CLICK PIPELINE CONTROLS
+        ------------------------------------------------------------- */
+        .target-engine-dock {
+            display: flex;
+            gap: 0.65rem;
+            width: 100%;
+            margin-bottom: 0.65rem;
+        }
+
+        .target-card {
+            flex: 1;
+            background: rgba(15, 23, 42, 0.7);
+            border: 1.5px solid var(--border);
+            border-radius: var(--radius-sm);
+            padding: 0.65rem 0.75rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+            cursor: pointer;
+            transition: all 0.25s ease;
+            text-align: left;
+            position: relative;
+            overflow: hidden;
+            outline: none;
+        }
+
+        .target-card:hover {
+            border-color: rgba(255, 255, 255, 0.3);
+            background: rgba(26, 35, 60, 0.85);
+            transform: translateY(-2px);
+        }
+
+        .target-card.active[data-target="unity"] {
+            border-color: #00ebc7;
+            background: rgba(0, 235, 199, 0.1);
+            box-shadow: 0 0 20px rgba(0, 235, 199, 0.25);
+        }
+
+        .target-card.active[data-target="blender"] {
+            border-color: #f97316;
+            background: rgba(249, 115, 22, 0.1);
+            box-shadow: 0 0 20px rgba(249, 115, 22, 0.25);
+        }
+
+        .target-card-badge {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            font-size: 0.55rem;
+            font-weight: 800;
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: rgba(255, 255, 255, 0.12);
+            color: var(--text-dim);
+            letter-spacing: 0.05em;
+        }
+
+        .target-card.active[data-target="unity"] .target-card-badge {
+            background: rgba(0, 235, 199, 0.25);
+            color: #00ebc7;
+        }
+
+        .target-card.active[data-target="blender"] .target-card-badge {
+            background: rgba(249, 115, 22, 0.25);
+            color: #f97316;
+        }
+
+        /* 1-Click Fast Action Buttons */
+        .btn-oneclick-unity {
+            background: linear-gradient(135deg, #00ebc7 0%, #0284c7 100%) !important;
+            color: #031326 !important;
+            font-weight: 800 !important;
+            box-shadow: 0 6px 20px rgba(0, 235, 199, 0.35) !important;
+            border: none !important;
+            transition: all 0.25s ease !important;
+        }
+
+        .btn-oneclick-unity:hover:not(:disabled) {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 8px 26px rgba(0, 235, 199, 0.6) !important;
+        }
+
+        .btn-oneclick-blender {
+            background: linear-gradient(135deg, #f97316 0%, #ea580c 100%) !important;
+            color: #ffffff !important;
+            font-weight: 800 !important;
+            box-shadow: 0 6px 20px rgba(249, 115, 22, 0.35) !important;
+            border: none !important;
+            transition: all 0.25s ease !important;
+        }
+
+        .btn-oneclick-blender:hover:not(:disabled) {
+            transform: translateY(-2px) scale(1.02);
+            box-shadow: 0 8px 26px rgba(249, 115, 22, 0.6) !important;
+        }
+
+        .btn-oneclick-unity:disabled, .btn-oneclick-blender:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+            transform: none !important;
+            box-shadow: none !important;
+        }
+
+        /* 1-Click Banner in Studio Card */
+        .oneclick-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: linear-gradient(90deg, rgba(0, 235, 199, 0.12) 0%, rgba(99, 102, 241, 0.12) 50%, rgba(249, 115, 22, 0.12) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: var(--radius-sm);
+            padding: 0.65rem 0.95rem;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .oneclick-fast-btn {
+            padding: 0.45rem 0.85rem;
+            font-size: 0.75rem;
+            font-weight: 700;
+            border-radius: 999px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            border: none;
+            transition: all 0.2s ease;
+        }
+
+        /* Prompt Inspiration Chips */
+        .prompt-chips-wrap {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            align-items: center;
+            margin-top: 0.35rem;
+        }
+
+        .prompt-chip {
+            font-size: 0.72rem;
+            padding: 0.22rem 0.55rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid var(--border);
+            color: var(--text-dim);
+            cursor: pointer;
+            transition: all 0.2s ease;
+            user-select: none;
+        }
+
+        .prompt-chip:hover {
+            background: rgba(99, 102, 241, 0.2);
+            border-color: var(--primary);
+            color: #ffffff;
+            transform: translateY(-1px);
+        }
+
+        /* Pulsing Glow for 1-Click Ready State */
+        @keyframes pulseGlow {
+            0%, 100% { box-shadow: 0 0 12px rgba(0, 235, 199, 0.4); }
+            50% { box-shadow: 0 0 24px rgba(0, 235, 199, 0.8); }
+        }
+
+        .ready-pulse {
+            animation: pulseGlow 2s infinite ease-in-out;
+        }
+
         /* Result Viewers */
         .viewer-wrapper {
             width: 100%;
@@ -902,12 +1070,32 @@
                 <span style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.5rem; background: linear-gradient(135deg, #ffffff 0%, #c7d2fe 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;">Falco3DGen</span>
             </div>
 
-            <div class="sidebar-section" style="margin-bottom: 1.5rem;">
-                <p style="font-size: 0.82rem; color: var(--text-dim); line-height: 1.6;">
-                    1. Upload an image and click Generate.<br>
-                    2. Click Extract GLB to export.<br>
-                    3. Download the generated GLB file.
-                </p>
+            <div class="sidebar-section" style="margin-bottom: 1.25rem;">
+                <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-bottom: 0.6rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between;">
+                    <span><i data-lucide="crosshair" style="width: 12px; height: 12px; vertical-align: middle; margin-right: 4px;"></i> Export Target</span>
+                    <span id="active-target-badge" style="font-size: 0.62rem; padding: 0.15rem 0.45rem; border-radius: 4px; background: rgba(0, 235, 199, 0.15); color: #00ebc7; border: 1px solid rgba(0, 235, 199, 0.35); font-weight: 700;">UNITY 3D</span>
+                </div>
+                <div class="target-engine-dock">
+                    <button type="button" class="target-card active" id="target-card-unity" data-target="unity">
+                        <span class="target-card-badge">MECANIM</span>
+                        <div style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
+                            <i data-lucide="gamepad-2" style="width: 14px; height: 14px; color: #00ebc7;"></i>
+                            Unity 3D
+                        </div>
+                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">19-Bone FBX + Anim</span>
+                    </button>
+                    <button type="button" class="target-card" id="target-card-blender" data-target="blender">
+                        <span class="target-card-badge">ARMATURE</span>
+                        <div style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
+                            <i data-lucide="layers" style="width: 14px; height: 14px; color: #f97316;"></i>
+                            Blender
+                        </div>
+                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">Editable .blend Rig</span>
+                    </button>
+                </div>
+                <div id="target-engine-desc" style="font-size: 0.72rem; color: #a5b4fc; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(99, 102, 241, 0.25); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); line-height: 1.35;">
+                    ⚡ <strong>Unity Pipeline</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta il file FBX con animazione naturale biomeccanica in 1 singolo click.
+                </div>
             </div>
 
             <div class="sidebar-section">
@@ -986,7 +1174,7 @@
                         </div>
                         <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.5rem 0;">
                         <div class="input-wrapper">
-                            <label>Decimation <span><span id="decim_val">1M</span></span></label>
+                            <label>Decimation <span><span id="decim_val"><span id="decimation_val">1M</span></span></span></label>
                             <input type="range" id="decimation" min="100000" max="1000000" step="10000" value="1000000" oninput="updateVal('decimation')">
                         </div>
                     </div>
@@ -1129,6 +1317,19 @@
             </div>
 
             <div class="btn-stack">
+                <!-- 1-Click Fast Direct Pipelines -->
+                <div id="oneclick-actions-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.25rem;">
+                    <button class="btn btn-oneclick-unity" id="oneclick-unity-btn" type="button" disabled title="Esegue Generazione, Estrazione GLB e Rigging Mecanim FBX in 1 click">
+                        <i data-lucide="zap" style="width: 16px; height: 16px;"></i>
+                        <span>⚡ 1-Click Unity Model (.fbx)</span>
+                    </button>
+                    <button class="btn btn-oneclick-blender" id="oneclick-blender-btn" type="button" disabled title="Esegue Generazione, Estrazione GLB e Rigging Armature .blend in 1 click">
+                        <i data-lucide="layers" style="width: 15px; height: 15px;"></i>
+                        <span>⚡ 1-Click Blender (.blend)</span>
+                    </button>
+                </div>
+
+                <!-- Classic Step-by-Step Buttons (Preserved for tests & manual inspection) -->
                 <button class="btn btn-primary" id="generate-btn" disabled>
                     <i data-lucide="zap"></i>
                     Start Generation
@@ -1221,6 +1422,24 @@
                                 </div>
                             </div>
 
+                            <!-- 1-Click Direct Pipeline Banner -->
+                            <div class="oneclick-banner" id="oneclick-banner">
+                                <div style="display: flex; align-items: center; gap: 0.65rem;">
+                                    <span style="font-size: 0.65rem; font-weight: 800; background: rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.5rem; border-radius: 999px; letter-spacing: 0.05em;">1-CLICK PIPELINE</span>
+                                    <span style="font-size: 0.75rem; color: #e2e8f0;">Scegli il target ed esporta il modello riggato e animato in 1 solo click:</span>
+                                </div>
+                                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                                    <button type="button" class="oneclick-fast-btn btn-oneclick-unity" id="studio-oneclick-unity-btn" disabled title="Genera mesh, rig Mecanim ed esporta FBX in un solo click">
+                                        <i data-lucide="gamepad-2" style="width: 13px; height: 13px;"></i>
+                                        <span>⚡ 1-Click Unity (.fbx)</span>
+                                    </button>
+                                    <button type="button" class="oneclick-fast-btn btn-oneclick-blender" id="studio-oneclick-blender-btn" disabled title="Genera mesh, rig con armature ed esporta .blend in un solo click">
+                                        <i data-lucide="layers" style="width: 13px; height: 13px;"></i>
+                                        <span>⚡ 1-Click Blender (.blend)</span>
+                                    </button>
+                                </div>
+                            </div>
+
                             <!-- 4 Perspective Drop Slots -->
                             <div class="mv-grid" id="mv-grid">
                                 <!-- Slot 0: Front View (0°) - Canonical Anchor -->
@@ -1301,10 +1520,21 @@
                                     From Text
                                 </button>
                             </div>
-                            <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: var(--text-dim); cursor: pointer;">
-                                <input type="checkbox" id="tpose-check" checked style="accent-color: var(--primary); width: 14px; height: 14px;">
-                                <span>Optimize prompt for symmetrical Character A/T-Pose (recommended for Humanoid rigging)</span>
-                            </label>
+                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                                <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: var(--text-dim); cursor: pointer;">
+                                    <input type="checkbox" id="tpose-check" checked style="accent-color: var(--primary); width: 14px; height: 14px;">
+                                    <span>Optimize prompt for symmetrical Character A/T-Pose (recommended for Humanoid rigging)</span>
+                                </label>
+                                <!-- Prompt Inspiration Chips -->
+                                <div class="prompt-chips-wrap">
+                                    <span style="font-size: 0.65rem; color: var(--text-dim); font-weight: 700;">PROMPT INSPIRATION:</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('cyber_knight')">⚔️ Cyber Knight</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('mecha_android')">🤖 Mecha Android</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('cyber_falcon')">🦅 Cyber Falcon</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('battle_mage')">🧙 Battle Mage</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('retro_hero')">👾 Retro Hero</span>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1478,6 +1708,7 @@
                 if (srcPrev) { srcPrev.src = localUrl; srcPrev.style.display = 'block'; }
                 if (upHint) upHint.style.display = 'none';
                 document.getElementById('generate-btn').disabled = false;
+                document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = false);
             }
 
             updateAngleRadar();
@@ -1525,6 +1756,7 @@
                 if (srcPrev) { srcPrev.src = ''; srcPrev.style.display = 'none'; }
                 if (upHint) upHint.style.display = 'flex';
                 document.getElementById('generate-btn').disabled = true;
+                document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = true);
             }
 
             updateAngleRadar();
@@ -1737,6 +1969,22 @@
             document.getElementById('generate-btn').onclick = startGeneration;
             document.getElementById('extract-btn').onclick = startExtraction;
             document.getElementById('rig-btn').onclick = startRigAndAnimate;
+
+            // 1-Click Fast Actions & Target Dock
+            const oneClickUnity = document.getElementById('oneclick-unity-btn');
+            if (oneClickUnity) oneClickUnity.onclick = () => startOneClickPipeline('unity');
+            const oneClickBlender = document.getElementById('oneclick-blender-btn');
+            if (oneClickBlender) oneClickBlender.onclick = () => startOneClickPipeline('blender');
+            const studioOneClickUnity = document.getElementById('studio-oneclick-unity-btn');
+            if (studioOneClickUnity) studioOneClickUnity.onclick = () => startOneClickPipeline('unity');
+            const studioOneClickBlender = document.getElementById('studio-oneclick-blender-btn');
+            if (studioOneClickBlender) studioOneClickBlender.onclick = () => startOneClickPipeline('blender');
+
+            const targetUnityCard = document.getElementById('target-card-unity');
+            if (targetUnityCard) targetUnityCard.onclick = () => window.setTargetEngine('unity');
+            const targetBlenderCard = document.getElementById('target-card-blender');
+            if (targetBlenderCard) targetBlenderCard.onclick = () => window.setTargetEngine('blender');
+
             const rebakeBtn = document.getElementById('rebake-anim-btn');
             if (rebakeBtn) rebakeBtn.onclick = rebakeAnimation;
             const resetSlidersBtn = document.getElementById('reset-anim-sliders-btn');
@@ -1818,6 +2066,7 @@
 
                 document.getElementById('rig-export-actions').style.display = 'none';
                 document.getElementById('generate-btn').disabled = true;
+                document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = true);
 
                 document.getElementById('frame-container').innerHTML = '';
                 document.getElementById('angle-slider').value = 0;
@@ -2345,6 +2594,132 @@
             }
         }
 
+        let activeTargetEngine = 'unity';
+
+        window.setTargetEngine = (target) => {
+            activeTargetEngine = target;
+            const unityCard = document.getElementById('target-card-unity');
+            const blenderCard = document.getElementById('target-card-blender');
+            const badge = document.getElementById('active-target-badge');
+            const desc = document.getElementById('target-engine-desc');
+            const decimSlider = document.getElementById('decimation');
+            const humCheck = document.getElementById('force-humanoid-check');
+
+            if (target === 'unity') {
+                if (unityCard) unityCard.classList.add('active');
+                if (blenderCard) blenderCard.classList.remove('active');
+                if (badge) {
+                    badge.textContent = "UNITY 3D";
+                    badge.style.color = "#00ebc7";
+                    badge.style.background = "rgba(0, 235, 199, 0.15)";
+                    badge.style.borderColor = "rgba(0, 235, 199, 0.35)";
+                }
+                if (desc) {
+                    desc.innerHTML = `⚡ <strong>Unity Pipeline</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta il file FBX con animazione naturale biomeccanica in 1 singolo click.`;
+                }
+                if (humCheck) humCheck.checked = true;
+                if (decimSlider) {
+                    decimSlider.value = 250000;
+                    window.updateVal('decimation');
+                }
+            } else if (target === 'blender') {
+                if (unityCard) unityCard.classList.remove('active');
+                if (blenderCard) blenderCard.classList.add('active');
+                if (badge) {
+                    badge.textContent = "BLENDER STUDIO";
+                    badge.style.color = "#f97316";
+                    badge.style.background = "rgba(249, 115, 22, 0.15)";
+                    badge.style.borderColor = "rgba(249, 115, 22, 0.35)";
+                }
+                if (desc) {
+                    desc.innerHTML = `🎨 <strong>Blender Studio Pipeline</strong>: Genera la mesh ad alta fedeltà, monta l'armature nativa con pesi di deformazione ed esporta il file .blend in 1 singolo click.`;
+                }
+                if (humCheck) humCheck.checked = true;
+                if (decimSlider) {
+                    decimSlider.value = 1000000;
+                    window.updateVal('decimation');
+                }
+            }
+            if (humCheck) humCheck.dispatchEvent(new Event('change'));
+        };
+
+        window.applyPromptChip = (chipKey) => {
+            const promptEl = document.getElementById('text-prompt');
+            const tposeEl = document.getElementById('tpose-check');
+            if (tposeEl) tposeEl.checked = true;
+            const chips = {
+                cyber_knight: "futuristic cyber knight in symmetrical T-pose, high-tech carbon armor with glowing blue accents, stylized video game character, full body",
+                mecha_android: "sleek bipedal mecha android robot in symmetrical A-pose, white and orange chassis, studio lighting, game ready character",
+                cyber_falcon: "cybernetic falcon warrior in flight posture with spread wings, geometric metallic feathers, high detailed character asset",
+                battle_mage: "fantasy battle mage with floating robes in symmetrical standing pose, arcane ornaments, heroic character model",
+                retro_hero: "stylized pixel-voxel retro game hero in standing T-pose, bold colors, game asset character"
+            };
+            if (promptEl && chips[chipKey]) {
+                promptEl.value = chips[chipKey];
+                showToast(`Prompt: ${chips[chipKey].substring(0, 35)}...`);
+            }
+        };
+
+        async function startOneClickPipeline(targetEngine = activeTargetEngine) {
+            if (!currentFile && !multiViews.front) {
+                showToast("Carica o seleziona prima un'immagine di riferimento.");
+                return;
+            }
+
+            window.setTargetEngine(targetEngine);
+            const targetLabel = targetEngine === 'unity' ? 'Unity 3D (.fbx)' : 'Blender (.blend)';
+            showToast(`🚀 Avvio 1-Click Pipeline per ${targetLabel}...`);
+
+            // Disable 1-click buttons during progress
+            document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = true);
+            const genBtn = document.getElementById('generate-btn');
+            if (genBtn) genBtn.disabled = true;
+
+            try {
+                // Phase 1: Generation
+                await startGeneration();
+                if (!generationResult) {
+                    throw new Error("Generazione 3D non completata.");
+                }
+
+                // Phase 2: Mesh extraction
+                showToast(`[2/3] Estrazione mesh GLB per ${targetLabel}...`);
+                await startExtraction();
+                if (!extractedGlbPath) {
+                    throw new Error("Estrazione mesh GLB non completata.");
+                }
+
+                // Phase 3: Rig and export
+                showToast(`[3/3] Rigging biomeccanico ed export per ${targetLabel}...`);
+                await startRigAndAnimate();
+
+                // Phase 4: Download trigger & celebration
+                if (rigExports) {
+                    if (targetEngine === 'unity' && rigExports.unity_fbx_url) {
+                        const link = document.createElement('a');
+                        link.href = rigExports.unity_fbx_url;
+                        link.download = "falco3dgen_unity.fbx";
+                        link.click();
+                        showToast("🎉 Modello Unity Mecanim (.fbx) generato e scaricato!");
+                    } else if (targetEngine === 'blender' && rigExports.blender_blend_url) {
+                        const link = document.createElement('a');
+                        link.href = rigExports.blender_blend_url;
+                        link.download = "falco3dgen_blender.blend";
+                        link.click();
+                        showToast("🎉 Progetto Blender (.blend) generato e scaricato!");
+                    }
+                }
+            } catch (err) {
+                console.error("1-Click Pipeline Error:", err);
+                showToast(err.message || "Errore nella 1-Click Pipeline.");
+            } finally {
+                if (multiViews.front || currentFile) {
+                    document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = false);
+                    if (genBtn) genBtn.disabled = false;
+                }
+            }
+        }
+
         async function loadSamples() {
             const grid = document.getElementById('examples-grid');
             grid.innerHTML = '';
@@ -2463,10 +2838,13 @@
         };
 
         window.updateVal = (id) => {
-            const val = document.getElementById(id).value;
+            const elInput = document.getElementById(id);
+            if (!elInput) return;
+            const val = elInput.value;
             let label = val;
             if (id === 'decimation') label = (val/1000000).toFixed(1) + 'M';
-            document.getElementById(id + '_val').textContent = label;
+            const displayEl = document.getElementById(id + '_val') || document.getElementById('decim_val');
+            if (displayEl) displayEl.textContent = label;
         };
 
         window.randomizeSeed = () => {

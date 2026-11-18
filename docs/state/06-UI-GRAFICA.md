@@ -17,23 +17,26 @@ Il layout principale è diviso orizzontalmente in due blocchi:
 
 ---
 
-## 2. Flusso Utente Reale (Click-per-Click)
+## 2. Flusso Utente Reale (1-Click vs Manuale Step-by-Step)
 
+### A. Flusso Semplificato "1-Click Direct Pipeline" (Novità)
 1. **Caricamento Pagina**: Il browser contatta `http://localhost:7860`. Lo script contatta `/app_config` aggiornando la pill di stato `#server-status-pill` (`AI Ready | Blender Ready`). Viene invocato `/api/models` per popolare il carosello orizzontale in basso con i file `.glb` già estratti.
-2. **Definizione Input**:
-   - *Via Immagine*: L'utente trascina un file su `#drop-zone` o clicca per aprire il file picker. Il frontend invoca `preprocess` via Gradio Client, mostrando la maschera ritagliata.
-   - *Via Testo*: L'utente clicca sul tab `#tab-text`, digita un prompt (es. *"cyberpunk female warrior, t-pose"*), spunta la checkbox `#tpose-check` e clicca `#generate-btn`. Il backend genera il PNG 512x512 via `/api/text_to_image` e carica automaticamente l'immagine nello slot.
-3. **Configurazione Parametri**:
-   - L'utente seleziona la risoluzione (512 o 1024 voxel).
-   - Espande `#advanced-settings` cliccando su `#adv-chevron` per tarare `ss_gs`, `ss_steps`, `shape_gs` o impostare il target di decimazione (100k - 1M facce).
-4. **Avvio Generazione 3D**:
-   - L'utente clicca sul pulsante `#extract-btn` ("Start Generation").
-   - Il frontend mostra l'overlay `#loading-overlay`, attiva il progress listener su `/progress?session_id=...` e invoca `generate_3d`.
-5. **Visualizzazione e Ispezione**:
-   - Al completamento, il frontend commuta automaticamente allo Step 3 (`#panel-2`), nasconde il loading e assegna l'URL del nuovo GLB a `<model-viewer id="model-viewer-element">`. L'utente ruota il modello con il mouse o attiva `#wireframe-btn`.
-6. **Auto-Rigging ed Esportazione**:
-   - La sidebar scopre la sezione `#rig-controls`. L'utente sceglie `#rig-type` (`Humanoid (19 Bones)` o `Rigid Object / Prop`) e la preset animation `#anim-preset` (`Walk`, `Run`, `Idle`, `Spin`).
-   - Clicca `#rig-btn`. Al termine dell'elaborazione Blender, compaiono i bottoni `#download-glb-btn`, `#download-blend-btn` e `#download-fbx-btn`.
+2. **Definizione Input**: L'utente trascina un'immagine (o seleziona un prompt tramite le inspiration chips es. `⚔️ Cyber Knight`).
+3. **Selezione Target Engine**: L'utente seleziona il target desiderato nel dock rapido (`#target-card-unity` per Unity 3D Mecanim FBX o `#target-card-blender` per Blender Studio .blend con armature).
+4. **1-Click Generation & Export**:
+   - L'utente clicca il pulsante **`⚡ 1-Click Unity Model (.fbx)`** (`#oneclick-unity-btn` o `#studio-oneclick-unity-btn`) oppure **`⚡ 1-Click Blender (.blend)`** (`#oneclick-blender-btn` o `#studio-oneclick-blender-btn`).
+   - Il frontend orchestra automaticamente senza ulteriori click:
+     - Generazione latente 3D (`generate_3d`)
+     - Estrazione mesh GLB decimata (`extract_glb_api`)
+     - Auto-rigging e animazione biomeccanica in Blender (`/api/rig_animate_export`)
+     - Visualizzazione immediata in `<model-viewer>` e trigger automatico del download del file `.fbx` o `.blend`.
+   - **Totale click richiesti**: **1 SINGOLO CLICK**.
+
+### B. Flusso Manuale Step-by-Step (Preservato al 100%)
+1. L'utente clicca `#generate-btn` ("Start Generation") -> calcolo viste e turntable nello Step 2.
+2. Nello Step 2, clicca `#extract-btn` ("Extract Mesh") -> estrazione GLB e passaggio allo Step 3.
+3. Nello Step 3, clicca `#rig-btn` ("Auto-Rig & Animate") -> generazione scheletro Mecanim e animazione.
+4. Clicca `#download-fbx-btn`, `#download-blend-btn` o `#download-anim-glb-btn` per il download manuale.
 
 ---
 

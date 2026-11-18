@@ -5,8 +5,27 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
-## [Unreleased] - Animation Studio Biomeccanico, Fast Re-Bake ~1.5s, Pipeline Universale 3D, Riconoscimento Morfologia e Flag Umanoide - 2026-11-17
+## [Unreleased] - Riorganizzazione Maschera Iniziale UI Cyber-Studio 2.0 & Workflow 1-Click Unity/Blender, Animation Studio Biomeccanico - 2026-11-17
 ### Aggiunto
+- **Riorganizzazione Maschera Iniziale (UI) & Workflow 1-Click per Unity3D e Blender**:
+  - **Dock Selettore Target Engine Intelligente (`#target-card-unity`, `#target-card-blender`)**:
+    - Selezione rapida del motore di destinazione (Unity 3D vs Blender Studio) nella sidebar sinistra e nella dashboard centrale.
+    - Pre-calibrazione automatica di scheletro umanoide Mecanim a 19 ossa, ottimizzazione simmetrica T-pose e target di decimazione mesh (250k facce per real-time game engine, 1M facce per Blender studio mesh).
+    - Badge di stato dinamico `#active-target-badge` e box esplicativo contestuale `#target-engine-desc`.
+  - **Pipeline Diretta 1-Click (`#oneclick-unity-btn`, `#oneclick-blender-btn`, `#studio-oneclick-unity-btn`, `#studio-oneclick-blender-btn`)**:
+    - Funzione unificata `startOneClickPipeline(targetEngine)` che concatena in automatico:
+      1. Generazione latente 3D (`generate_3d`)
+      2. Estrazione mesh GLB decimata (`extract_glb_api`)
+      3. Auto-rigging e gait kinematics biomeccanica in Blender (`/api/rig_animate_export`)
+      4. Passaggio istantaneo allo Step 3 con anteprima 3D interattiva e trigger automatico del download del file `.fbx` (Unity) o `.blend` (Blender).
+    - **Riduzione dei click necessari**: da 5 click sequenziali distribuiti su 3 step a **1 singolo click diretto**.
+  - **Banner 1-Click integrato nel Multi-View Studio Card (`#oneclick-banner`)**:
+    - Pulsanti rapidi luminescenti con gradienti dedicati (Teal Cyan per Unity, Vibrant Orange per Blender).
+  - **Chips Ispirazione Prompt Rapidi**:
+    - Chip interattivi a click singolo (`⚔️ Cyber Knight`, `🤖 Mecha Android`, `🦅 Cyber Falcon`, `🧙 Battle Mage`, `👾 Retro Hero`) con auto-popolazione del prompt e forzatura A/T-Pose per rigging.
+  - **Preservazione Integrale di Tutti gli ID e Flussi Manuali**:
+    - Piena compatibilità mantenuta per `#generate-btn`, `#extract-btn`, `#rig-btn`, `#download-fbx-btn`, `#download-blend-btn`, `#download-anim-glb-btn`, `#download-btn` e per la suite `test_e2e_browser.py`.
+
 - **Animation Studio Interattivo & Motore di Animazione Biomeccanico**:
   - Motore di animazione biomeccanica avanzato in Blender ispirato ai principi di cinematica naturale e pattern di *BlenderGPT*:
     - **Contro-torsione attiva del busto**: rotazione differenziale e opposizione di fase di `Spine` e `Chest` rispetto a `Hips` per eliminare la rigidità da "tronco bloccato".
