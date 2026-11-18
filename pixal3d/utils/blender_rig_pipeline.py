@@ -963,21 +963,274 @@ def _set_bone_pose(arm_obj, bone_name, frame, rot_xyz=None, loc_xyz=None):
         pbone.keyframe_insert(data_path="location", frame=frame)
 
 
-def generate_animation(arm_obj, rig_type: str, animation: str, bounds, anim_params: dict = None):
+def _set_bone_world_rot_and_loc(pbone, frame: int, world_axis_angles, loc_world=None):
+    """Apply sequential world-space (axis, angle_rad) rotations converted cleanly into pbone rest local space."""
+    q_world = mathutils.Quaternion((1.0, 0.0, 0.0, 0.0))
+    for w_axis, ang in world_axis_angles:
+        if abs(ang) > 1e-6:
+            q_world = mathutils.Quaternion(Vector(w_axis), ang) @ q_world
+
+    r_rest = pbone.bone.matrix_local.to_3x3().normalized()
+    r_local = r_rest.inverted() @ q_world.to_matrix() @ r_rest
+    pbone.rotation_mode = "XYZ"
+    pbone.rotation_euler = r_local.to_euler("XYZ")
+    pbone.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+    if loc_world is not None:
+        pbone.location = r_rest.inverted() @ Vector(loc_world)
+        pbone.keyframe_insert(data_path="location", frame=frame)
+
+
+def _infer_generic_bone_meta(arm_obj, bounds, joints_graph_data=None):
+    """Build per-bone geometric role, side, chain depth, and front/back tag without fixed names."""
+    meta_by_name = {}
+    graph_lookup = {}
+    if joints_graph_data and isinstance(joints_graph_data.get("bones"), list):
+        for b in joints_graph_data["bones"]:
+            graph_lookup[b["name"]] = b
+
+    h = max(bounds.get("height_z", 1.4), 1e-4)
+    all_bones = [b for b in arm_obj.data.bones if b.use_deform]
+    ys = [0.5 * (b.head_local.y + b.tail_local.y) for b in all_bones]
+    mid_y = sum(ys) / len(ys) if ys else 0.0
+    xs = [0.5 * (b.head_local.x + b.tail_local.x) for b in all_bones if b.parent is None]
+    sag_x = xs[0] if xs else 0.0
+
+    for idx, b in enumerate(all_bones):
+        g = graph_lookup.get(b.name, {})
+        low = b.name.lower()
+        role = str(g.get("role", "")).lower()
+        side = str(g.get("side", "")).lower()
+
+        if not side:
+            if "left" in low or low.endswith("_l"):
+                side = "left"
+            elif "right" in low or low.endswith("_r"):
+                side = "right"
+            else:
+                mx = 0.5 * (b.head_local.x + b.tail_local.x) - sag_x
+                side = "left" if mx > 0.04 * h else ("right" if mx < -0.04 * h else "center")
+
+        if not role:
+            if b.parent is None:
+                role = "root"
+            elif "wing" in low:
+                role = "wing"
+            elif "tail" in low or "fin" in low:
+                role = "tail"
+            elif "foot" in low or "paw" in low or "hoof" in low:
+                role = "foot"
+            elif "lowerleg" in low or "shin" in low or "tibia" in low:
+                role = "lower_leg"
+            elif "leg" in low or "thigh" in low or "femur" in low or "limb" in low or "branch" in low:
+                role = "upper_leg"
+            elif "forearm" in low or "lowerarm" in low:
+                role = "lower_arm"
+            elif "arm" in low or "hand" in low:
+                role = "upper_arm"
+            elif "head" in low or "beak" in low or "jaw" in low:
+                role = "head"
+            elif "neck" in low:
+                role = "neck"
+            else:
+                role = "spine"
+
+        depth = 0
+        curr = b.parent
+        while curr is not None:
+            depth += 1
+            curr = curr.parent
+
+        is_front = "front" in low or (0.5 * (b.head_local.y + b.tail_local.y) < mid_y - 0.02 * h)
+        is_back = "back" in low or "hind" in low or (0.5 * (b.head_local.y + b.tail_local.y) > mid_y + 0.02 * h)
+
+        meta_by_name[b.name] = {
+            "role": role,
+            "side": side,
+            "depth": depth,
+            "is_front": is_front,
+            "is_back": is_back,
+            "head": b.head_local.copy(),
+            "tail": b.tail_local.copy(),
+        }
+    return meta_by_name
+
+
+def _animate_generic_skeleton(arm_obj, animation: str, h: float, joints_graph_data=None, anim_params: dict = None):
+    """
+    Morphology-driven animation engine for non-humanoid Generic skeletons
+    (quadrupeds, birds, non-human bipeds, serpents/fish, trees, custom multi-limb rigs).
+    """
+    anim_params = anim_params or {}
+    speed_mult = max(0.25, float(anim_params.get("anim_speed", 1.0)))
+    hip_mult = float(anim_params.get("hip_bounce", 1.0))
+    torso_mult = float(anim_params.get("torso_dynamics", 1.0))
+    limb_mult = float(anim_params.get("arm_amplitude", 1.0))
+    head_mult = float(anim_params.get("head_stabilization", 1.0))
+
+    meta = _infer_generic_bone_meta(arm_obj, {"height_z": h}, joints_graph_data=joints_graph_data)
+    root_bones = [b.name for b in arm_obj.data.bones if b.parent is None and b.use_deform]
+    if not root_bones:
+        root_bones = [arm_obj.data.bones[0].name] if len(arm_obj.data.bones) > 0 else []
+
+    if animation == "none":
+        for pb in arm_obj.pose.bones:
+            _set_bone_world_rot_and_loc(pb, 0, [], loc_world=(0.0, 0.0, 0.0))
+        bpy.context.scene.frame_end = 1
+        return {"animation_source": "bind_pose_only", "clips_baked": []}
+
+    has_wings = any(m["role"] == "wing" for m in meta.values())
+    has_legs = any("leg" in m["role"] for m in meta.values())
+    front_legs = [n for n, m in meta.items() if "leg" in m["role"] and m["is_front"]]
+    back_legs = [n for n, m in meta.items() if "leg" in m["role"] and not m["is_front"]]
+    is_quadruped = len(front_legs) >= 2 and len(back_legs) >= 2
+    is_serpent = not has_legs and not has_wings
+
+    step_frames = list(range(0, 61, 2))
+    is_run = animation == "run"
+    cycles = (2.0 if is_run else 1.0) * speed_mult
+
+    for f in step_frames:
+        phase = 2.0 * math.pi * cycles * (f / 60.0)
+        s = math.sin(phase)
+        c = math.cos(phase)
+
+        for pb in arm_obj.pose.bones:
+            if not pb.bone.use_deform:
+                continue
+            m = meta.get(pb.name, {"role": "spine", "side": "center", "depth": 1, "is_front": False})
+            role = m["role"]
+            side = m["side"]
+            depth = m["depth"]
+            is_root = pb.name in root_bones
+            rots = []
+            loc_w = None
+
+            if animation == "idle":
+                if is_root:
+                    loc_w = (0.004 * h * s * hip_mult, 0.0, 0.005 * h * c * hip_mult)
+                    rots.append(((0.0, 1.0, 0.0), 0.02 * s * hip_mult))
+                elif role in ("spine", "trunk"):
+                    rots.append(((1.0, 0.0, 0.0), 0.03 * s * torso_mult))
+                elif role in ("neck", "head"):
+                    rots.append(((0.0, 0.0, 1.0), 0.06 * math.sin(0.5 * phase) * head_mult))
+                    rots.append(((1.0, 0.0, 0.0), 0.03 * c * head_mult))
+                elif role == "tail":
+                    w_ph = phase - 0.55 * depth
+                    rots.append(((0.0, 0.0, 1.0), 0.14 * math.sin(w_ph)))
+                    rots.append(((1.0, 0.0, 0.0), 0.05 * math.cos(w_ph)))
+                elif role == "wing":
+                    sign_y = -1.0 if side == "left" else 1.0
+                    rots.append(((0.0, 1.0, 0.0), sign_y * (0.05 + 0.05 * s)))
+
+            elif animation in ("walk", "run"):
+                if is_serpent:
+                    # Traveling S-wave down spine/body/tail along forward locomotion
+                    wave_ph = phase - 0.65 * depth
+                    amp = (0.30 if is_run else 0.18) * torso_mult
+                    if is_root:
+                        loc_w = (0.025 * h * s * hip_mult, 0.0, 0.0)
+                        rots.append(((0.0, 0.0, 1.0), amp * 0.4 * c))
+                    else:
+                        rots.append(((0.0, 0.0, 1.0), amp * math.sin(wave_ph)))
+                else:
+                    if is_root:
+                        bounce = (0.035 * h if is_run else 0.018 * h) * abs(c) * hip_mult
+                        sway = (0.015 * h if is_run else 0.010 * h) * s * hip_mult
+                        loc_w = (sway, 0.0, -bounce)
+                        rots.append(((1.0, 0.0, 0.0), (0.06 if is_run else 0.02) * math.cos(2.0 * phase)))
+                        rots.append(((0.0, 0.0, 1.0), 0.05 * s * hip_mult))
+                    elif role in ("spine", "trunk"):
+                        rots.append(((0.0, 0.0, 1.0), -0.08 * s * torso_mult))
+                        rots.append(((1.0, 0.0, 0.0), (0.05 if is_run else 0.02) * math.cos(2.0 * phase)))
+                    elif role in ("neck", "head"):
+                        rots.append(((0.0, 0.0, 1.0), 0.06 * math.sin(phase - 0.4) * head_mult))
+                        rots.append(((1.0, 0.0, 0.0), -0.04 * math.cos(2.0 * phase) * head_mult))
+                    elif role == "tail":
+                        w_ph = phase - 0.55 * depth
+                        rots.append(((0.0, 0.0, 1.0), 0.22 * math.sin(w_ph)))
+                        rots.append(((1.0, 0.0, 0.0), 0.10 * math.cos(w_ph)))
+                    elif role == "wing":
+                        sign_y = -1.0 if side == "left" else 1.0
+                        flap = (0.68 if is_run else 0.38) * limb_mult * math.sin(phase - 0.25 * max(0, depth - 3))
+                        rots.append(((0.0, 1.0, 0.0), sign_y * (0.10 + flap)))
+                    elif "leg" in role or role in ("upper_arm", "lower_arm", "foot"):
+                        # Quadruped diagonal trot / gallop vs biped alternating stride
+                        leg_ph = phase
+                        if side == "right":
+                            leg_ph += math.pi
+                        if is_quadruped and m["is_front"] and animation == "walk":
+                            # Diagonal trot: FrontLeft pairs with BackRight (+pi)
+                            leg_ph += math.pi
+                        elif is_quadruped and m["is_front"] and is_run:
+                            # Bounding gallop: front pair slightly leads back pair
+                            leg_ph = phase + 0.55 + (0.25 if side == "right" else 0.0)
+
+                        amp = (0.50 if is_run else 0.36) * limb_mult
+                        if "lower" in role:
+                            knee_bend = -(0.22 + 0.65 * max(0.0, -math.sin(leg_ph))) * limb_mult
+                            rots.append(((1.0, 0.0, 0.0), knee_bend))
+                        elif role == "foot":
+                            rots.append(((1.0, 0.0, 0.0), 0.18 * math.cos(leg_ph)))
+                        else:
+                            rots.append(((1.0, 0.0, 0.0), amp * math.cos(leg_ph)))
+
+            elif animation == "jump":
+                u = (f / 60.0 * speed_mult) % 1.0
+                if u < 0.22:
+                    k = 0.5 * (1.0 - math.cos(math.pi * (u / 0.22)))
+                    z_off, pitch, leg_bend, wing_ang = -0.09 * h * k, 0.18 * k, 0.50 * k, -0.30 * k
+                elif u < 0.55:
+                    k = math.sin(math.pi * ((u - 0.22) / 0.33))
+                    z_off, pitch, leg_bend, wing_ang = 0.26 * h * k, -0.14 * k, -0.25 * k, 0.85 * k
+                elif u < 0.80:
+                    k = math.sin(math.pi * ((u - 0.55) / 0.25))
+                    z_off, pitch, leg_bend, wing_ang = -0.07 * h * k, 0.14 * k, 0.42 * k, -0.20 * k
+                else:
+                    z_off, pitch, leg_bend, wing_ang = 0.0, 0.0, 0.0, 0.0
+
+                if is_root:
+                    loc_w = (0.0, 0.0, z_off * hip_mult)
+                    rots.append(((1.0, 0.0, 0.0), pitch * hip_mult))
+                elif role in ("spine", "trunk"):
+                    rots.append(((1.0, 0.0, 0.0), 0.5 * pitch * torso_mult))
+                elif role == "tail":
+                    rots.append(((1.0, 0.0, 0.0), -0.35 * pitch))
+                elif role == "wing":
+                    sign_y = -1.0 if side == "left" else 1.0
+                    rots.append(((0.0, 1.0, 0.0), sign_y * wing_ang))
+                elif "lower" in role:
+                    rots.append(((1.0, 0.0, 0.0), -1.3 * max(0.0, leg_bend)))
+                elif "leg" in role:
+                    rots.append(((1.0, 0.0, 0.0), leg_bend))
+
+            _set_bone_world_rot_and_loc(pb, f, rots, loc_world=loc_w)
+
+    return {"animation_source": f"generic_{animation}", "clips_baked": [animation]}
+
+
+def generate_animation(
+    arm_obj,
+    rig_type: str,
+    animation: str,
+    bounds,
+    anim_params: dict = None,
+    use_procedural_fallback: bool = False,
+    joints_graph_data: dict = None,
+):
     scene = bpy.context.scene
     scene.render.fps = 30
     scene.frame_start = 0
     scene.frame_end = 59
 
     anim_params = anim_params or {}
+    anim_meta = {"animation_source": "procedural_fallback", "clips_baked": [animation]}
 
     set_active_single(arm_obj)
     bpy.ops.object.mode_set(mode="POSE")
     try:
         if arm_obj.animation_data is None:
             arm_obj.animation_data_create()
-        action = bpy.data.actions.new(name=f"{animation}_action")
-        arm_obj.animation_data.action = action
 
         for pbone in arm_obj.pose.bones:
             pbone.rotation_mode = "XYZ"
@@ -986,10 +1239,48 @@ def generate_animation(arm_obj, rig_type: str, animation: str, bounds, anim_para
 
         h = bounds["height_z"]
 
+        if animation == "none":
+            action = bpy.data.actions.new(name="bind_pose_action")
+            arm_obj.animation_data.action = action
+            scene.frame_end = 1
+            for pbone in arm_obj.pose.bones:
+                pbone.keyframe_insert(data_path="rotation_euler", frame=0)
+                pbone.keyframe_insert(data_path="location", frame=0)
+            return {"animation_source": "bind_pose_only", "clips_baked": []}
+
         if rig_type == "prop":
+            action = bpy.data.actions.new(name=f"{animation}_action")
+            arm_obj.animation_data.action = action
             _animate_prop(arm_obj, animation, h)
+            anim_meta = {"animation_source": f"prop_{animation}", "clips_baked": [animation]}
+        elif rig_type == "generic":
+            action = bpy.data.actions.new(name=f"{animation}_action")
+            arm_obj.animation_data.action = action
+            anim_meta = _animate_generic_skeleton(
+                arm_obj, animation, h, joints_graph_data=joints_graph_data, anim_params=anim_params
+            )
+        elif rig_type == "humanoid" and not use_procedural_fallback:
+            try:
+                from pixal3d.utils.mocap_retargeter import retarget_mocap_to_armature
+                bpy.ops.object.mode_set(mode="OBJECT")
+                anim_meta = retarget_mocap_to_armature(arm_obj, animation, bounds, anim_params=anim_params)
+                set_active_single(arm_obj)
+                bpy.ops.object.mode_set(mode="POSE")
+            except Exception as exc:
+                print(f"[Blender Rig] Mocap retargeting fallback to procedural ({exc})")
+                set_active_single(arm_obj)
+                bpy.ops.object.mode_set(mode="POSE")
+                fallback_clip = "walk" if animation == "all_standard" else animation
+                action = bpy.data.actions.new(name=f"{fallback_clip}_action")
+                arm_obj.animation_data.action = action
+                _animate_humanoid(arm_obj, fallback_clip, h, anim_params=anim_params)
+                anim_meta = {"animation_source": f"procedural_fallback:{exc}", "clips_baked": [fallback_clip]}
         else:
-            _animate_humanoid(arm_obj, animation, h, anim_params=anim_params)
+            fallback_clip = "walk" if animation == "all_standard" else animation
+            action = bpy.data.actions.new(name=f"{fallback_clip}_action")
+            arm_obj.animation_data.action = action
+            _animate_humanoid(arm_obj, fallback_clip, h, anim_params=anim_params)
+            anim_meta = {"animation_source": "procedural_fallback", "clips_baked": [fallback_clip]}
 
         # Smooth all F-Curves with Auto-Bezier handles for seamless loops
         if arm_obj.animation_data and arm_obj.animation_data.action:
@@ -999,7 +1290,10 @@ def generate_animation(arm_obj, rig_type: str, animation: str, bounds, anim_para
                     pt.handle_left_type = 'AUTO'
                     pt.handle_right_type = 'AUTO'
     finally:
-        bpy.ops.object.mode_set(mode="OBJECT")
+        if bpy.context.object and bpy.context.object.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+
+    return anim_meta
 
 
 def _animate_prop(arm_obj, animation: str, h: float):
@@ -1330,11 +1624,15 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
     mesh_obj.select_set(True)
     bpy.context.view_layer.objects.active = arm_obj
 
+    multi_clip = manifest_info.get("animation") == "all_standard"
+    has_anim = manifest_info.get("animation") != "none"
+
     # 1. Animated GLB (playable in browser <model-viewer autoplay>)
     bpy.ops.export_scene.gltf(
         filepath=glb_out,
         export_format="GLB",
-        export_animations=True,
+        export_animations=has_anim,
+        export_nla_strips=multi_clip,
         export_skins=True,
         export_yup=True,
     )
@@ -1350,10 +1648,10 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         object_types={"ARMATURE", "MESH"},
         use_armature_deform_only=True,
         add_leaf_bones=False,
-        bake_anim=True,
+        bake_anim=has_anim,
         bake_anim_use_all_bones=True,
-        bake_anim_use_nla_strips=False,
-        bake_anim_use_all_actions=False,
+        bake_anim_use_nla_strips=multi_clip,
+        bake_anim_use_all_actions=multi_clip,
         bake_anim_step=1.0,
         bake_anim_simplify_factor=0.0,
         path_mode="COPY",
@@ -1410,11 +1708,21 @@ def main():
                     "center": ((min(xs)+max(xs))*0.5, (min(ys)+max(ys))*0.5, (min(zs)+max(zs))*0.5),
                     "height_z": max(zs) - min(zs),
                 }
-                generate_animation(arm_obj, args.rig_type, args.animation, bounds, anim_params=anim_params)
+                use_proc_fb = bool(getattr(args, "use_procedural_fallback", False))
+                anim_meta = generate_animation(
+                    arm_obj,
+                    args.rig_type,
+                    args.animation,
+                    bounds,
+                    anim_params=anim_params,
+                    use_procedural_fallback=use_proc_fb,
+                )
                 manifest = {
                     "blender_version": bpy.app.version_string,
                     "rig_type": args.rig_type,
                     "animation": args.animation,
+                    "animation_source": anim_meta.get("animation_source", "mocap_bvh"),
+                    "clips_baked": anim_meta.get("clips_baked", [args.animation]),
                     "anim_params": anim_params,
                     "rebake_only": True,
                     "vertex_count": len(mesh_obj.data.vertices),
@@ -1471,12 +1779,24 @@ def main():
         arm_obj = build_prop_armature(bounds)
 
     weighted_verts, used_fallback = skin_mesh_to_armature(mesh_obj, arm_obj, bounds, args.rig_type)
-    generate_animation(arm_obj, args.rig_type, args.animation, bounds, anim_params=anim_params)
+    use_proc_fb = bool(getattr(args, "use_procedural_fallback", False))
+    anim_meta = generate_animation(
+        arm_obj,
+        args.rig_type,
+        args.animation,
+        bounds,
+        anim_params=anim_params,
+        use_procedural_fallback=use_proc_fb,
+        joints_graph_data=joints_graph_data,
+    )
 
     manifest = {
         "blender_version": bpy.app.version_string,
         "rig_type": args.rig_type,
         "animation": args.animation,
+        "animation_source": anim_meta.get("animation_source", "mocap_bvh"),
+        "clips_baked": anim_meta.get("clips_baked", [args.animation]),
+        "mocap_license": anim_meta.get("license"),
         "anim_params": anim_params,
         "facing_axis": bounds.get("facing_axis", "-Y"),
         "facing_flipped_180": bool(bounds.get("facing_flipped_180", False)),

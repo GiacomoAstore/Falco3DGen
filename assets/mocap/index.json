@@ -1,0 +1,207 @@
+{
+  "schema_version": "1.0",
+  "fps": 30,
+  "frames": 60,
+  "standard_pack": [
+    "idle",
+    "walk",
+    "run",
+    "jump",
+    "crouch"
+  ],
+  "license_audit": {
+    "bundled_library": {
+      "license": "CC0-1.0",
+      "redistributable": true,
+      "notes": "Self-contained canonical Mecanim T-pose BVH clips authored for Pixal3D."
+    },
+    "cmu_mocap_database": {
+      "license": "Public Domain / Free for all uses",
+      "redistributable": true,
+      "notes": "Supported via bone alias map (Hips/lowerback/upperback/lfemur/ltibia/lfoot/lhumerus/lradius...). Users can retarget local CMU BVH clips."
+    },
+    "adobe_mixamo": {
+      "license": "Adobe Proprietary / Non-Redistributable Standalone",
+      "redistributable": false,
+      "notes": "No Mixamo files are bundled. Users may supply local .bvh/.fbx Mixamo clips via custom_clip_path; mixamorig:* bone names are auto-mapped."
+    }
+  },
+  "clips": [
+    {
+      "id": "idle",
+      "name": "Idle Breathing",
+      "label_it": "Idle (Attesa / Respiro)",
+      "file": "idle.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "idle",
+        "standing",
+        "breathing",
+        "loop"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "walk",
+      "name": "Natural Walk Cycle",
+      "label_it": "Camminata (Walk)",
+      "file": "walk.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "walk",
+        "locomotion",
+        "loop",
+        "standard"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "run",
+      "name": "Athletic Run Cycle",
+      "label_it": "Corsa (Run)",
+      "file": "run.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "run",
+        "sprint",
+        "locomotion",
+        "loop",
+        "standard"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "jump",
+      "name": "Vertical Jump & Landing",
+      "label_it": "Salto (Jump)",
+      "file": "jump.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "jump",
+        "airborne",
+        "loop",
+        "standard"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "crouch",
+      "name": "Stealth Crouch / Squat",
+      "label_it": "Accovacciamento (Crouch)",
+      "file": "crouch.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "crouch",
+        "squat",
+        "stealth",
+        "loop",
+        "standard"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "combat",
+      "name": "Combat Ready Stance",
+      "label_it": "Guardia / Combattimento",
+      "file": "combat.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "combat",
+        "action",
+        "loop"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "wave",
+      "name": "Friendly Wave",
+      "label_it": "Saluto (Wave)",
+      "file": "wave.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "wave",
+        "emote",
+        "loop"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    },
+    {
+      "id": "spin",
+      "name": "360 Turnaround Showcase",
+      "label_it": "Rotazione 360 Showcase",
+      "file": "spin.bvh",
+      "rig_compatibility": [
+        "humanoid"
+      ],
+      "tags": [
+        "spin",
+        "showcase",
+        "turntable",
+        "loop"
+      ],
+      "duration_sec": 2.0,
+      "frames": 60,
+      "fps": 30,
+      "loop": true,
+      "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
+      "redistributable": true,
+      "source": "Pixal3D Canonical Kinematic BVH Library"
+    }
+  ]
+}
