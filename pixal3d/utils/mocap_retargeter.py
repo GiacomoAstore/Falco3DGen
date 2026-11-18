@@ -502,19 +502,20 @@ def _eval_canonical_bvh_pose(clip_id: str, frame_idx: int) -> Dict[str, Tuple[fl
         if t < 0.22:
             k = 0.5 * (1.0 - math.cos(math.pi * (t / 0.22)))
             hy = 0.94 - 0.18 * k
-            hip_x, knee_x, arm_z, torso_x = -0.55 * k, 0.95 * k, -1.05 - 0.15 * k, 0.24 * k
+            hip_x, knee_x, arm_z, arm_y, torso_x = -0.55 * k, 0.95 * k, -1.05 - 0.15 * k, -0.35 * k, 0.24 * k
         elif t < 0.52:
             k = math.sin(math.pi * ((t - 0.22) / 0.30))
             hy = 0.94 + 0.42 * k
-            hip_x, knee_x, arm_z, torso_x = -0.35 * k, 0.55 * k, -0.35 * (1.0 - k) + 0.45 * k, -0.08 * k
+            hip_x, knee_x, arm_z, arm_y, torso_x = -0.35 * k, 0.55 * k, -1.05 + 0.63 * k, 0.65 * k, -0.08 * k
         elif t < 0.78:
             k = math.sin(math.pi * ((t - 0.52) / 0.26))
             hy = 0.94 - 0.16 * k
-            hip_x, knee_x, arm_z, torso_x = -0.50 * k, 0.90 * k, -1.05 - 0.10 * k, 0.20 * k
+            hip_x, knee_x, arm_z, arm_y, torso_x = -0.50 * k, 0.90 * k, -1.05 - 0.10 * k, -0.20 * k, 0.20 * k
         else:
             hy = 0.94
-            hip_x, knee_x, arm_z, torso_x = -0.04, 0.08, -1.05, 0.0
+            hip_x, knee_x, arm_z, arm_y, torso_x = -0.04, 0.08, -1.05, 0.0, 0.0
 
+        elbow_flex = 0.55 + 0.20 * max(0.0, arm_y)
         poses["Hips"] = (0.0, hy, 0.0, 0.0, torso_x * 0.5, 0.0)
         poses["Spine"] = (0.0, torso_x * 0.5, 0.0)
         poses["Chest"] = (0.0, torso_x * 0.6, 0.0)
@@ -525,10 +526,10 @@ def _eval_canonical_bvh_pose(clip_id: str, frame_idx: int) -> Dict[str, Tuple[fl
         poses["RightUpperLeg"] = (0.0, hip_x, 0.0)
         poses["RightLowerLeg"] = (0.0, knee_x, 0.0)
         poses["RightFoot"] = (0.0, -0.4 * knee_x, 0.0)
-        poses["LeftUpperArm"] = (arm_z, 0.0, -0.25)
-        poses["LeftLowerArm"] = (0.0, 0.0, -0.35)
-        poses["RightUpperArm"] = (-arm_z, 0.0, 0.25)
-        poses["RightLowerArm"] = (0.0, 0.0, 0.35)
+        poses["LeftUpperArm"] = (arm_z, 0.0, -arm_y)
+        poses["LeftLowerArm"] = (0.0, 0.0, -elbow_flex)
+        poses["RightUpperArm"] = (-arm_z, 0.0, arm_y)
+        poses["RightLowerArm"] = (0.0, 0.0, elbow_flex)
 
     elif clip_id == "combat":
         poses["Hips"] = (0.02 * s, 0.86 + 0.015 * abs(s), 0.0, 0.0, 0.14, 0.10 * s)
@@ -722,11 +723,11 @@ def _retarget_single_clip_to_action(
     tgt_hips_z = max(float(tgt_hips.head_local.z), 0.20) if tgt_hips else (0.52 * bounds.get("height_z", 1.80))
     hips_scale = tgt_hips_z / src_hips_z
 
-    # Precompute rest world orientations & arm-specific A-pose compensation
+    # Precompute rest world orientations & unified virtual-T-pose rest alignment for arm chains
     src_rest_world: Dict[str, Matrix] = {}
     tgt_rest_world: Dict[str, Matrix] = {}
     offset_mats: Dict[str, Matrix] = {}
-    arm_pose_blend: Dict[str, float] = {}
+    rt0_virtual_map: Dict[str, Matrix] = {}
 
     arm_w3 = arm_obj.matrix_world.to_3x3().normalized()
     arm_w3_inv = arm_w3.inverted()
@@ -741,19 +742,12 @@ def _retarget_single_clip_to_action(
         tgt_rest_world[t_name] = rt0
         offset_mats[s_name] = rs0.inverted() @ rt0
 
-        # Measure bind pose divergence along bone direction Y
-        ys0 = (rs0 @ Vector((0.0, 1.0, 0.0))).normalized()
-        yt0 = (rt0 @ Vector((0.0, 1.0, 0.0))).normalized()
-        ang = ys0.angle(yt0, 0.0)
-        # If upper arm bind pose already slopes significantly downward (e.g. A-pose 35 deg),
-        # align UpperArm cleanly to BVH target world direction without extra torso-clipping drop,
-        # and propagate only hierarchical bend deltas down to LowerArm/Hand.
-        if "UpperArm" in t_name and ang > 0.25:
-            arm_pose_blend[s_name] = min(1.0, (ang - 0.15) / 0.40)
-        elif ("LowerArm" in t_name or "Hand" in t_name):
-            arm_pose_blend[s_name] = -1.0  # Sentinel: derive from parent target world delta + source joint hinge
-        else:
-            arm_pose_blend[s_name] = 0.0
+        # Align A-pose/sloped arm bones to a virtual T-pose basis aligned with BVH rest pose
+        if any(part in t_name for part in ("UpperArm", "LowerArm", "Hand")):
+            ys0 = (rs0 @ Vector((0.0, 1.0, 0.0))).normalized()
+            yt0 = (rt0 @ Vector((0.0, 1.0, 0.0))).normalized()
+            q_a_to_t = yt0.rotation_difference(ys0)
+            rt0_virtual_map[s_name] = (q_a_to_t.to_matrix() @ rt0).normalized()
 
     # Create target Action cleanly
     if arm_obj.animation_data is None:
@@ -814,8 +808,6 @@ def _retarget_single_clip_to_action(
             # Transfer rotations in hierarchy order (roots first, children follow)
             # Order preserved by arm_obj.data.bones topological traversal
             tgt_world_out: Dict[str, Matrix] = {}
-            src_world_deltas: Dict[str, Matrix] = {}
-            tgt_world_deltas: Dict[str, Matrix] = {}
             for tb in arm_obj.data.bones:
                 t_name = tb.name
                 s_name = next((sk for sk, tk in bone_map.items() if tk == t_name), None)
@@ -827,30 +819,15 @@ def _retarget_single_clip_to_action(
                 rsf = src_pose_world[s_name]
                 rt0 = tgt_rest_world[t_name]
 
-                # Exact rest-pose world transfer: R_delta * R_T0
+                # Exact rest-pose world transfer using virtual T-pose rest basis for arm chains
                 delta_w = rsf @ rs0.inverted()
-                src_world_deltas[s_name] = delta_w
-
                 p_name = tb.parent.name if tb.parent else None
-                p_s_name = next((sk for sk, tk in bone_map.items() if tk == p_name), None) if p_name else None
 
-                # Check A-pose compensation on UpperArm + hierarchical elbow/wrist hinge transfer
-                blend_abs = arm_pose_blend.get(s_name, 0.0)
-                if blend_abs > 0.0:
-                    ysf = (rsf @ Vector((0.0, 1.0, 0.0))).normalized()
-                    yt0 = (rt0 @ Vector((0.0, 1.0, 0.0))).normalized()
-                    q_align = yt0.rotation_difference(ysf)
-                    r_abs_world = q_align.to_matrix() @ rt0
-                    q_rel = (delta_w @ rt0).to_quaternion()
-                    q_abs = r_abs_world.to_quaternion()
-                    r_target_world = q_rel.slerp(q_abs, blend_abs).to_matrix()
-                    eff_mult = arm_mult
-                elif blend_abs < 0.0 and p_s_name and p_s_name in src_world_deltas and p_name in tgt_world_deltas:
-                    hinge_world = delta_w @ src_world_deltas[p_s_name].inverted()
-                    r_target_world = (hinge_world @ tgt_world_deltas[p_name]) @ rt0
+                if s_name in rt0_virtual_map:
+                    r_target_world = (delta_w @ rt0_virtual_map[s_name]).normalized()
                     eff_mult = arm_mult
                 else:
-                    r_target_world = delta_w @ rt0
+                    r_target_world = (delta_w @ rt0).normalized()
                     if t_name in ("Spine", "Chest"):
                         eff_mult = torso_mult
                     elif t_name in ("Neck", "Head"):
@@ -860,26 +837,24 @@ def _retarget_single_clip_to_action(
                     else:
                         eff_mult = 1.0
 
-                tgt_world_out[t_name] = r_target_world
-                tgt_world_deltas[t_name] = r_target_world @ rt0.inverted()
-
-                # Parent world rotation in target armature
-                if p_name and p_name in tgt_world_out:
+                p_rest = (arm_w3 @ tb.parent.matrix_local.to_3x3()).normalized() if tb.parent else None
+                if p_name and p_name in tgt_world_out and p_rest is not None:
                     p_world = tgt_world_out[p_name]
-                    p_rest = (arm_w3 @ tb.parent.matrix_local.to_3x3()).normalized()
-                    parent_local_delta = p_rest.inverted() @ p_world
-                    # Desired local-to-bone matrix relative to rest local orientation
                     local_rot = (p_world @ (p_rest.inverted() @ rt0)).inverted() @ r_target_world
-                elif tb.parent:
-                    p_rest = (arm_w3 @ tb.parent.matrix_local.to_3x3()).normalized()
-                    local_rot = rt0.inverted() @ r_target_world
-                    _ = p_rest
                 else:
                     local_rot = rt0.inverted() @ r_target_world
 
                 if abs(eff_mult - 1.0) > 1e-3:
                     q_id = Quaternion((1.0, 0.0, 0.0, 0.0))
                     local_rot = q_id.slerp(local_rot.to_quaternion(), max(0.0, min(1.8, eff_mult))).to_matrix()
+
+                # Record exact posed world orientation after scaling so child joints follow cleanly
+                if p_name and p_name in tgt_world_out and p_rest is not None:
+                    tgt_world_out[t_name] = (tgt_world_out[p_name] @ (p_rest.inverted() @ rt0) @ local_rot).normalized()
+                elif p_rest is not None:
+                    tgt_world_out[t_name] = (p_rest @ (p_rest.inverted() @ rt0) @ local_rot).normalized()
+                else:
+                    tgt_world_out[t_name] = (rt0 @ local_rot).normalized()
 
                 tpb.rotation_mode = "XYZ"
                 tpb.rotation_euler = local_rot.to_euler("XYZ")

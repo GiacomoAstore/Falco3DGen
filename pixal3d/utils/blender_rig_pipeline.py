@@ -15,6 +15,7 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 
 import bpy
@@ -627,7 +628,7 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
 
     # Weld coincident UV-seam / flat-shaded corner vertices before topological solving so split edges never tear
     n_orig_verts = n_verts
-    weld_eps = max(1e-5 * h, 1e-6)
+    weld_eps = max(2e-4 * h, 1e-5)
     weld_q = np.round(pts_raw / weld_eps).astype(np.int64)
     _, uniq_first, weld_inv = np.unique(weld_q, axis=0, return_index=True, return_inverse=True)
     n_verts = len(uniq_first)
@@ -732,6 +733,174 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
         edges = np.unique(np.sort(edges, axis=1), axis=0)
     n_edges = len(edges)
 
+    # Identify connected components on welded mesh vertices to handle multi-part rigid primitive mannequins cleanly
+    if n_edges > 0:
+        cc_rows = np.concatenate([edges[:, 0], edges[:, 1]])
+        cc_cols = np.concatenate([edges[:, 1], edges[:, 0]])
+        cc_adj = sp.coo_matrix((np.ones(len(cc_rows), dtype=np.float64), (cc_rows, cc_cols)), shape=(n_verts, n_verts)).tocsr()
+        n_comp, comp_labels = csgraph.connected_components(cc_adj, directed=False)
+    else:
+        n_comp = n_verts
+        comp_labels = np.arange(n_verts, dtype=np.int32)
+    comp_counts = np.bincount(comp_labels, minlength=n_comp)
+    max_comp_verts = int(comp_counts.max()) if n_comp > 0 else 0
+
+    name_to_bidx = {b.name: i for i, b in enumerate(bones)}
+    branch_socket_dx = np.zeros(n_bones, dtype=np.float64)
+    branch_socket_z = np.zeros(n_bones, dtype=np.float64)
+    is_clavicle_bridge = np.zeros(n_bones, dtype=bool)
+    bone_depth = np.zeros(n_bones, dtype=np.int32)
+    for bi, b in enumerate(bones):
+        depth_cnt = 0
+        p_walk = b.parent
+        while p_walk is not None:
+            if p_walk.use_deform and p_walk.name in name_to_bidx:
+                depth_cnt += 1
+            p_walk = p_walk.parent
+        bone_depth[bi] = depth_cnt
+        curr = b
+        while curr is not None and not is_center_bone[name_to_bidx.get(curr.name, bi)]:
+            p = curr.parent
+            while p is not None and not p.use_deform:
+                p = p.parent
+            if p is None or (p.name in name_to_bidx and is_center_bone[name_to_bidx[p.name]]):
+                root_i = name_to_bidx[curr.name]
+                r_hx = abs(heads[root_i, 0] - sagittal_x)
+                r_tx = abs(tails[root_i, 0] - sagittal_x)
+                branch_socket_dx[bi] = max(r_hx, r_tx)
+                branch_socket_z[bi] = heads[root_i, 2]
+                if bi == root_i and r_hx < 0.075 * h and r_tx >= 0.09 * h:
+                    is_clavicle_bridge[bi] = True
+                break
+            curr = p
+
+    if 4 <= n_comp <= 64 and max_comp_verts <= 1500:
+        # Multi-part rigid primitive mode: assign each connected rigid piece cleanly to a single bone without tearing
+        mids = 0.5 * (heads + tails)
+        parent_idx_map = {}
+        for bi, b in enumerate(bones):
+            p = b.parent
+            while p is not None and not p.use_deform:
+                p = p.parent
+            parent_idx_map[bi] = name_to_bidx[p.name] if (p is not None and p.name in name_to_bidx) else -1
+
+        def _is_ancestor(anc_bi: int, desc_bi: int) -> bool:
+            cur = desc_bi
+            while cur != -1:
+                if cur == anc_bi:
+                    return True
+                cur = parent_idx_map.get(cur, -1)
+            return False
+
+        W = np.zeros((n_verts, n_bones), dtype=np.float64)
+        all_non_clav = [
+            bi for bi, b in enumerate(bones)
+            if not is_clavicle_bridge[bi] and b.name not in ("LeftShoulder", "RightShoulder")
+        ]
+        if not all_non_clav:
+            all_non_clav = list(range(n_bones))
+        has_lr = bool(np.any(is_left_bone) and np.any(is_right_bone))
+
+        for c in range(n_comp):
+            c_mask = (comp_labels == c)
+            cp = pts[c_mask]
+            c_cent = cp.mean(axis=0)
+            c_min = cp.min(axis=0)
+            c_max = cp.max(axis=0)
+            if has_lr:
+                if c_min[0] > sagittal_x:
+                    cand_bones = [bi for bi in all_non_clav if sides[bi] != "right"]
+                elif c_max[0] < sagittal_x:
+                    cand_bones = [bi for bi in all_non_clav if sides[bi] != "left"]
+                else:
+                    cand_bones = [bi for bi in all_non_clav if sides[bi] == "center"]
+                if not cand_bones:
+                    cand_bones = list(all_non_clav)
+            else:
+                cand_bones = list(all_non_clav)
+
+            c_box_center = 0.5 * (c_min + c_max)
+            scores = {}
+            for bi in cand_bones:
+                ab = seg_vecs[bi]
+                l2 = float(seg_len_sq[bi])
+                t_c = float(np.clip(np.dot(c_cent - heads[bi], ab) / l2, 0.0, 1.0))
+                seg_pt = heads[bi] + t_c * ab
+                d_cent_seg = float(np.linalg.norm(c_cent - seg_pt))
+                d_box_mid = float(np.linalg.norm(c_box_center - mids[bi]))
+                d_box_head = float(np.linalg.norm(c_box_center - heads[bi]))
+                scores[bi] = 0.45 * d_cent_seg + 0.35 * d_box_mid + 0.20 * d_box_head
+
+            min_score = min(scores.values())
+            pad = 0.02 * h
+            in_bbox_cands = []
+            for bi, sc_val in scores.items():
+                if sc_val > min_score + 0.08 * h:
+                    continue
+                h_in = bool(np.all((heads[bi] >= c_min - pad) & (heads[bi] <= c_max + pad)))
+                m_in = bool(np.all((mids[bi] >= c_min - pad) & (mids[bi] <= c_max + pad)))
+                if h_in or m_in:
+                    in_bbox_cands.append(bi)
+
+            ax = int(np.argmax(c_max - c_min))
+            span = max(float(c_max[ax] - c_min[ax]), 1e-6)
+            u_proj = (cp[:, ax] - c_min[ax]) / span
+            mid_frac = float(np.mean((u_proj >= 0.28) & (u_proj <= 0.72)))
+            is_unsubdivided_strut = (mid_frac < 0.15) or (len(cp) <= 64)
+
+            has_chain_overlap = any(
+                i != j and _is_ancestor(in_bbox_cands[i], in_bbox_cands[j])
+                for i in range(len(in_bbox_cands))
+                for j in range(len(in_bbox_cands))
+            )
+            if len(in_bbox_cands) >= 2 and is_unsubdivided_strut and has_chain_overlap:
+                chosen_bi = min(in_bbox_cands, key=lambda bi: (int(bone_depth[bi]), scores[bi]))
+            else:
+                chosen_bi = min(scores, key=scores.get)
+
+            W[c_mask, chosen_bi] = 1.0
+
+        # Guard strict axial torso core so nearby/hip-resting arm spheres never pull core spine/torso verts
+        if np.any(is_center_bone):
+            center_indices = np.where(is_center_bone)[0]
+            center_z_vals = np.concatenate([heads[is_center_bone, 2], tails[is_center_bone, 2]])
+            center_z_min = float(np.min(center_z_vals))
+            center_z_max = float(np.max(center_z_vals))
+            spine_span = max(center_z_max - center_z_min, 0.10 * h)
+            mids_center = mids[center_indices]
+            arm_socks = [
+                branch_socket_dx[bi] for bi in range(n_bones)
+                if not is_center_bone[bi] and not is_clavicle_bridge[bi]
+                and branch_socket_z[bi] >= center_z_min + 0.25 * spine_span
+                and branch_socket_dx[bi] > 0.05 * h
+            ]
+            core_half_x = min(0.101 * h, 0.78 * min(arm_socks)) if arm_socks else 0.065 * h
+            assigned_bi = np.argmax(W, axis=1)
+            core_mask = (
+                (np.abs(pts[:, 0] - sagittal_x) <= core_half_x)
+                & (pts[:, 2] >= center_z_min - 0.15 * h)
+                & (pts[:, 2] <= center_z_max + 0.04 * h)
+            )
+            bad_core_mask = (
+                core_mask
+                & (~is_center_bone[assigned_bi])
+                & (branch_socket_z[assigned_bi] >= center_z_min + 0.25 * spine_span)
+            )
+            if np.any(bad_core_mask):
+                bad_pts = pts[bad_core_mask]
+                d_center = np.linalg.norm(bad_pts[:, None, :] - mids_center[None, :, :], axis=2)
+                nearest_c_bi = center_indices[np.argmin(d_center, axis=1)]
+                W[bad_core_mask, :] = 0.0
+                W[np.where(bad_core_mask)[0], nearest_c_bi] = 1.0
+
+        W_orig = W[weld_inv]
+        for bi, vg in enumerate(vgroups):
+            col = W_orig[:, bi]
+            nz = np.where(col >= 0.01)[0]
+            for vi in nz:
+                vg.add([int(vi)], float(col[vi]), "REPLACE")
+        return n_orig_verts
+
     if n_verts <= 35000:
         node_idx_of_vert = np.arange(n_verts, dtype=np.int32)
         c_pts = pts
@@ -812,30 +981,6 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
     comb_dist = 0.60 * d_eff_verts + 0.40 * G_verts
     comb_dist[bilateral_forbidden] = 1e6
 
-    # Physical barriers:
-    # 1. Smooth bilateral L/R envelope
-    # 2. Smooth medial trunk/axial barrier using each limb branch's root socket offset (pure geometry, zero bone-name checks)
-    name_to_bidx = {b.name: i for i, b in enumerate(bones)}
-    branch_socket_dx = np.zeros(n_bones, dtype=np.float64)
-    branch_socket_z = np.zeros(n_bones, dtype=np.float64)
-    is_clavicle_bridge = np.zeros(n_bones, dtype=bool)
-    for bi, b in enumerate(bones):
-        curr = b
-        while curr is not None and not is_center_bone[name_to_bidx.get(curr.name, bi)]:
-            p = curr.parent
-            while p is not None and not p.use_deform:
-                p = p.parent
-            if p is None or (p.name in name_to_bidx and is_center_bone[name_to_bidx[p.name]]):
-                root_i = name_to_bidx[curr.name]
-                r_hx = abs(heads[root_i, 0] - sagittal_x)
-                r_tx = abs(tails[root_i, 0] - sagittal_x)
-                branch_socket_dx[bi] = max(r_hx, r_tx)
-                branch_socket_z[bi] = heads[root_i, 2]
-                if bi == root_i and r_hx < 0.075 * h and r_tx >= 0.09 * h:
-                    is_clavicle_bridge[bi] = True
-                break
-            curr = p
-
     physical_mask = ~bilateral_forbidden
     envelope_mult = bilateral_weight_mult.copy()
     if np.any(is_center_bone):
@@ -901,14 +1046,19 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
     if n_edges > 0:
         u = edges[:, 0]
         v = edges[:, 1]
-        deg = np.bincount(np.concatenate([u, v]), minlength=n_verts).astype(np.float64)
-        inv_deg = 1.0 / np.maximum(deg, 1.0)
+        edge_lens = np.linalg.norm(pts[u] - pts[v], axis=1)
+        w_edge = np.exp(-((edge_lens / max(0.035 * h, 1e-5)) ** 2))
+        deg_w = np.zeros(n_verts, dtype=np.float64)
+        np.add.at(deg_w, u, w_edge)
+        np.add.at(deg_w, v, w_edge)
+        inv_deg = 1.0 / np.maximum(deg_w, 1e-8)
+        blend_w = np.where(deg_w > 1e-6, 0.45, 0.0)[:, None]
         n_iters = 6
         for _ in range(n_iters):
             acc = np.zeros_like(W)
-            np.add.at(acc, u, W[v])
-            np.add.at(acc, v, W[u])
-            W = 0.55 * W + 0.45 * (acc * inv_deg[:, None])
+            np.add.at(acc, u, W[v] * w_edge[:, None])
+            np.add.at(acc, v, W[u] * w_edge[:, None])
+            W = (1.0 - blend_w) * W + blend_w * (acc * inv_deg[:, None])
             W[~physical_mask] = 0.0
 
     primary_b = np.argmin(comb_masked, axis=1)
@@ -951,26 +1101,8 @@ def skin_mesh_to_armature(mesh_obj, arm_obj, bounds, rig_type: str):
     if rig_type == "prop":
         return assign_prop_weights(mesh_obj, arm_obj)
 
-    # Try Blender automatic bone-heat weighting first
-    bpy.ops.object.select_all(action="DESELECT")
-    mesh_obj.select_set(True)
-    arm_obj.select_set(True)
-    bpy.context.view_layer.objects.active = arm_obj
-
-    used_fallback = False
-    try:
-        bpy.ops.object.parent_set(type="ARMATURE_AUTO")
-    except Exception:
-        used_fallback = True
-
-    verts = mesh_obj.data.vertices
-    weighted_verts = sum(1 for v in verts if len(v.groups) > 0)
-    excess_influences = any(len([g for g in v.groups if g.weight > 1e-4]) > 4 for v in verts) if not used_fallback else False
-    if used_fallback or weighted_verts < len(verts) or excess_influences:
-        used_fallback = True
-        weighted_verts = assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=4)
-
-    return weighted_verts, used_fallback
+    weighted_verts = assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=4)
+    return weighted_verts, True
 
 
 def _set_bone_pose(arm_obj, bone_name, frame, rot_xyz=None, loc_xyz=None):
@@ -1710,9 +1842,15 @@ def main():
 
     if getattr(args, "rebake_only", False):
         try:
-            reset_scene()
-            bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.input_glb))
-            pack_all_images()
+            in_abs = os.path.abspath(args.input_glb)
+            sibling_blend = re.sub(r"_animated\.glb$", "_blender.blend", in_abs)
+            if sibling_blend != in_abs and os.path.isfile(sibling_blend):
+                print(f"[Blender Rig] Opening lossless sibling blend for fast rebake: {sibling_blend}")
+                bpy.ops.wm.open_mainfile(filepath=sibling_blend)
+            else:
+                reset_scene()
+                bpy.ops.import_scene.gltf(filepath=in_abs)
+                pack_all_images()
             arm_obj = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
             all_meshes = [o for o in bpy.data.objects if o.type == "MESH"]
             custom_shape_objs = set()

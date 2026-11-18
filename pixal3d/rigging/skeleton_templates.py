@@ -92,18 +92,18 @@ NON_HUMANOID_TEMPLATE_SPECS: Dict[str, List[Tuple[str, Optional[str], Tuple[floa
     ],
     "bird": [
         ("Pelvis", None, (0.0, 0.05, 0.40), (0.0, -0.02, 0.55), "root", "center", False, "both"),
-        ("Spine", "Pelvis", (0.0, -0.02, 0.55), (0.0, -0.10, 0.68), "spine", "center", True, "both"),
-        ("Chest", "Spine", (0.0, -0.10, 0.68), (0.0, -0.16, 0.78), "spine", "center", True, "both"),
-        ("Neck", "Chest", (0.0, -0.16, 0.78), (0.0, -0.22, 0.87), "neck", "center", True, "both"),
-        ("Head", "Neck", (0.0, -0.22, 0.87), (0.0, -0.35, 0.94), "head", "center", True, "both"),
-        ("Beak", "Head", (0.0, -0.35, 0.94), (0.0, -0.68, 0.91), "head", "center", True, "head_only"),
-        ("TailFan", "Pelvis", (0.0, 0.10, 0.40), (0.0, 0.72, 0.36), "tail", "center", False, "head_only"),
-        ("LeftWingShoulder", "Chest", (0.14, 0.0, 0.72), (0.42, 0.05, 0.73), "wing", "left", False, "both"),
-        ("LeftWingForearm", "LeftWingShoulder", (0.42, 0.05, 0.73), (0.70, 0.12, 0.71), "wing", "left", True, "head_only"),
-        ("LeftWingTip", "LeftWingForearm", (0.70, 0.12, 0.71), (0.94, 0.20, 0.68), "wing", "left", True, "none"),
-        ("RightWingShoulder", "Chest", (-0.14, 0.0, 0.72), (-0.42, 0.05, 0.73), "wing", "right", False, "both"),
-        ("RightWingForearm", "RightWingShoulder", (-0.42, 0.05, 0.73), (-0.70, 0.12, 0.71), "wing", "right", True, "head_only"),
-        ("RightWingTip", "RightWingForearm", (-0.70, 0.12, 0.71), (-0.94, 0.20, 0.68), "wing", "right", True, "none"),
+        ("Spine", "Pelvis", (0.0, -0.02, 0.55), (0.0, -0.06, 0.66), "spine", "center", True, "both"),
+        ("Chest", "Spine", (0.0, -0.06, 0.66), (0.0, -0.10, 0.76), "spine", "center", True, "both"),
+        ("Neck", "Chest", (0.0, -0.10, 0.76), (0.0, -0.10, 0.82), "neck", "center", True, "both"),
+        ("Head", "Neck", (0.0, -0.10, 0.82), (0.0, -0.22, 0.88), "head", "center", True, "both"),
+        ("Beak", "Head", (0.0, -0.22, 0.88), (0.0, -0.68, 0.86), "head", "center", True, "head_only"),
+        ("TailFan", "Pelvis", (0.0, 0.22, 0.54), (0.0, 0.75, 0.55), "tail", "center", False, "head_only"),
+        ("LeftWingShoulder", "Chest", (0.18, -0.04, 0.62), (0.44, -0.04, 0.62), "wing", "left", False, "both"),
+        ("LeftWingForearm", "LeftWingShoulder", (0.44, -0.04, 0.62), (0.70, -0.03, 0.62), "wing", "left", True, "head_only"),
+        ("LeftWingTip", "LeftWingForearm", (0.70, -0.03, 0.62), (0.94, -0.02, 0.62), "wing", "left", True, "none"),
+        ("RightWingShoulder", "Chest", (-0.18, -0.04, 0.62), (-0.44, -0.04, 0.62), "wing", "right", False, "both"),
+        ("RightWingForearm", "RightWingShoulder", (-0.44, -0.04, 0.62), (-0.70, -0.03, 0.62), "wing", "right", True, "head_only"),
+        ("RightWingTip", "RightWingForearm", (-0.70, -0.03, 0.62), (-0.94, -0.02, 0.62), "wing", "right", True, "none"),
         ("LeftLeg", "Pelvis", (0.20, 0.0, 0.38), (0.20, 0.04, 0.12), "upper_leg", "left", False, "both"),
         ("LeftFoot", "LeftLeg", (0.20, 0.04, 0.12), (0.20, -0.22, 0.02), "foot", "left", True, "head_only"),
         ("RightLeg", "Pelvis", (-0.20, 0.0, 0.38), (-0.20, 0.04, 0.12), "upper_leg", "right", False, "both"),
@@ -265,8 +265,69 @@ def _build_template_bones_fitted(
         if clamp_end == "both":
             clamp_targets[f"{bname}::tail"] = t_pt
 
-    # Pull terminal leaf limbs smoothly toward prominent curve-skeleton extremities if well matched
-    tips = _extract_prominent_tips(skeleton_data, max(float(np.max(extents)), 1e-4)) if skeleton_data else []
+    # Adaptive geometry snapping for bird wings/tail and quadruped legs before SDF clamping
+    verts = np.asarray(mesh_zup.vertices, dtype=np.float64)
+    if len(verts) >= 12 and template_type == "bird":
+        wing_v = verts[np.abs(verts[:, 0] - center[0]) > 0.42 * half_x]
+        if len(wing_v) >= 8:
+            w_z = float(np.median(wing_v[:, 2]))
+            w_y = float(np.median(wing_v[:, 1]))
+            for side_lbl, sgn in (("Left", 1.0), ("Right", -1.0)):
+                xs_w = [
+                    float(center[0] + fwd_sign * sgn * frac * half_x)
+                    for frac in (0.34, 0.58, 0.78, 0.95)
+                ]
+                for seg_i, seg_suf in enumerate(("WingShoulder", "WingForearm", "WingTip")):
+                    bn = name_to_node.get(f"{side_lbl}{seg_suf}")
+                    if bn is not None:
+                        bn.head = [xs_w[seg_i], w_y, w_z]
+                        bn.tail = [xs_w[seg_i + 1], w_y, w_z]
+                        if f"{bn.name}::head" in clamp_targets:
+                            clamp_targets[f"{bn.name}::head"] = list(bn.head)
+                        if f"{bn.name}::tail" in clamp_targets:
+                            clamp_targets[f"{bn.name}::tail"] = list(bn.tail)
+        tail_v = verts[(verts[:, 1] - center[1]) * fwd_sign > 0.52 * half_y]
+        if len(tail_v) >= 4 and "TailFan" in name_to_node:
+            tail_z = float(np.median(tail_v[:, 2]))
+            tail_y_tip = float(np.max(tail_v[:, 1])) if fwd_sign > 0 else float(np.min(tail_v[:, 1]))
+            tail_y_base = float(center[1] + fwd_sign * 0.48 * half_y)
+            tf_node = name_to_node["TailFan"]
+            tf_node.head = [float(center[0]), tail_y_base, tail_z]
+            tf_node.tail = [float(center[0]), tail_y_tip, tail_z]
+            if "TailFan::head" in clamp_targets:
+                clamp_targets["TailFan::head"] = list(tf_node.head)
+    elif len(verts) >= 12 and template_type == "quadruped":
+        front_leg_v = verts[((verts[:, 1] - center[1]) * fwd_sign < -0.15 * half_y) & (verts[:, 2] < bmin[2] + 0.42 * h_z)]
+        back_leg_v = verts[((verts[:, 1] - center[1]) * fwd_sign > 0.08 * half_y) & (verts[:, 2] < bmin[2] + 0.42 * h_z)]
+        leg_groups = [("Front", front_leg_v), ("Back", back_leg_v)]
+        for fb_lbl, sub_v in leg_groups:
+            if len(sub_v) < 6:
+                continue
+            for side_lbl, sgn in (("Left", 1.0), ("Right", -1.0)):
+                side_mask = ((sub_v[:, 0] - center[0]) * fwd_sign > 0.02 * half_x) if sgn > 0 else ((sub_v[:, 0] - center[0]) * fwd_sign < -0.02 * half_x)
+                sv = sub_v[side_mask]
+                if len(sv) < 3:
+                    continue
+                lx = float(np.median(sv[:, 0]))
+                ly = float(np.median(sv[:, 1]))
+                u_n = name_to_node.get(f"{fb_lbl}{side_lbl}UpperLeg")
+                l_n = name_to_node.get(f"{fb_lbl}{side_lbl}LowerLeg")
+                f_n = name_to_node.get(f"{fb_lbl}{side_lbl}Foot")
+                if u_n and l_n and f_n:
+                    u_n.head = [lx, ly, float(bmin[2] + 0.45 * h_z)]
+                    u_n.tail = [lx, ly, float(bmin[2] + 0.24 * h_z)]
+                    l_n.head = list(u_n.tail)
+                    l_n.tail = [lx, ly, float(bmin[2] + 0.06 * h_z)]
+                    f_n.head = list(l_n.tail)
+                    f_n.tail = [lx, float(ly - fwd_sign * 0.12 * half_y), float(bmin[2] + 0.02 * h_z)]
+                    for bn in (u_n, l_n, f_n):
+                        if f"{bn.name}::head" in clamp_targets:
+                            clamp_targets[f"{bn.name}::head"] = list(bn.head)
+                        if f"{bn.name}::tail" in clamp_targets:
+                            clamp_targets[f"{bn.name}::tail"] = list(bn.tail)
+
+    # Pull terminal leaf limbs smoothly toward prominent curve-skeleton extremities for irregular/custom morphologies
+    tips = _extract_prominent_tips(skeleton_data, max(float(np.max(extents)), 1e-4)) if (skeleton_data and template_type not in ("bird", "quadruped")) else []
     if tips:
         parent_set = {b.parent for b in bones if b.parent}
         leaf_bones = [b for b in bones if b.name not in parent_set]
@@ -279,7 +340,9 @@ def _build_template_bones_fitted(
             for ti, tip in enumerate(tips):
                 if ti in used_tips:
                     continue
-                # Respect sagittal side match so Left doesn't pull to Right tip
+                # Respect sagittal side match so Left doesn't pull to Right tip or center leaves off-axis
+                if lb.side == "center" and abs(tip[0] - center[0]) > 0.12 * half_x:
+                    continue
                 if lb.side == "left" and (tip[0] - center[0]) * fwd_sign < -0.05 * half_x:
                     continue
                 if lb.side == "right" and (tip[0] - center[0]) * fwd_sign > 0.05 * half_x:
@@ -318,8 +381,11 @@ def _build_template_bones_fitted(
         except Exception:
             pass
 
-    # Final continuity pass and zero-length guard
+    # Keep central spine/head/beak/tail strictly on sagittal X = center[0], maintain continuity and guard zero length
     for b in bones:
+        if b.side == "center":
+            b.head[0] = float(center[0])
+            b.tail[0] = float(center[0])
         if b.connect and b.parent and b.parent in name_to_node:
             b.head = list(name_to_node[b.parent].tail)
         vec = np.array(b.tail) - np.array(b.head)

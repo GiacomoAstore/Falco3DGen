@@ -103,12 +103,14 @@ class JointEstimator:
         neck_z = max(neck_z, sh_z + 0.05 * h_torso)
         head_z = neck_z + 0.48 * (z_max - neck_z)
 
-        # Refine torso stations with continuous cross sections
-        p_hips, ref_hips = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, hips_z]), up, 0.25 * height)
-        p_spine, ref_spine = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, spine_z]), up, 0.20 * height)
-        p_chest, ref_chest = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, chest_z]), up, 0.25 * height)
+        # Refine neck first with narrow radius, then anchor axial torso stations cleanly along neck_xy
         p_neck, ref_neck = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, neck_z]), up, 0.15 * height)
-        p_head, ref_head = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, head_z]), up, 0.25 * height)
+        nx_seed = float(p_neck[0]) if ref_neck else seed_x
+        ny_seed = float(p_neck[1]) if ref_neck else seed_y
+        p_hips, ref_hips = self.refine_cross_section_centroid(mesh, np.array([nx_seed, ny_seed, hips_z]), up, 0.16 * height)
+        p_spine, ref_spine = self.refine_cross_section_centroid(mesh, np.array([nx_seed, ny_seed, spine_z]), up, 0.16 * height)
+        p_chest, ref_chest = self.refine_cross_section_centroid(mesh, np.array([nx_seed, ny_seed, chest_z]), up, 0.16 * height)
+        p_head, ref_head = self.refine_cross_section_centroid(mesh, np.array([nx_seed, ny_seed, head_z]), up, 0.22 * height)
 
         if is_symmetric:
             # Strictly enforce X = 0.0 and Y = 0.0 (medial sagittal line) on symmetric meshes
@@ -140,12 +142,35 @@ class JointEstimator:
             refinement_applied[k] = True
 
         # 2. Arms (Shoulder, UpperArm, LowerArm, Hand)
+        ua_off = min(0.115 * height, max(0.080 * height, 0.30 * h_torso))
         for side, prefix, x_sign in [("left_arm", "Left", 1.0), ("right_arm", "Right", -1.0)]:
-            p_ua_seed = p_chest + np.array([x_sign * 0.1067 * height, 0.0, sh_z - chest_z])
-            p_ua, ref_ua = self.refine_cross_section_centroid(mesh, p_ua_seed, np.array([x_sign, 0.0, 0.0]), 0.10 * height)
+            p_ua_seed = np.array([p_chest[0] + x_sign * ua_off, p_chest[1], sh_z])
+            if side in classified:
+                hand_pt = np.array(classified[side]["coord"])
+                init_vec = hand_pt - p_ua_seed
+                init_norm = np.linalg.norm(init_vec)
+                init_arm_dir = init_vec / max(init_norm, 1e-4) if init_norm > 1e-4 else np.array([x_sign, 0.0, 0.0])
+            else:
+                hand_pt = None
+                init_arm_dir = np.array([x_sign, 0.0, 0.0])
+
+            p_ua = p_ua_seed.copy()
+            ref_ua = False
+            try:
+                sec_ua = mesh.section(plane_origin=p_ua_seed, plane_normal=init_arm_dir)
+                if sec_ua is not None and len(sec_ua.vertices) >= 3:
+                    sv = sec_ua.vertices
+                    d_ua = np.linalg.norm(sv - p_ua_seed, axis=1)
+                    val_ua = sv[(d_ua <= 0.085 * height) & ((x_sign * (sv[:, 0] - p_chest[0])) >= 0.90 * ua_off)]
+                    if len(val_ua) >= 3:
+                        p_ua = np.mean(val_ua, axis=0)
+                        ref_ua = True
+            except Exception:
+                pass
+            p_ua[2] = float(np.clip(p_ua[2], sh_z - 0.08 * height, neck_z - 0.01 * height))
 
             # Shoulder is clavicle origin, placed horizontally between chest and upper arm at same height
-            p_sh = np.array([p_chest[0] + x_sign * 0.0533 * height, p_ua[1], p_ua[2]])
+            p_sh = np.array([p_chest[0] + x_sign * 0.48 * ua_off, p_ua[1], p_ua[2]])
 
             joints[f"{prefix}Shoulder"] = p_sh
             joints[f"{prefix}UpperArm"] = p_ua
@@ -154,17 +179,18 @@ class JointEstimator:
             refinement_applied[f"{prefix}Shoulder"] = True
             refinement_applied[f"{prefix}UpperArm"] = ref_ua
 
-            if side in classified:
+            if side in classified and hand_pt is not None:
                 b_info = classified[side]
-                hand_pt = np.array(b_info["coord"])
                 b_idx = b_info["branch_index"]
                 branch = branches[b_idx]
                 path = np.array(branch["path_coords"])
 
-                # Crop path to only consider vertices from UpperArm outwards
-                dists_ua = np.linalg.norm(path - p_ua, axis=1)
-                idx_ua = np.argmin(dists_ua)
-                arm_path = path[idx_ua:]
+                # Keep only path points strictly outboard of the shoulder socket to ignore torso/armpit hops
+                outboard_mask = ((x_sign * (path[:, 0] - p_ua[0])) >= 0.03 * height) & (path[:, 2] >= hips_z - 0.05 * height)
+                arm_path = path[outboard_mask]
+                if len(arm_path) == 0:
+                    dists_ua = np.linalg.norm(path - p_ua, axis=1)
+                    arm_path = path[int(np.argmin(dists_ua)):]
 
                 arm_chord = hand_pt - p_ua
                 chord_len = np.linalg.norm(arm_chord)
@@ -174,7 +200,7 @@ class JointEstimator:
                     vecs = arm_path - p_ua
                     proj = np.sum(vecs * chord_dir, axis=1, keepdims=True)
                     proj_frac = proj[:, 0] / chord_len
-                    mid_mask = (proj_frac >= 0.20) & (proj_frac <= 0.85)
+                    mid_mask = (proj_frac >= 0.25) & (proj_frac <= 0.75)
                     perp_dists = np.linalg.norm(vecs - proj * chord_dir, axis=1)
                     if np.any(mid_mask):
                         valid_indices = np.where(mid_mask)[0]
@@ -185,24 +211,35 @@ class JointEstimator:
                         max_idx = 0
                         max_perp = 0.0
 
-                    if max_perp > 0.05 * height:
-                        # Bent arm: elbow apex strictly along arm chord (between shoulder and hand)
+                    # Ignore downward armpit sags on straight A/T-pose arms
+                    is_true_bend = (max_perp > 0.065 * height) and (
+                        chord_len < 0.24 * height
+                        or arm_path[max_idx, 2] >= (p_ua[2] + proj_frac[max_idx] * arm_chord[2]) - 0.025 * height
+                        or abs(arm_path[max_idx, 1] - p_ua[1]) > 0.045 * height
+                    )
+                    if is_true_bend:
                         p_la_seed = arm_path[max_idx].copy()
-                        p_ha_seed = hand_pt.copy()
+                        p_ha_seed = p_la_seed + 0.78 * (hand_pt - p_la_seed)
                     else:
-                        # Straight arm: 50% along chord
-                        p_la_seed = p_ua + arm_chord * 0.50
-                        p_ha_seed = p_ua + arm_chord * 0.92
+                        p_la_seed = p_ua + arm_chord * 0.46
+                        p_ha_seed = p_ua + arm_chord * 0.80
                 else:
-                    p_la_seed = p_ua + arm_chord * 0.50
-                    p_ha_seed = p_ua + arm_chord * 0.92
+                    p_la_seed = p_ua + arm_chord * 0.46
+                    p_ha_seed = p_ua + arm_chord * 0.80
 
-                arm_tan = hand_pt - p_ua
-                tan_len = np.linalg.norm(arm_tan)
-                arm_tan = arm_tan / max(tan_len, 1e-4)
+                arm_tan = chord_dir if chord_len > 1e-4 else np.array([x_sign, 0.0, 0.0])
 
-                p_la, ref_la = self.refine_cross_section_centroid(mesh, p_la_seed, arm_tan, 0.08 * height)
-                p_ha, ref_ha = self.refine_cross_section_centroid(mesh, p_ha_seed, arm_tan, 0.08 * height)
+                p_la_ref, ref_la = self.refine_cross_section_centroid(mesh, p_la_seed, arm_tan, 0.075 * height)
+                if np.linalg.norm(p_la_ref - p_la_seed) <= 0.045 * height and (x_sign * (p_la_ref[0] - p_chest[0])) >= 0.11 * height:
+                    p_la = p_la_ref
+                else:
+                    p_la, ref_la = p_la_seed.copy(), False
+
+                p_ha_ref, ref_ha = self.refine_cross_section_centroid(mesh, p_ha_seed, arm_tan, 0.075 * height)
+                if np.linalg.norm(p_ha_ref - p_ha_seed) <= 0.045 * height and (x_sign * (p_ha_ref[0] - p_chest[0])) >= 0.11 * height:
+                    p_ha = p_ha_ref
+                else:
+                    p_ha, ref_ha = p_ha_seed.copy(), False
 
                 joints[f"{prefix}LowerArm"] = p_la
                 joints[f"{prefix}Hand"] = p_ha

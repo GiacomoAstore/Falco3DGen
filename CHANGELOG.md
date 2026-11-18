@@ -35,6 +35,18 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 - **Tooling Chrome 158 (`scripts/launch_chrome.js`)**:
   - Supporto alla verifica HTTP + `DevToolsActivePort` su Chrome 136+/158 (`chrome://inspect`) senza aprire WebSocket concorrenti bloccanti.
 
+### Corretto (Qualità Scheletro, Facing +Y/-Y, Retargeting A-Pose & Animazioni Multi-Parte)
+- **Rilevamento facing `+Y/-Y` e centratura giunti (`pixal3d/rigging/curve_skeleton.py`, `joint_estimator.py`, `sdf_clamping.py`)**:
+  - `detect_facing_direction_vertices` distingue protusioni plantari bipedi reali da quadrupedi/volatili (`dog`/`bird` rilevati correttamente su `-Y`).
+  - `JointEstimator` usa centroidi medi lungo il tubo brachiale (`ua_off` proporzionale al torso, taglio perpendicolare a `init_arm_dir`, esclusione rigonfiamenti ascellari) e `SDFClamper.clamp_joints` riapplica simmetria bilaterale X post-clamp (`max_mirror_err_m = 0.0` su 5 archetipi).
+- **Template non-umanoidi adattivi (`pixal3d/rigging/skeleton_templates.py`)**:
+  - Template `bird` allineato alle ali (`nz = 0.62`, `LeftWingShoulder z = 1.057`) con aggancio geometrico adattivo per ali/coda di volatili e colonne zampe di quadrupedi, forzando `X = center[0]` sulle ossa mediane (`side == "center"`).
+- **Retargeting mocap A-Pose & skinning rigido multi-parte (`pixal3d/utils/mocap_retargeter.py`, `blender_rig_pipeline.py`, `assets/mocap/*.bvh`)**:
+  - Retargeting virtual-T-pose uniforme (`rt0_virtual_map`) per `UpperArm`/`LowerArm`/`Hand` con propagazione esatta `tgt_world_out`, migliorando lo slancio delle braccia in `jump`.
+  - Nuovo percorso Multi-Part Rigid Primitive Skinning (`4 <= n_comp <= 64`, `max_comp_verts <= 1500`) con filtro sagittale bounding-box (`core_half_x`) per mesh a blocchi/primitive, preservando lo skinning geodesico per mesh dense continue (`0.0%` bleed su torso/stretta/contralaterale, `5.317` stretch max su `203k` vertici) e uso automatico del file `*_blender.blend` lossless in `--rebake_only`.
+- **Verifica visiva multi-frame & Chrome live**:
+  - Suite `tests/test_phase1_foundations.py`–`test_phase4_skeleton_editor.py` (`12/12 OK`), `tests/test_branch_classification.py` (`15/15` tuning, `4/4` held-out), contact sheet Cycles (`docs/state/screenshots/anim_sheet_*.png`) e collaudo video end-to-end su Chrome (`http://localhost:7860/`) post-riavvio su umanoide (`crouch`/`jump`/`walk`), quadrupede (`walk`) e volatile (`walk`).
+
 ---
 
 ## [Unreleased] - Riorganizzazione Maschera Iniziale UI Cyber-Studio 2.0 & Workflow 1-Click Unity/Blender, Animation Studio Biomeccanico - 2026-11-17

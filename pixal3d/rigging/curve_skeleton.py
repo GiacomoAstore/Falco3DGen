@@ -23,30 +23,34 @@ def detect_facing_direction_vertices(verts: np.ndarray) -> str:
     in_core_x = np.abs(verts[:, 0] - x_center) <= 0.30 * h
 
     sole_mask = in_core_x & (z_rel <= 0.065 * h)
-    leg_mask = in_core_x & (z_rel >= 0.075 * h) & (z_rel <= 0.42 * h)
-    foot_score = 0.0
+    leg_mask = in_core_x & (z_rel >= 0.075 * h) & (z_rel <= 0.30 * h)
     if np.sum(sole_mask) >= 6 and np.sum(leg_mask) >= 6:
-        leg_y = float(np.median(verts[leg_mask, 1]))
+        leg_y_arr = verts[leg_mask, 1]
         sole_y = verts[sole_mask, 1]
         y_p02 = float(np.percentile(sole_y, 2))
         y_p98 = float(np.percentile(sole_y, 98))
-        foot_neg = leg_y - y_p02
-        foot_pos = y_p98 - leg_y
-        foot_score = foot_pos - foot_neg
+        l_p05 = float(np.percentile(leg_y_arr, 5))
+        l_p95 = float(np.percentile(leg_y_arr, 95))
+        sole_span = y_p98 - y_p02
+        leg_span = l_p95 - l_p05
+        if 0.065 * h <= sole_span <= 0.38 * h and sole_span >= 0.95 * leg_span:
+            leg_y = float(np.median(leg_y_arr))
+            foot_neg = leg_y - y_p02
+            foot_pos = y_p98 - leg_y
+            foot_score = foot_pos - foot_neg
+            if abs(foot_score) > 0.015 * h:
+                return "+Y" if foot_score > 0.0 else "-Y"
 
-    if abs(foot_score) > 0.015 * h:
-        return "+Y" if foot_score > 0.0 else "-Y"
-
-    # Tie-breaker on cranial front feature (beak, visor, nose) inside central column
-    neck_mask = (np.abs(verts[:, 0] - x_center) <= 0.16 * h) & (z_rel >= 0.62 * h) & (z_rel <= 0.78 * h)
-    head_mask = (np.abs(verts[:, 0] - x_center) <= 0.16 * h) & (z_rel >= 0.78 * h) & (z_rel <= 0.95 * h)
-    if np.sum(neck_mask) >= 6 and np.sum(head_mask) >= 6:
-        neck_y = float(np.median(verts[neck_mask, 1]))
+    # Cranial / snout / beak / visor detector relative to trunk/neck core
+    trunk_mask = (np.abs(verts[:, 0] - x_center) <= 0.25 * h) & (z_rel >= 0.38 * h) & (z_rel <= 0.76 * h)
+    head_mask = (np.abs(verts[:, 0] - x_center) <= 0.20 * h) & (z_rel >= 0.78 * h) & (z_rel <= 0.98 * h)
+    if np.sum(trunk_mask) >= 6 and np.sum(head_mask) >= 6:
+        ref_y = float(np.median(verts[trunk_mask, 1]))
         head_y = verts[head_mask, 1]
-        head_neg = neck_y - float(np.percentile(head_y, 2))
-        head_pos = float(np.percentile(head_y, 98)) - neck_y
+        head_neg = ref_y - float(np.percentile(head_y, 2))
+        head_pos = float(np.percentile(head_y, 98)) - ref_y
         head_score = head_pos - head_neg
-        if abs(head_score) > 0.025 * h:
+        if abs(head_score) > 0.020 * h:
             return "+Y" if head_score > 0.0 else "-Y"
 
     return "-Y"

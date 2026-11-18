@@ -81,6 +81,23 @@ class SDFClamper:
             displacements[name] = float(disp)
             displacements_mm[name] = round(disp * 1000.0, 2)
 
+        for l_name in list(clamped_joints.keys()):
+            if l_name.startswith("Left"):
+                r_name = "Right" + l_name[4:]
+                if r_name in clamped_joints:
+                    raw_l = joints[l_name]
+                    raw_r = joints[r_name]
+                    if (
+                        abs(raw_l[0] + raw_r[0]) < 1e-4
+                        and abs(raw_l[1] - raw_r[1]) < 1e-4
+                        and abs(raw_l[2] - raw_r[2]) < 1e-4
+                    ):
+                        cl = clamped_joints[l_name]
+                        clamped_joints[r_name] = [-float(cl[0]), float(cl[1]), float(cl[2])]
+                        sdf_values[r_name] = sdf_values[l_name]
+                        displacements[r_name] = displacements[l_name]
+                        displacements_mm[r_name] = displacements_mm[l_name]
+
         clamped_ratio_pct = (num_clamped / len(joint_names)) * 100.0
         mean_disp = float(np.mean(displacement_list)) if displacement_list else 0.0
         max_disp = float(np.max(displacement_list)) if displacement_list else 0.0
