@@ -25,6 +25,15 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - Verificato end-to-end in Google Chrome reale (`tests/test_chrome_studio_e2e.js`: 7/7 step PASSED con 0 errori JS, screenshot `01..06` in `docs/state/screenshots/`).
 - **Documentazione & Unity Checklist (`docs/state/UNITY-CHECKLIST.md`)**:
   - Checklist manuale Unity Humanoid/Generic + script `Pixal3DAssetPostprocessor.cs` (marcato **`NON VERIFICATO`** in assenza di Unity Editor locale).
+### Corretto (Live Chrome DevTools Verification)
+- **Sync stato UI Studio (`index.html`)**:
+  - Reset automatico di `#skeleton-template-select` e modalità `auto` al caricamento di un nuovo `.glb` in `uploadGlbToStudio()` / `startExtraction()`, impedendo il riutilizzo del template precedente (es. `humanoid` su quadrupede/volatile).
+  - Ripristino sincronizzato di `#rig-type` / `#rig-mode-selector` (`humanoid` / `manual`) dopo `Undo`/`Redo`/`Reset` in `applySkeletonEdit()`, mantenendo `rig_type: humanoid` e `mocap_bvh` nel re-bake successivo.
+  - Helper `setViewerAnimatedGlb()` che imposta `viewer.animationName` sul clip selezionato ed allarga `#skeleton-template-select` a `230px` (evitando troncature).
+- **Re-bake veloce Blender (`pixal3d/utils/blender_rig_pipeline.py`)**:
+  - In `--rebake_only`: pulizia di scene residuali (`reset_scene()`), NLA tracks/`bpy.data.actions` precedenti e widget glTF `Icosphere`, selezionando la mesh principale skinned (`vertex_count: 8656`) e preservando unicamente le clip appena generate.
+- **Tooling Chrome 158 (`scripts/launch_chrome.js`)**:
+  - Supporto alla verifica HTTP + `DevToolsActivePort` su Chrome 136+/158 (`chrome://inspect`) senza aprire WebSocket concorrenti bloccanti.
 
 ---
 

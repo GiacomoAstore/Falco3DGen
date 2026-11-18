@@ -1,17 +1,20 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Falco3DGen | AI Multi-View 3D Generation &amp; Rigging</title>
-    
+
     <!-- Fonts & Icons -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
     <script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>
-    
+
     <style>
         :root {
             --primary: #818cf8;
@@ -43,7 +46,7 @@
             display: flex;
             flex-direction: column;
             overflow-x: hidden;
-            background: 
+            background:
                 radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.15) 0%, transparent 40%),
                 radial-gradient(circle at 100% 100%, rgba(16, 185, 129, 0.1) 0%, transparent 40%);
         }
@@ -72,7 +75,7 @@
             display: flex;
             flex-direction: column;
             position: relative;
-            background: rgba(0,0,0,0.2);
+            background: rgba(0, 0, 0, 0.2);
         }
 
         header {
@@ -155,8 +158,15 @@
         }
 
         @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
+            from {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         /* Upload Zone */
@@ -210,6 +220,7 @@
             filter: drop-shadow(0 0 10px rgba(99, 102, 241, 0.5));
             transition: transform 0.3s ease, filter 0.3s ease;
         }
+
         .falcon-logo:hover {
             transform: scale(1.06) rotate(-2deg);
             filter: drop-shadow(0 0 16px rgba(56, 189, 248, 0.8));
@@ -227,56 +238,79 @@
             padding: 0.45rem 0.95rem;
             box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
         }
+
         .radar-hud {
             position: relative;
             width: 50px;
             height: 50px;
             flex-shrink: 0;
         }
+
         .radar-svg {
             width: 100%;
             height: 100%;
             overflow: visible;
         }
+
         .radar-ring {
             fill: none;
             stroke: rgba(99, 102, 241, 0.22);
             stroke-width: 1.2;
         }
+
         .radar-ring-outer {
             stroke: rgba(56, 189, 248, 0.4);
         }
+
         .radar-axis {
             stroke: rgba(255, 255, 255, 0.12);
             stroke-dasharray: 2 2;
             stroke-width: 1;
         }
+
         .radar-sweep {
             stroke: rgba(56, 189, 248, 0.85);
             stroke-width: 1.6;
             transform-origin: 60px 60px;
             animation: radarSweepAnim 3.2s linear infinite;
         }
+
         @keyframes radarSweepAnim {
-            from { transform: rotate(0deg); }
-            to { transform: rotate(360deg); }
+            from {
+                transform: rotate(0deg);
+            }
+
+            to {
+                transform: rotate(360deg);
+            }
         }
+
         .radar-node {
             fill: #334155;
             stroke: #1e293b;
             stroke-width: 1.5;
             transition: fill 0.3s ease, filter 0.3s ease;
         }
+
         .radar-node.active {
             fill: #38bdf8;
             stroke: #ffffff;
             filter: drop-shadow(0 0 6px #38bdf8);
             animation: pulseNode 2s infinite ease-in-out;
         }
+
         @keyframes pulseNode {
-            0%, 100% { transform: scale(1); }
-            50% { transform: scale(1.35); }
+
+            0%,
+            100% {
+                transform: scale(1);
+            }
+
+            50% {
+                transform: scale(1.35);
+            }
         }
+
         .radar-center-blip {
             position: absolute;
             top: 50%;
@@ -288,16 +322,19 @@
             transform: translate(-50%, -50%);
             box-shadow: 0 0 6px #6366f1;
         }
+
         .radar-readout {
             display: flex;
             flex-direction: column;
         }
+
         .radar-title {
             font-size: 0.65rem;
             font-weight: 700;
             color: var(--text-dim);
             letter-spacing: 0.1em;
         }
+
         .radar-status {
             font-family: monospace;
             font-size: 0.78rem;
@@ -319,6 +356,7 @@
             gap: 1rem;
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
         }
+
         .mv-studio-header {
             display: flex;
             justify-content: space-between;
@@ -326,17 +364,20 @@
             flex-wrap: wrap;
             gap: 0.75rem;
         }
+
         .mv-grid {
             display: grid;
             grid-template-columns: repeat(4, 1fr);
             gap: 0.9rem;
             width: 100%;
         }
+
         @media (max-width: 960px) {
             .mv-grid {
                 grid-template-columns: repeat(2, 1fr);
             }
         }
+
         .mv-slot {
             position: relative;
             background: rgba(10, 14, 26, 0.85);
@@ -351,21 +392,25 @@
             overflow: hidden;
             transition: all 0.25s ease;
         }
+
         .mv-slot:hover {
             border-color: var(--primary);
             background: rgba(22, 28, 50, 0.9);
             transform: translateY(-2px);
             box-shadow: 0 6px 20px rgba(99, 102, 241, 0.25);
         }
+
         .mv-slot.has-image {
             border-style: solid;
             border-color: rgba(99, 102, 241, 0.6);
             background: #000;
         }
+
         .mv-slot.canonical {
             border-color: rgba(99, 102, 241, 0.85);
             box-shadow: 0 0 15px rgba(99, 102, 241, 0.2);
         }
+
         .mv-slot-badge {
             position: absolute;
             top: 8px;
@@ -382,11 +427,13 @@
             pointer-events: none;
             letter-spacing: 0.05em;
         }
+
         .mv-slot.canonical .mv-slot-badge {
             background: rgba(79, 70, 229, 0.4);
             border-color: var(--primary);
             color: #c7d2fe;
         }
+
         .mv-slot-remove {
             position: absolute;
             top: 6px;
@@ -405,13 +452,16 @@
             z-index: 5;
             transition: transform 0.15s ease;
         }
+
         .mv-slot-remove:hover {
             transform: scale(1.15);
             background: #ef4444;
         }
+
         .mv-slot.has-image .mv-slot-remove {
             display: flex;
         }
+
         .mv-slot-preview {
             width: 100%;
             height: 100%;
@@ -419,9 +469,11 @@
             display: none;
             background: #000;
         }
+
         .mv-slot.has-image .mv-slot-preview {
             display: block;
         }
+
         .mv-slot-hint {
             display: flex;
             flex-direction: column;
@@ -433,9 +485,11 @@
             padding: 0.5rem;
             pointer-events: none;
         }
+
         .mv-slot.has-image .mv-slot-hint {
             display: none;
         }
+
         .mv-slot-status {
             position: absolute;
             bottom: 6px;
@@ -450,6 +504,7 @@
             z-index: 2;
             border: 1px solid rgba(16, 185, 129, 0.4);
         }
+
         .mv-slot.has-image .mv-slot-status {
             display: block;
         }
@@ -551,7 +606,8 @@
             box-shadow: 0 8px 26px rgba(249, 115, 22, 0.6) !important;
         }
 
-        .btn-oneclick-unity:disabled, .btn-oneclick-blender:disabled {
+        .btn-oneclick-unity:disabled,
+        .btn-oneclick-blender:disabled {
             opacity: 0.4;
             cursor: not-allowed;
             transform: none !important;
@@ -614,8 +670,15 @@
 
         /* Pulsing Glow for 1-Click Ready State */
         @keyframes pulseGlow {
-            0%, 100% { box-shadow: 0 0 12px rgba(0, 235, 199, 0.4); }
-            50% { box-shadow: 0 0 24px rgba(0, 235, 199, 0.8); }
+
+            0%,
+            100% {
+                box-shadow: 0 0 12px rgba(0, 235, 199, 0.4);
+            }
+
+            50% {
+                box-shadow: 0 0 24px rgba(0, 235, 199, 0.8);
+            }
         }
 
         .ready-pulse {
@@ -630,7 +693,7 @@
             overflow: hidden;
             background: #000;
             position: relative;
-            box-shadow: 0 40px 100px rgba(0,0,0,0.6);
+            box-shadow: 0 40px 100px rgba(0, 0, 0, 0.6);
         }
 
         #frame-container {
@@ -717,7 +780,8 @@
             font-family: monospace;
         }
 
-        select, input[type="number"] {
+        select,
+        input[type="number"] {
             background: var(--surface-light);
             border: 1px solid var(--border);
             color: white;
@@ -854,9 +918,11 @@
             scrollbar-width: none;
             -ms-overflow-style: none;
         }
+
         .examples-grid::-webkit-scrollbar {
             display: none;
         }
+
         .examples-track {
             display: flex;
             gap: 1rem;
@@ -960,7 +1026,11 @@
             animation: spin 1s linear infinite;
         }
 
-        @keyframes spin { 100% { transform: rotate(360deg); } }
+        @keyframes spin {
+            100% {
+                transform: rotate(360deg);
+            }
+        }
 
         .status-toast {
             position: fixed;
@@ -971,19 +1041,40 @@
             border-radius: var(--radius-md);
             border: 1px solid var(--border);
             border-left: 4px solid var(--primary);
-            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
             display: none;
             z-index: 2000;
             animation: slideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
-        @keyframes slideIn { from { transform: translateX(100%); } to { transform: translateX(0); } }
+        @keyframes slideIn {
+            from {
+                transform: translateX(100%);
+            }
+
+            to {
+                transform: translateX(0);
+            }
+        }
 
         /* Scrollbar */
-        ::-webkit-scrollbar { width: 6px; height: 6px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
-        ::-webkit-scrollbar-thumb:hover { background: var(--text-dim); }
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border);
+            border-radius: 10px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: var(--text-dim);
+        }
 
         /* Reference thumbnail in preview/result panels */
         .ref-thumbnail {
@@ -997,7 +1088,7 @@
             border: 2px solid var(--border);
             z-index: 20;
             display: none;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
             cursor: pointer;
             transition: transform 0.2s;
         }
@@ -1023,7 +1114,7 @@
             max-width: 80%;
             max-height: 80%;
             border-radius: var(--radius-md);
-            box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
         }
 
         /* Modern 2-Mode Switcher & Skeleton Editor Overlay */
@@ -1184,79 +1275,93 @@
             background: rgba(248, 113, 113, 0.18);
             color: #fca5a5;
         }
-
     </style>
 </head>
+
 <body>
 
     <div class="app-shell">
         <!-- Left Sidebar: Controls -->
         <div class="sidebar">
             <div class="logo" style="margin-bottom: 2rem; display: flex; align-items: center; gap: 0.85rem;">
-                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="40" height="40" fill="none" class="falcon-logo" id="falcon-logo">
-                  <defs>
-                    <linearGradient id="falcoGradPrimary" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stop-color="#818cf8" />
-                      <stop offset="50%" stop-color="#6366f1" />
-                      <stop offset="100%" stop-color="#4338ca" />
-                    </linearGradient>
-                    <linearGradient id="falcoGradWing" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stop-color="#38bdf8" />
-                      <stop offset="60%" stop-color="#6366f1" />
-                      <stop offset="100%" stop-color="#10b981" />
-                    </linearGradient>
-                    <linearGradient id="falcoGradBeak" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stop-color="#fbbf24" />
-                      <stop offset="100%" stop-color="#f59e0b" />
-                    </linearGradient>
-                    <filter id="falcoGlow" x="-20%" y="-20%" width="140%" height="140%">
-                      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#6366f1" flood-opacity="0.4" />
-                    </filter>
-                  </defs>
-                  <g filter="url(#falcoGlow)">
-                    <path d="M16 68 L50 20 L86 14 L62 38 L42 46 Z" fill="url(#falcoGradWing)" opacity="0.9" />
-                    <path d="M22 74 L42 46 L62 38 L48 54 L30 64 Z" fill="url(#falcoGradPrimary)" opacity="0.8" />
-                    <path d="M36 34 L56 12 L70 8 L54 26 Z" fill="url(#falcoGradWing)" opacity="0.5" />
-                    <path d="M48 54 L62 38 L76 34 L88 42 L82 48 L70 50 L56 58 Z" fill="url(#falcoGradPrimary)" />
-                    <path d="M82 44 L96 48 L86 54 L80 50 Z" fill="url(#falcoGradBeak)" />
-                    <polygon points="75,41 79,43 75,45 73,43" fill="#38bdf8" />
-                    <path d="M12 76 L26 70 L34 78 L20 84 Z" fill="url(#falcoGradPrimary)" opacity="0.7" />
-                    <line x1="50" y1="20" x2="62" y2="38" stroke="rgba(255,255,255,0.4)" stroke-width="1" />
-                    <line x1="62" y1="38" x2="82" y2="48" stroke="rgba(255,255,255,0.4)" stroke-width="1" />
-                    <line x1="42" y1="46" x2="56" y2="58" stroke="rgba(255,255,255,0.3)" stroke-width="1" />
-                  </g>
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="40" height="40" fill="none"
+                    class="falcon-logo" id="falcon-logo">
+                    <defs>
+                        <linearGradient id="falcoGradPrimary" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#818cf8" />
+                            <stop offset="50%" stop-color="#6366f1" />
+                            <stop offset="100%" stop-color="#4338ca" />
+                        </linearGradient>
+                        <linearGradient id="falcoGradWing" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#38bdf8" />
+                            <stop offset="60%" stop-color="#6366f1" />
+                            <stop offset="100%" stop-color="#10b981" />
+                        </linearGradient>
+                        <linearGradient id="falcoGradBeak" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#fbbf24" />
+                            <stop offset="100%" stop-color="#f59e0b" />
+                        </linearGradient>
+                        <filter id="falcoGlow" x="-20%" y="-20%" width="140%" height="140%">
+                            <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#6366f1" flood-opacity="0.4" />
+                        </filter>
+                    </defs>
+                    <g filter="url(#falcoGlow)">
+                        <path d="M16 68 L50 20 L86 14 L62 38 L42 46 Z" fill="url(#falcoGradWing)" opacity="0.9" />
+                        <path d="M22 74 L42 46 L62 38 L48 54 L30 64 Z" fill="url(#falcoGradPrimary)" opacity="0.8" />
+                        <path d="M36 34 L56 12 L70 8 L54 26 Z" fill="url(#falcoGradWing)" opacity="0.5" />
+                        <path d="M48 54 L62 38 L76 34 L88 42 L82 48 L70 50 L56 58 Z" fill="url(#falcoGradPrimary)" />
+                        <path d="M82 44 L96 48 L86 54 L80 50 Z" fill="url(#falcoGradBeak)" />
+                        <polygon points="75,41 79,43 75,45 73,43" fill="#38bdf8" />
+                        <path d="M12 76 L26 70 L34 78 L20 84 Z" fill="url(#falcoGradPrimary)" opacity="0.7" />
+                        <line x1="50" y1="20" x2="62" y2="38" stroke="rgba(255,255,255,0.4)" stroke-width="1" />
+                        <line x1="62" y1="38" x2="82" y2="48" stroke="rgba(255,255,255,0.4)" stroke-width="1" />
+                        <line x1="42" y1="46" x2="56" y2="58" stroke="rgba(255,255,255,0.3)" stroke-width="1" />
+                    </g>
                 </svg>
-                <span style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.5rem; background: linear-gradient(135deg, #ffffff 0%, #c7d2fe 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;">Falco3DGen</span>
+                <span
+                    style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.5rem; background: linear-gradient(135deg, #ffffff 0%, #c7d2fe 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;">Falco3DGen</span>
             </div>
 
             <div class="sidebar-section" style="margin-bottom: 1.25rem;">
-                <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-bottom: 0.6rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between;">
-                    <span><i data-lucide="crosshair" style="width: 12px; height: 12px; vertical-align: middle; margin-right: 4px;"></i> Export Target</span>
-                    <span id="active-target-badge" style="font-size: 0.62rem; padding: 0.15rem 0.45rem; border-radius: 4px; background: rgba(0, 235, 199, 0.15); color: #00ebc7; border: 1px solid rgba(0, 235, 199, 0.35); font-weight: 700;">UNITY 3D</span>
+                <div
+                    style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-bottom: 0.6rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between;">
+                    <span><i data-lucide="crosshair"
+                            style="width: 12px; height: 12px; vertical-align: middle; margin-right: 4px;"></i> Export
+                        Target</span>
+                    <span id="active-target-badge"
+                        style="font-size: 0.62rem; padding: 0.15rem 0.45rem; border-radius: 4px; background: rgba(0, 235, 199, 0.15); color: #00ebc7; border: 1px solid rgba(0, 235, 199, 0.35); font-weight: 700;">UNITY
+                        3D</span>
                 </div>
                 <div class="target-engine-dock">
                     <button type="button" class="target-card active" id="target-card-unity" data-target="unity">
                         <span class="target-card-badge">MECANIM</span>
-                        <div style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
+                        <div
+                            style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
                             <i data-lucide="gamepad-2" style="width: 14px; height: 14px; color: #00ebc7;"></i>
                             Unity 3D
                         </div>
-                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">19-Bone FBX + Anim</span>
+                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">19-Bone FBX +
+                            Anim</span>
                     </button>
                     <button type="button" class="target-card" id="target-card-blender" data-target="blender">
                         <span class="target-card-badge">ARMATURE</span>
-                        <div style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
+                        <div
+                            style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
                             <i data-lucide="layers" style="width: 14px; height: 14px; color: #f97316;"></i>
                             Blender
                         </div>
-                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">Editable .blend Rig</span>
+                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">Editable .blend
+                            Rig</span>
                     </button>
                 </div>
-                <div id="target-engine-desc" style="font-size: 0.72rem; color: #a5b4fc; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(99, 102, 241, 0.25); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); line-height: 1.35;">
-                    ⚡ <strong>Unity Pipeline</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta il file FBX con animazione naturale biomeccanica in 1 singolo click.
+                <div id="target-engine-desc"
+                    style="font-size: 0.72rem; color: #a5b4fc; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(99, 102, 241, 0.25); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); line-height: 1.35;">
+                    ⚡ <strong>Unity Pipeline</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta
+                    il file FBX con animazione naturale biomeccanica in 1 singolo click.
                 </div>
                 <div class="input-wrapper" style="margin-top: 0.65rem;">
-                    <label style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;">Modalità Rig (Router &amp; 1-Click)</label>
+                    <label style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;">Modalità Rig
+                        (Router &amp; 1-Click)</label>
                     <select id="rig-mode-selector" style="font-size: 0.8rem;">
                         <option value="auto" selected>Auto (AI Router + Quality Gate)</option>
                         <option value="humanoid">Umanoide (Mecanim 19 Ossa)</option>
@@ -1296,12 +1401,15 @@
                         <label>
                             Camera FOV
                             <span style="display: flex; align-items: center; gap: 0.35rem;">
-                                <input type="checkbox" id="fov-auto" checked style="accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer;">
-                                <span style="font-size: 0.75rem; color: var(--text-dim); cursor: pointer;" onclick="document.getElementById('fov-auto').click()">Auto</span>
+                                <input type="checkbox" id="fov-auto" checked
+                                    style="accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer;">
+                                <span style="font-size: 0.75rem; color: var(--text-dim); cursor: pointer;"
+                                    onclick="document.getElementById('fov-auto').click()">Auto</span>
                             </span>
                         </label>
                         <div style="display: flex; gap: 0.5rem;">
-                            <input type="number" id="manual-fov" value="0.2" min="0.0175" max="2.9671" step="any" disabled style="opacity: 0.4; flex: 1;">
+                            <input type="number" id="manual-fov" value="0.2" min="0.0175" max="2.9671" step="any"
+                                disabled style="opacity: 0.4; flex: 1;">
                             <select id="fov-unit" disabled style="opacity: 0.4; width: 70px; padding: 0.5rem;">
                                 <option value="deg">deg</option>
                                 <option value="rad" selected>rad</option>
@@ -1322,47 +1430,61 @@
             </div>
 
             <div class="sidebar-section">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; cursor: pointer;" onclick="toggleAdvanced()">
-                    <h3 style="margin-bottom: 0;"><i data-lucide="shield-alert" style="width: 14px;"></i> Advanced Engine</h3>
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; cursor: pointer;"
+                    onclick="toggleAdvanced()">
+                    <h3 style="margin-bottom: 0;"><i data-lucide="shield-alert" style="width: 14px;"></i> Advanced
+                        Engine</h3>
                     <i data-lucide="chevron-down" id="adv-chevron" style="width: 16px; transition: transform 0.3s;"></i>
                 </div>
-                <div id="advanced-settings" style="display: none; padding-top: 1rem; border-top: 1px solid var(--border);">
+                <div id="advanced-settings"
+                    style="display: none; padding-top: 1rem; border-top: 1px solid var(--border);">
                     <div class="control-group">
                         <div class="input-wrapper">
                             <label>SS Guidance <span><span id="ss_gs_val">7.5</span></span></label>
-                            <input type="range" id="ss_gs" min="1" max="10" step="0.1" value="7.5" oninput="updateVal('ss_gs')">
+                            <input type="range" id="ss_gs" min="1" max="10" step="0.1" value="7.5"
+                                oninput="updateVal('ss_gs')">
                         </div>
                         <div class="input-wrapper">
                             <label>SS Sampling <span><span id="ss_steps_val">12</span></span></label>
-                            <input type="range" id="ss_steps" min="1" max="50" step="1" value="12" oninput="updateVal('ss_steps')">
+                            <input type="range" id="ss_steps" min="1" max="50" step="1" value="12"
+                                oninput="updateVal('ss_steps')">
                         </div>
                         <div class="input-wrapper">
                             <label>Shape Guidance <span><span id="shape_gs_val">7.5</span></span></label>
-                            <input type="range" id="shape_gs" min="1" max="10" step="0.1" value="7.5" oninput="updateVal('shape_gs')">
+                            <input type="range" id="shape_gs" min="1" max="10" step="0.1" value="7.5"
+                                oninput="updateVal('shape_gs')">
                         </div>
                         <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.5rem 0;">
                         <div class="input-wrapper">
-                            <label>Decimation <span><span id="decim_val"><span id="decimation_val">1M</span></span></span></label>
-                            <input type="range" id="decimation" min="100000" max="1000000" step="10000" value="1000000" oninput="updateVal('decimation')">
+                            <label>Decimation <span><span id="decim_val"><span
+                                            id="decimation_val">1M</span></span></span></label>
+                            <input type="range" id="decimation" min="100000" max="1000000" step="10000" value="1000000"
+                                oninput="updateVal('decimation')">
                         </div>
                     </div>
                 </div>
             </div>
 
-            <div class="sidebar-section" id="rig-controls" style="display: none; border-top: 1px solid var(--border); padding-top: 1.25rem;">
+            <div class="sidebar-section" id="rig-controls"
+                style="display: none; border-top: 1px solid var(--border); padding-top: 1.25rem;">
                 <h3><i data-lucide="bone" style="width: 14px;"></i> Rigging &amp; Export (Unity / Blender)</h3>
-                
+
                 <!-- Flag Umanoide / Selettore Modalità Rig -->
-                <div style="margin-bottom: 0.85rem; padding: 0.75rem 0.85rem; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm);">
-                    <label style="display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 0.82rem; color: #fff; cursor: pointer; user-select: none;">
+                <div
+                    style="margin-bottom: 0.85rem; padding: 0.75rem 0.85rem; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm);">
+                    <label
+                        style="display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 0.82rem; color: #fff; cursor: pointer; user-select: none;">
                         <span style="display: flex; align-items: center; gap: 0.4rem;">
                             <i data-lucide="user-check" style="width: 16px; height: 16px; color: var(--primary);"></i>
                             Considera come Umanoide
                         </span>
-                        <input type="checkbox" id="force-humanoid-check" style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">
+                        <input type="checkbox" id="force-humanoid-check"
+                            style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">
                     </label>
-                    <div id="humanoid-flag-hint" style="font-size: 0.73rem; color: #a5b4fc; margin-top: 0.35rem; line-height: 1.35;">
-                        ⚡ <strong>Auto Router</strong>: riconosce Umanoidi, Prop o propone l'Editor Scheletro per Creature e pose complesse.
+                    <div id="humanoid-flag-hint"
+                        style="font-size: 0.73rem; color: #a5b4fc; margin-top: 0.35rem; line-height: 1.35;">
+                        ⚡ <strong>Auto Router</strong>: riconosce Umanoidi, Prop o propone l'Editor Scheletro per
+                        Creature e pose complesse.
                     </div>
                 </div>
 
@@ -1396,12 +1518,15 @@
                             <i data-lucide="sparkles"></i>
                             Auto-Rig &amp; Animate
                         </button>
-                        <button class="btn btn-outline" id="open-skeleton-editor-btn" type="button" title="Apri / Adatta Editor Scheletro 3D" style="padding: 0 0.7rem; border-color: rgba(56,189,248,0.45); color: #38bdf8;">
+                        <button class="btn btn-outline" id="open-skeleton-editor-btn" type="button"
+                            title="Apri / Adatta Editor Scheletro 3D"
+                            style="padding: 0 0.7rem; border-color: rgba(56,189,248,0.45); color: #38bdf8;">
                             <i data-lucide="git-branch" style="width: 15px;"></i>
                         </button>
                     </div>
                     <div id="rig-export-actions" style="display: none; flex-direction: column; gap: 0.5rem;">
-                        <button class="btn btn-outline" id="download-fbx-btn" type="button" style="border-color: var(--accent); color: var(--accent);">
+                        <button class="btn btn-outline" id="download-fbx-btn" type="button"
+                            style="border-color: var(--accent); color: var(--accent);">
                             <i data-lucide="download"></i>
                             Download Unity (.fbx)
                         </button>
@@ -1416,16 +1541,22 @@
                     </div>
 
                     <!-- Animation Studio (Mocap BVH + Morphological Generic Engine) -->
-                    <div id="animation-studio-section" style="margin-top: 0.85rem; padding: 0.85rem; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 0.65rem;">
+                    <div id="animation-studio-section"
+                        style="margin-top: 0.85rem; padding: 0.85rem; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 0.65rem;">
                         <div style="display: flex; align-items: center; justify-content: space-between;">
-                            <span style="font-weight: 700; font-size: 0.82rem; color: #fff; display: flex; align-items: center; gap: 0.4rem;">
+                            <span
+                                style="font-weight: 700; font-size: 0.82rem; color: #fff; display: flex; align-items: center; gap: 0.4rem;">
                                 <i data-lucide="activity" style="width: 15px; height: 15px; color: var(--accent);"></i>
                                 Animation Studio
                             </span>
-                            <span id="anim-engine-badge" style="font-size: 0.62rem; background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-family: monospace;">MOCAP BVH + RE-BAKE</span>
+                            <span id="anim-engine-badge"
+                                style="font-size: 0.62rem; background: rgba(16, 185, 129, 0.2); color: #34d399; padding: 2px 6px; border-radius: 4px; font-weight: 700; font-family: monospace;">MOCAP
+                                BVH + RE-BAKE</span>
                         </div>
                         <div style="font-size: 0.71rem; color: var(--text-dim); line-height: 1.35;">
-                            Libreria mocap retargetata con compensazione rest-pose per Umanoidi (incl. <strong>crouch</strong> &amp; <strong>all_standard</strong> NLA), oppure locomozione morfologica coerente per <strong>Generic</strong>.
+                            Libreria mocap retargetata con compensazione rest-pose per Umanoidi (incl.
+                            <strong>crouch</strong> &amp; <strong>all_standard</strong> NLA), oppure locomozione
+                            morfologica coerente per <strong>Generic</strong>.
                         </div>
 
                         <div class="input-wrapper">
@@ -1436,7 +1567,8 @@
                                 <option value="run">Run Cycle (Corsa / Galoppo)</option>
                                 <option value="jump">Jump &amp; Landing (Salto)</option>
                                 <option value="crouch">Crouch / Squat (Solo Umanoide)</option>
-                                <option value="all_standard">All Standard Pack (5 Clip Unity NLA - Solo Umanoide)</option>
+                                <option value="all_standard">All Standard Pack (5 Clip Unity NLA - Solo Umanoide)
+                                </option>
                                 <option value="combat">Combat Stance (Solo Umanoide)</option>
                                 <option value="wave">Wave Greeting (Solo Umanoide)</option>
                                 <option value="spin">360° Spin Showcase (Solo Umanoide)</option>
@@ -1444,57 +1576,71 @@
                             </select>
                         </div>
 
-                        <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--text-dim); cursor: pointer;">
-                            <input type="checkbox" id="procedural-fallback-check" style="accent-color: var(--primary); width: 14px; height: 14px;">
+                        <label
+                            style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--text-dim); cursor: pointer;">
+                            <input type="checkbox" id="procedural-fallback-check"
+                                style="accent-color: var(--primary); width: 14px; height: 14px;">
                             <span>Usa motore procedurale legacy (solo fallback)</span>
                         </label>
 
                         <div class="input-wrapper">
                             <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                 <span>Dinamica Busto / Torsione</span>
-                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-torso-val">1.0</span>x</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span
+                                        id="studio-torso-val">1.0</span>x</span>
                             </label>
-                            <input type="range" id="studio-torso" min="0.0" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-torso-val').innerText = parseFloat(this.value).toFixed(1)">
+                            <input type="range" id="studio-torso" min="0.0" max="2.5" step="0.1" value="1.0"
+                                oninput="document.getElementById('studio-torso-val').innerText = parseFloat(this.value).toFixed(1)">
                         </div>
 
                         <div class="input-wrapper">
                             <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                 <span>Rimbalzo Bacino (2&omega;) &amp; Sway</span>
-                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-hip-val">1.0</span>x</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span
+                                        id="studio-hip-val">1.0</span>x</span>
                             </label>
-                            <input type="range" id="studio-hip" min="0.0" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-hip-val').innerText = parseFloat(this.value).toFixed(1)">
+                            <input type="range" id="studio-hip" min="0.0" max="2.5" step="0.1" value="1.0"
+                                oninput="document.getElementById('studio-hip-val').innerText = parseFloat(this.value).toFixed(1)">
                         </div>
 
                         <div class="input-wrapper">
                             <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                 <span>Stabilizzazione &amp; Gaze Testa</span>
-                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-head-val">1.0</span>x</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span
+                                        id="studio-head-val">1.0</span>x</span>
                             </label>
-                            <input type="range" id="studio-head" min="0.0" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-head-val').innerText = parseFloat(this.value).toFixed(1)">
+                            <input type="range" id="studio-head" min="0.0" max="2.5" step="0.1" value="1.0"
+                                oninput="document.getElementById('studio-head-val').innerText = parseFloat(this.value).toFixed(1)">
                         </div>
 
                         <div class="input-wrapper">
                             <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                 <span>Ampiezza Braccia &amp; Gomiti</span>
-                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-arm-val">1.0</span>x</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span
+                                        id="studio-arm-val">1.0</span>x</span>
                             </label>
-                            <input type="range" id="studio-arm" min="0.2" max="2.5" step="0.1" value="1.0" oninput="document.getElementById('studio-arm-val').innerText = parseFloat(this.value).toFixed(1)">
+                            <input type="range" id="studio-arm" min="0.2" max="2.5" step="0.1" value="1.0"
+                                oninput="document.getElementById('studio-arm-val').innerText = parseFloat(this.value).toFixed(1)">
                         </div>
 
                         <div class="input-wrapper">
                             <label style="display:flex; justify-content:space-between; font-size:0.75rem;">
                                 <span>Cadenza / Velocità</span>
-                                <span style="color:var(--accent); font-family:monospace;"><span id="studio-speed-val">1.0</span>x</span>
+                                <span style="color:var(--accent); font-family:monospace;"><span
+                                        id="studio-speed-val">1.0</span>x</span>
                             </label>
-                            <input type="range" id="studio-speed" min="0.5" max="2.0" step="0.1" value="1.0" oninput="document.getElementById('studio-speed-val').innerText = parseFloat(this.value).toFixed(1)">
+                            <input type="range" id="studio-speed" min="0.5" max="2.0" step="0.1" value="1.0"
+                                oninput="document.getElementById('studio-speed-val').innerText = parseFloat(this.value).toFixed(1)">
                         </div>
 
                         <div style="display: flex; gap: 0.5rem; margin-top: 0.25rem;">
-                            <button class="btn btn-primary" id="rebake-anim-btn" type="button" style="flex: 1; font-size: 0.8rem; padding: 0.55rem 0.5rem;">
+                            <button class="btn btn-primary" id="rebake-anim-btn" type="button"
+                                style="flex: 1; font-size: 0.8rem; padding: 0.55rem 0.5rem;">
                                 <i data-lucide="play-circle"></i>
                                 ⚡ Ricalcola Animazione
                             </button>
-                            <button class="btn btn-outline" id="reset-anim-sliders-btn" type="button" title="Ripristina valori standard (1.0x)" style="padding: 0.55rem 0.7rem;">
+                            <button class="btn btn-outline" id="reset-anim-sliders-btn" type="button"
+                                title="Ripristina valori standard (1.0x)" style="padding: 0.55rem 0.7rem;">
                                 <i data-lucide="rotate-ccw"></i>
                             </button>
                         </div>
@@ -1504,12 +1650,15 @@
 
             <div class="btn-stack">
                 <!-- 1-Click Fast Direct Pipelines -->
-                <div id="oneclick-actions-group" style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.25rem;">
-                    <button class="btn btn-oneclick-unity" id="oneclick-unity-btn" type="button" disabled title="Esegue Generazione, Estrazione GLB e Rigging Mecanim FBX in 1 click">
+                <div id="oneclick-actions-group"
+                    style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.25rem;">
+                    <button class="btn btn-oneclick-unity" id="oneclick-unity-btn" type="button" disabled
+                        title="Esegue Generazione, Estrazione GLB e Rigging Mecanim FBX in 1 click">
                         <i data-lucide="zap" style="width: 16px; height: 16px;"></i>
                         <span>⚡ 1-Click Unity Model (.fbx)</span>
                     </button>
-                    <button class="btn btn-oneclick-blender" id="oneclick-blender-btn" type="button" disabled title="Esegue Generazione, Estrazione GLB e Rigging Armature .blend in 1 click">
+                    <button class="btn btn-oneclick-blender" id="oneclick-blender-btn" type="button" disabled
+                        title="Esegue Generazione, Estrazione GLB e Rigging Armature .blend in 1 click">
                         <i data-lucide="layers" style="width: 15px; height: 15px;"></i>
                         <span>⚡ 1-Click Blender (.blend)</span>
                     </button>
@@ -1524,7 +1673,8 @@
                     <i data-lucide="box"></i>
                     Extract Mesh (GLB)
                 </button>
-                <button class="btn btn-outline" id="download-btn" style="display: none; background: rgba(16, 185, 129, 0.1); border-color: var(--accent); color: var(--accent);">
+                <button class="btn btn-outline" id="download-btn"
+                    style="display: none; background: rgba(16, 185, 129, 0.1); border-color: var(--accent); color: var(--accent);">
                     <i data-lucide="download"></i>
                     Download Static GLB
                 </button>
@@ -1548,7 +1698,8 @@
                         <span>3. RESULT &amp; RIG</span>
                     </div>
                 </div>
-                <div class="mode-switcher" title="Passa rapidamente tra Generazione 4-View e Skeleton & Animation Studio">
+                <div class="mode-switcher"
+                    title="Passa rapidamente tra Generazione 4-View e Skeleton & Animation Studio">
                     <button type="button" class="mode-tab-btn active" id="mode-tab-generate">
                         <i data-lucide="sparkles" style="width: 13px; height: 13px;"></i>
                         <span>1. Crea Modello 3D</span>
@@ -1559,12 +1710,16 @@
                     </button>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.75rem;">
-                    <span id="server-status-pill" style="font-size: 0.72rem; padding: 0.3rem 0.65rem; border-radius: 999px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text-dim);">Checking engine...</span>
-                    <button class="btn btn-outline" id="btn-clear-cache" title="Purge Cache & VRAM" style="display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.72rem; border-color: rgba(99,102,241,0.3); color: #c7d2fe; background: var(--surface-light);">
+                    <span id="server-status-pill"
+                        style="font-size: 0.72rem; padding: 0.3rem 0.65rem; border-radius: 999px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text-dim);">Checking
+                        engine...</span>
+                    <button class="btn btn-outline" id="btn-clear-cache" title="Purge Cache & VRAM"
+                        style="display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.72rem; border-color: rgba(99,102,241,0.3); color: #c7d2fe; background: var(--surface-light);">
                         <i data-lucide="sparkles" style="width: 13px; height: 13px; color: var(--accent);"></i>
                         <span id="cache-size-text">Purge Cache</span>
                     </button>
-                    <button class="btn btn-outline" id="clear-btn" title="Clear all & restart" style="width: 34px; height: 34px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; border-color: rgba(248,113,113,0.3);">
+                    <button class="btn btn-outline" id="clear-btn" title="Clear all & restart"
+                        style="width: 34px; height: 34px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; border-color: rgba(248,113,113,0.3);">
                         <i data-lucide="trash-2" style="width: 16px; height: 16px; color: #f87171;"></i>
                     </button>
                 </div>
@@ -1573,23 +1728,30 @@
             <div class="workspace">
                 <!-- Panel 1: Multi-View Studio & Reference Upload -->
                 <div class="panel active" id="panel-1">
-                    <div style="display: flex; flex-direction: column; gap: 1.1rem; width: 100%; height: 100%; align-items: center; justify-content: center; overflow-y: auto; padding: 0.5rem 0;">
-                        
+                    <div
+                        style="display: flex; flex-direction: column; gap: 1.1rem; width: 100%; height: 100%; align-items: center; justify-content: center; overflow-y: auto; padding: 0.5rem 0;">
+
                         <!-- Studio Card with 4 Perspective Slots & Radar HUD -->
                         <div class="mv-studio-card" id="mv-studio-card">
                             <div class="mv-studio-header">
                                 <div style="display: flex; align-items: center; gap: 0.75rem;">
                                     <div style="display: flex; flex-direction: column;">
                                         <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                            <span style="font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1.05rem; background: linear-gradient(135deg, #fff 0%, #c7d2fe 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Multi-View Perspective Studio</span>
-                                            <span style="background: rgba(99,102,241,0.25); border: 1px solid var(--primary); color: #c7d2fe; font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px;">4-Angle Fusion</span>
+                                            <span
+                                                style="font-family: 'Outfit', sans-serif; font-weight: 700; font-size: 1.05rem; background: linear-gradient(135deg, #fff 0%, #c7d2fe 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;">Multi-View
+                                                Perspective Studio</span>
+                                            <span
+                                                style="background: rgba(99,102,241,0.25); border: 1px solid var(--primary); color: #c7d2fe; font-size: 0.65rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px;">4-Angle
+                                                Fusion</span>
                                         </div>
-                                        <span style="font-size: 0.75rem; color: var(--text-dim);">Drop 1 to 4 images to synthesize a consistent 3D model with 360° geometry</span>
+                                        <span style="font-size: 0.75rem; color: var(--text-dim);">Drop 1 to 4 images to
+                                            synthesize a consistent 3D model with 360° geometry</span>
                                     </div>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 0.75rem;">
                                     <!-- Angle Radar HUD -->
-                                    <div class="radar-container" id="radar-container" title="Perspective Coverage Radar">
+                                    <div class="radar-container" id="radar-container"
+                                        title="Perspective Coverage Radar">
                                         <div class="radar-hud">
                                             <svg viewBox="0 0 120 120" class="radar-svg">
                                                 <circle cx="60" cy="60" r="50" class="radar-ring radar-ring-outer" />
@@ -1598,10 +1760,14 @@
                                                 <line x1="60" y1="10" x2="60" y2="110" class="radar-axis" />
                                                 <line x1="10" y1="60" x2="110" y2="60" class="radar-axis" />
                                                 <line x1="60" y1="60" x2="60" y2="10" class="radar-sweep" />
-                                                <circle id="radar-node-0" cx="60" cy="10" r="5" class="radar-node" data-angle="0" />
-                                                <circle id="radar-node-90" cx="110" cy="60" r="5" class="radar-node" data-angle="90" />
-                                                <circle id="radar-node-180" cx="60" cy="110" r="5" class="radar-node" data-angle="180" />
-                                                <circle id="radar-node-270" cx="10" cy="60" r="5" class="radar-node" data-angle="270" />
+                                                <circle id="radar-node-0" cx="60" cy="10" r="5" class="radar-node"
+                                                    data-angle="0" />
+                                                <circle id="radar-node-90" cx="110" cy="60" r="5" class="radar-node"
+                                                    data-angle="90" />
+                                                <circle id="radar-node-180" cx="60" cy="110" r="5" class="radar-node"
+                                                    data-angle="180" />
+                                                <circle id="radar-node-270" cx="10" cy="60" r="5" class="radar-node"
+                                                    data-angle="270" />
                                             </svg>
                                             <div class="radar-center-blip"></div>
                                         </div>
@@ -1611,8 +1777,10 @@
                                         </div>
                                     </div>
                                     <!-- Load 4-View Sample Action -->
-                                    <button class="btn btn-outline" id="load-mv-example-btn-top" type="button" style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(99,102,241,0.5);">
-                                        <i data-lucide="sparkles" style="width: 14px; height: 14px; color: var(--primary);"></i>
+                                    <button class="btn btn-outline" id="load-mv-example-btn-top" type="button"
+                                        style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(99,102,241,0.5);">
+                                        <i data-lucide="sparkles"
+                                            style="width: 14px; height: 14px; color: var(--primary);"></i>
                                         Load 4-View Sample
                                     </button>
                                 </div>
@@ -1621,15 +1789,22 @@
                             <!-- 1-Click Direct Pipeline Banner -->
                             <div class="oneclick-banner" id="oneclick-banner">
                                 <div style="display: flex; align-items: center; gap: 0.65rem;">
-                                    <span style="font-size: 0.65rem; font-weight: 800; background: rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.5rem; border-radius: 999px; letter-spacing: 0.05em;">1-CLICK PIPELINE</span>
-                                    <span style="font-size: 0.75rem; color: #e2e8f0;">Scegli il target ed esporta il modello riggato e animato in 1 solo click:</span>
+                                    <span
+                                        style="font-size: 0.65rem; font-weight: 800; background: rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.5rem; border-radius: 999px; letter-spacing: 0.05em;">1-CLICK
+                                        PIPELINE</span>
+                                    <span style="font-size: 0.75rem; color: #e2e8f0;">Scegli il target ed esporta il
+                                        modello riggato e animato in 1 solo click:</span>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 0.5rem;">
-                                    <button type="button" class="oneclick-fast-btn btn-oneclick-unity" id="studio-oneclick-unity-btn" disabled title="Genera mesh, rig Mecanim ed esporta FBX in un solo click">
+                                    <button type="button" class="oneclick-fast-btn btn-oneclick-unity"
+                                        id="studio-oneclick-unity-btn" disabled
+                                        title="Genera mesh, rig Mecanim ed esporta FBX in un solo click">
                                         <i data-lucide="gamepad-2" style="width: 13px; height: 13px;"></i>
                                         <span>⚡ 1-Click Unity (.fbx)</span>
                                     </button>
-                                    <button type="button" class="oneclick-fast-btn btn-oneclick-blender" id="studio-oneclick-blender-btn" disabled title="Genera mesh, rig con armature ed esporta .blend in un solo click">
+                                    <button type="button" class="oneclick-fast-btn btn-oneclick-blender"
+                                        id="studio-oneclick-blender-btn" disabled
+                                        title="Genera mesh, rig con armature ed esporta .blend in un solo click">
                                         <i data-lucide="layers" style="width: 13px; height: 13px;"></i>
                                         <span>⚡ 1-Click Blender (.blend)</span>
                                     </button>
@@ -1643,8 +1818,10 @@
                                     <div class="mv-slot-badge">★ FRONT (0°) CANONICAL</div>
                                     <button class="mv-slot-remove" data-slot="front" title="Remove image">×</button>
                                     <div class="mv-slot-hint">
-                                        <i data-lucide="camera" style="width: 28px; height: 28px; color: var(--primary);"></i>
-                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Front Reference</div>
+                                        <i data-lucide="camera"
+                                            style="width: 28px; height: 28px; color: var(--primary);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Front Reference
+                                        </div>
                                         <div>Click or Drop Front View (0°)</div>
                                     </div>
                                     <img id="preview-front" class="mv-slot-preview" src="" alt="Front View">
@@ -1656,8 +1833,10 @@
                                     <div class="mv-slot-badge">RIGHT PROFILE (90°)</div>
                                     <button class="mv-slot-remove" data-slot="right" title="Remove image">×</button>
                                     <div class="mv-slot-hint">
-                                        <i data-lucide="arrow-right-circle" style="width: 28px; height: 28px; color: var(--text-dim);"></i>
-                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Right Profile</div>
+                                        <i data-lucide="arrow-right-circle"
+                                            style="width: 28px; height: 28px; color: var(--text-dim);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Right Profile
+                                        </div>
                                         <div>Click or Drop (90°)</div>
                                     </div>
                                     <img id="preview-right" class="mv-slot-preview" src="" alt="Right View">
@@ -1669,7 +1848,8 @@
                                     <div class="mv-slot-badge">BACK VIEW (180°)</div>
                                     <button class="mv-slot-remove" data-slot="back" title="Remove image">×</button>
                                     <div class="mv-slot-hint">
-                                        <i data-lucide="refresh-cw" style="width: 28px; height: 28px; color: var(--text-dim);"></i>
+                                        <i data-lucide="refresh-cw"
+                                            style="width: 28px; height: 28px; color: var(--text-dim);"></i>
                                         <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Back View</div>
                                         <div>Click or Drop (180°)</div>
                                     </div>
@@ -1682,8 +1862,10 @@
                                     <div class="mv-slot-badge">LEFT PROFILE (270°)</div>
                                     <button class="mv-slot-remove" data-slot="left" title="Remove image">×</button>
                                     <div class="mv-slot-hint">
-                                        <i data-lucide="arrow-left-circle" style="width: 28px; height: 28px; color: var(--text-dim);"></i>
-                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Left Profile</div>
+                                        <i data-lucide="arrow-left-circle"
+                                            style="width: 28px; height: 28px; color: var(--text-dim);"></i>
+                                        <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Left Profile
+                                        </div>
                                         <div>Click or Drop (270°)</div>
                                     </div>
                                     <img id="preview-left" class="mv-slot-preview" src="" alt="Left View">
@@ -1708,27 +1890,41 @@
                         </div>
 
                         <!-- Text Prompt Card -->
-                        <div id="text-prompt-card" style="width: 100%; max-width: 960px; background: rgba(16, 21, 38, 0.75); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.85rem 1.1rem; display: flex; flex-direction: column; gap: 0.55rem; backdrop-filter: blur(16px);">
+                        <div id="text-prompt-card"
+                            style="width: 100%; max-width: 960px; background: rgba(16, 21, 38, 0.75); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.85rem 1.1rem; display: flex; flex-direction: column; gap: 0.55rem; backdrop-filter: blur(16px);">
                             <div style="display: flex; gap: 0.5rem; align-items: center;">
-                                <input type="text" id="text-prompt" placeholder="Text-to-3D: describe a character or object (e.g. cyber falcon in flight, stylized knight)..." style="flex: 1; background: var(--surface-light); border: 1px solid var(--border); color: white; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); outline: none; font-size: 0.88rem;">
-                                <button class="btn btn-primary" id="text-gen-btn" type="button" style="width: auto; flex-shrink: 0; white-space: nowrap; padding: 0.65rem 1rem;">
+                                <input type="text" id="text-prompt"
+                                    placeholder="Text-to-3D: describe a character or object (e.g. cyber falcon in flight, stylized knight)..."
+                                    style="flex: 1; background: var(--surface-light); border: 1px solid var(--border); color: white; padding: 0.65rem 0.85rem; border-radius: var(--radius-sm); outline: none; font-size: 0.88rem;">
+                                <button class="btn btn-primary" id="text-gen-btn" type="button"
+                                    style="width: auto; flex-shrink: 0; white-space: nowrap; padding: 0.65rem 1rem;">
                                     <i data-lucide="wand-2"></i>
                                     From Text
                                 </button>
                             </div>
-                            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-                                <label style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: var(--text-dim); cursor: pointer;">
-                                    <input type="checkbox" id="tpose-check" checked style="accent-color: var(--primary); width: 14px; height: 14px;">
-                                    <span>Optimize prompt for symmetrical Character A/T-Pose (recommended for Humanoid rigging)</span>
+                            <div
+                                style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+                                <label
+                                    style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.78rem; color: var(--text-dim); cursor: pointer;">
+                                    <input type="checkbox" id="tpose-check" checked
+                                        style="accent-color: var(--primary); width: 14px; height: 14px;">
+                                    <span>Optimize prompt for symmetrical Character A/T-Pose (recommended for Humanoid
+                                        rigging)</span>
                                 </label>
                                 <!-- Prompt Inspiration Chips -->
                                 <div class="prompt-chips-wrap">
-                                    <span style="font-size: 0.65rem; color: var(--text-dim); font-weight: 700;">PROMPT INSPIRATION:</span>
-                                    <span class="prompt-chip" onclick="applyPromptChip('cyber_knight')">⚔️ Cyber Knight</span>
-                                    <span class="prompt-chip" onclick="applyPromptChip('mecha_android')">🤖 Mecha Android</span>
-                                    <span class="prompt-chip" onclick="applyPromptChip('cyber_falcon')">🦅 Cyber Falcon</span>
-                                    <span class="prompt-chip" onclick="applyPromptChip('battle_mage')">🧙 Battle Mage</span>
-                                    <span class="prompt-chip" onclick="applyPromptChip('retro_hero')">👾 Retro Hero</span>
+                                    <span style="font-size: 0.65rem; color: var(--text-dim); font-weight: 700;">PROMPT
+                                        INSPIRATION:</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('cyber_knight')">⚔️ Cyber
+                                        Knight</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('mecha_android')">🤖 Mecha
+                                        Android</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('cyber_falcon')">🦅 Cyber
+                                        Falcon</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('battle_mage')">🧙 Battle
+                                        Mage</span>
+                                    <span class="prompt-chip" onclick="applyPromptChip('retro_hero')">👾 Retro
+                                        Hero</span>
                                 </div>
                             </div>
                         </div>
@@ -1745,12 +1941,15 @@
                         <div class="viewer-overlay">
                             <i data-lucide="move-horizontal" style="color: var(--primary); width: 20px;"></i>
                             <input type="range" id="angle-slider" min="0" max="7" value="0" step="1" style="flex: 1;">
-                            <div style="font-family: monospace; font-weight: 700; color: var(--primary); font-size: 0.8rem;">
+                            <div
+                                style="font-family: monospace; font-weight: 700; color: var(--primary); font-size: 0.8rem;">
                                 VIEW_ANGLE: <span id="angle-display">00</span>°
                             </div>
-                            <div id="camera-info" style="font-family: monospace; font-size: 0.75rem; color: var(--text-dim); display: none; border-left: 1px solid var(--border); padding-left: 1rem;">
+                            <div id="camera-info"
+                                style="font-family: monospace; font-size: 0.75rem; color: var(--text-dim); display: none; border-left: 1px solid var(--border); padding-left: 1rem;">
                                 <span>FOV: <span id="fov-display" style="color: var(--accent);">--</span> rad</span>
-                                <span style="margin-left: 0.75rem;">Dist: <span id="dist-display" style="color: var(--accent);">--</span></span>
+                                <span style="margin-left: 0.75rem;">Dist: <span id="dist-display"
+                                        style="color: var(--accent);">--</span></span>
                             </div>
                         </div>
                     </div>
@@ -1764,12 +1963,13 @@
                         <div class="skeleton-editor-hud" id="skeleton-editor-hud">
                             <div class="skeleton-hud-bar">
                                 <div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;">
-                                    <button type="button" class="skel-tool-btn" id="studio-upload-glb-btn" title="Carica un file .glb esterno dal PC nello Studio">
+                                    <button type="button" class="skel-tool-btn" id="studio-upload-glb-btn"
+                                        title="Carica un file .glb esterno dal PC nello Studio">
                                         <i data-lucide="upload" style="width: 13px; height: 13px; color: #38bdf8;"></i>
                                         Carica .GLB Esistente
                                     </button>
                                     <input type="file" id="studio-upload-glb-input" accept=".glb" style="display: none;">
-                                    <select id="skeleton-template-select" style="background: #1e293b; color: #fff; border: 1px solid rgba(99,102,241,0.4); border-radius: 6px; padding: 0.25rem 0.45rem; font-size: 0.72rem; font-weight: 600; max-width: 195px;">
+                                    <select id="skeleton-template-select" style="background: #1e293b; color: #fff; border: 1px solid rgba(99,102,241,0.4); border-radius: 6px; padding: 0.25rem 0.45rem; font-size: 0.72rem; font-weight: 600; max-width: 230px;">
                                         <option value="auto" selected>Template: Auto AI Router</option>
                                         <option value="humanoid">Umanoide Mecanim (19 ossa)</option>
                                         <option value="quadruped">Quadrupede (21 ossa)</option>
@@ -1778,37 +1978,42 @@
                                         <option value="serpent_fish">Serpente / Pesce (10 ossa)</option>
                                         <option value="generic_tree">Albero Generico Multi-Ramo (10 ossa)</option>
                                     </select>
-                                    <button type="button" class="skel-tool-btn" id="propose-skeleton-btn" style="border-color: rgba(16,185,129,0.5); color: #34d399;">
+                                    <button type="button" class="skel-tool-btn" id="propose-skeleton-btn"
+                                        style="border-color: rgba(16,185,129,0.5); color: #34d399;">
                                         <i data-lucide="wand-2" style="width: 13px; height: 13px;"></i>
                                         Proponi / Adatta Ossa
                                     </button>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
-                                    <label style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;">
-                                        <input type="checkbox" id="skel-overlay-toggle-check" checked style="accent-color: #38bdf8;">
+                                    <label
+                                        style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;">
+                                        <input type="checkbox" id="skel-overlay-toggle-check" checked
+                                            style="accent-color: #38bdf8;">
                                         <span>Ossa 3D</span>
                                     </label>
-                                    <label style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;">
-                                        <input type="checkbox" id="skel-symmetry-check" checked style="accent-color: #10b981;">
+                                    <label
+                                        style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;">
+                                        <input type="checkbox" id="skel-symmetry-check" checked
+                                            style="accent-color: #10b981;">
                                         <span>Simmetria X</span>
                                     </label>
-                                    <label style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;" title="Cliccando sulla mesh spinge il punto selezionato dentro il volume con SDFClamper">
-                                        <input type="checkbox" id="skel-surface-place-check" style="accent-color: #fbbf24;">
+                                    <label
+                                        style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;"
+                                        title="Cliccando sulla mesh spinge il punto selezionato dentro il volume con SDFClamper">
+                                        <input type="checkbox" id="skel-surface-place-check"
+                                            style="accent-color: #fbbf24;">
                                         <span>Click Superficie SDF</span>
                                     </label>
                                     <span id="skel-validation-badge" class="skel-badge">Scheletro non caricato</span>
                                 </div>
                             </div>
-                            <div id="skel-fallback-banner" style="display: none; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.5); color: #fde68a; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.74rem; pointer-events: auto;"></div>
+                            <div id="skel-fallback-banner"
+                                style="display: none; background: rgba(245, 158, 11, 0.16); border: 1px solid rgba(245, 158, 11, 0.5); color: #fde68a; border-radius: 6px; padding: 0.4rem 0.75rem; font-size: 0.74rem; pointer-events: auto;">
+                            </div>
                         </div>
 
-                        <model-viewer id="main-3d-viewer" 
-                            camera-controls 
-                            auto-rotate 
-                            camera-orbit="-180deg 90deg auto"
-                            shadow-intensity="1.5" 
-                            environment-image="neutral" 
-                            exposure="1.2">
+                        <model-viewer id="main-3d-viewer" camera-controls auto-rotate camera-orbit="-180deg 90deg auto"
+                            shadow-intensity="1.5" environment-image="neutral" exposure="1.2">
                             <div slot="progress-bar" style="background: var(--primary); height: 4px;"></div>
                         </model-viewer>
 
@@ -1819,22 +2024,34 @@
                         <div class="skeleton-structural-toolbar" id="skeleton-structural-toolbar">
                             <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
                                 <span style="font-size: 0.68rem; color: var(--text-dim); font-weight: 700;">OSSO:</span>
-                                <select id="skel-selected-bone" style="background: #1e293b; color: #fbbf24; border: 1px solid rgba(251,191,36,0.4); border-radius: 6px; padding: 0.22rem 0.45rem; font-size: 0.72rem; font-weight: 700; max-width: 150px;"></select>
-                                <input type="text" id="skel-param-input" placeholder="Nome / Prefisso..." style="background: #0f172a; color: #fff; border: 1px solid rgba(255,255,255,0.16); border-radius: 6px; padding: 0.22rem 0.45rem; font-size: 0.7rem; width: 118px;">
-                                <button type="button" class="skel-tool-btn" id="skel-add-child-btn" title="Aggiungi osso figlio all'osso selezionato">+ Figlio</button>
-                                <button type="button" class="skel-tool-btn" id="skel-subdivide-btn" title="Inserisci un giunto a metà osso">&divide; Dividi</button>
-                                <button type="button" class="skel-tool-btn" id="skel-add-chain-btn" title="Aggiungi catena a 3 segmenti (es. Coda, Ala, Orecchio)">+ Catena</button>
-                                <button type="button" class="skel-tool-btn danger" id="skel-del-single-btn" title="Elimina solo questo osso riassegnando i figli al padre">Elimina Osso</button>
-                                <button type="button" class="skel-tool-btn danger" id="skel-del-branch-btn" title="Elimina l'osso e tutto il suo ramo discendente">Elimina Ramo</button>
-                                <button type="button" class="skel-tool-btn" id="skel-rename-btn" title="Rinomina l'osso selezionato usando il campo nome">Rinomina</button>
-                                <select id="skel-reparent-select" title="Cambia genitore dell'osso selezionato" style="background: #1e293b; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 0.2rem 0.35rem; font-size: 0.68rem; max-width: 115px;">
+                                <select id="skel-selected-bone"
+                                    style="background: #1e293b; color: #fbbf24; border: 1px solid rgba(251,191,36,0.4); border-radius: 6px; padding: 0.22rem 0.45rem; font-size: 0.72rem; font-weight: 700; max-width: 150px;"></select>
+                                <input type="text" id="skel-param-input" placeholder="Nome / Prefisso..."
+                                    style="background: #0f172a; color: #fff; border: 1px solid rgba(255,255,255,0.16); border-radius: 6px; padding: 0.22rem 0.45rem; font-size: 0.7rem; width: 118px;">
+                                <button type="button" class="skel-tool-btn" id="skel-add-child-btn"
+                                    title="Aggiungi osso figlio all'osso selezionato">+ Figlio</button>
+                                <button type="button" class="skel-tool-btn" id="skel-subdivide-btn"
+                                    title="Inserisci un giunto a metà osso">&divide; Dividi</button>
+                                <button type="button" class="skel-tool-btn" id="skel-add-chain-btn"
+                                    title="Aggiungi catena a 3 segmenti (es. Coda, Ala, Orecchio)">+ Catena</button>
+                                <button type="button" class="skel-tool-btn danger" id="skel-del-single-btn"
+                                    title="Elimina solo questo osso riassegnando i figli al padre">Elimina Osso</button>
+                                <button type="button" class="skel-tool-btn danger" id="skel-del-branch-btn"
+                                    title="Elimina l'osso e tutto il suo ramo discendente">Elimina Ramo</button>
+                                <button type="button" class="skel-tool-btn" id="skel-rename-btn"
+                                    title="Rinomina l'osso selezionato usando il campo nome">Rinomina</button>
+                                <select id="skel-reparent-select" title="Cambia genitore dell'osso selezionato"
+                                    style="background: #1e293b; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; padding: 0.2rem 0.35rem; font-size: 0.68rem; max-width: 115px;">
                                     <option value="">Cambia padre...</option>
                                 </select>
                             </div>
                             <div style="display: flex; align-items: center; gap: 0.35rem;">
-                                <button type="button" class="skel-tool-btn" id="skel-undo-btn" title="Annulla ultima modifica" disabled>&larr; Undo</button>
-                                <button type="button" class="skel-tool-btn" id="skel-redo-btn" title="Ripristina modifica annullata" disabled>Redo &rarr;</button>
-                                <button type="button" class="skel-tool-btn" id="skel-reset-btn" title="Ripristina il template iniziale">&#8634; Reset</button>
+                                <button type="button" class="skel-tool-btn" id="skel-undo-btn"
+                                    title="Annulla ultima modifica" disabled>&larr; Undo</button>
+                                <button type="button" class="skel-tool-btn" id="skel-redo-btn"
+                                    title="Ripristina modifica annullata" disabled>Redo &rarr;</button>
+                                <button type="button" class="skel-tool-btn" id="skel-reset-btn"
+                                    title="Ripristina il template iniziale">&#8634; Reset</button>
                             </div>
                         </div>
                     </div>
@@ -1843,9 +2060,13 @@
 
             <!-- Footer: Examples -->
             <div class="examples-drawer">
-                <div class="examples-header" style="display: flex; justify-content: space-between; align-items: center;">
-                    <h4 style="font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em;">Sample Gallery &amp; 3D Models</h4>
-                    <button class="btn btn-outline" id="load-mv-example-btn" type="button" style="font-size: 0.72rem; padding: 0.28rem 0.65rem; border-color: rgba(99,102,241,0.5); display: flex; align-items: center; gap: 0.35rem;">
+                <div class="examples-header"
+                    style="display: flex; justify-content: space-between; align-items: center;">
+                    <h4
+                        style="font-size: 0.75rem; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.1em;">
+                        Sample Gallery &amp; 3D Models</h4>
+                    <button class="btn btn-outline" id="load-mv-example-btn" type="button"
+                        style="font-size: 0.72rem; padding: 0.28rem 0.65rem; border-color: rgba(99,102,241,0.5); display: flex; align-items: center; gap: 0.35rem;">
                         <i data-lucide="sparkles" style="width: 13px; height: 13px; color: var(--primary);"></i>
                         Load 4-View Example Set
                     </button>
@@ -1866,16 +2087,24 @@
             <!-- Progress stages -->
             <div id="progress-stages" style="display: none; text-align: left;">
                 <div class="progress-stage" id="progress-stage-item" style="margin-bottom: 1rem;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
-                        <span id="progress-stage-name" style="font-size: 0.85rem; font-weight: 600; color: var(--primary);">Initializing...</span>
-                        <span id="progress-step-text" style="font-size: 0.75rem; color: var(--text-dim); font-family: monospace;">0/0</span>
+                    <div
+                        style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.4rem;">
+                        <span id="progress-stage-name"
+                            style="font-size: 0.85rem; font-weight: 600; color: var(--primary);">Initializing...</span>
+                        <span id="progress-step-text"
+                            style="font-size: 0.75rem; color: var(--text-dim); font-family: monospace;">0/0</span>
                     </div>
-                    <div style="width: 100%; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;">
-                        <div id="progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: 3px; transition: width 0.3s ease;"></div>
+                    <div
+                        style="width: 100%; height: 6px; background: var(--border); border-radius: 3px; overflow: hidden;">
+                        <div id="progress-bar-fill"
+                            style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--primary), var(--accent)); border-radius: 3px; transition: width 0.3s ease;">
+                        </div>
                     </div>
                 </div>
                 <!-- Stage history log -->
-                <div id="progress-log" style="font-size: 0.75rem; color: var(--text-dim); line-height: 1.8; max-height: 180px; overflow-y: auto; margin-top: 1rem; padding-top: 0.5rem; border-top: 1px solid var(--border);"></div>
+                <div id="progress-log"
+                    style="font-size: 0.75rem; color: var(--text-dim); line-height: 1.8; max-height: 180px; overflow-y: auto; margin-top: 1rem; padding-top: 0.5rem; border-top: 1px solid var(--border);">
+                </div>
             </div>
         </div>
     </div>
@@ -2033,8 +2262,8 @@
                 const viewsInfo = [
                     { key: 'front', path: 'assets/mv_images/example/view00_azim000.png' },
                     { key: 'right', path: 'assets/mv_images/example/view01_azim090.png' },
-                    { key: 'back',  path: 'assets/mv_images/example/view02_azim180.png' },
-                    { key: 'left',  path: 'assets/mv_images/example/view03_azim270.png' },
+                    { key: 'back', path: 'assets/mv_images/example/view02_azim180.png' },
+                    { key: 'left', path: 'assets/mv_images/example/view03_azim270.png' },
                 ];
                 for (const v of viewsInfo) {
                     const res = await fetch(v.path);
@@ -2404,7 +2633,7 @@
                         const el = document.getElementById('cache-size-text');
                         if (el) el.textContent = `Cache (${d.tmp_size_mb} MB)`;
                     }
-                } catch (e) {}
+                } catch (e) { }
             }
 
             const clearCacheBtn = document.getElementById('btn-clear-cache');
@@ -2671,7 +2900,7 @@
 
                 const result = await client.predict("/generate_3d", params);
                 generationResult = result.data[0];
-                
+
                 stopProgressListener();
                 populateFrames(generationResult.render_paths);
 
@@ -2696,7 +2925,7 @@
         // Progress Polling
         let progressInterval = null;
         let lastStageName = "";
-        
+
         function startProgressListener() {
             // Show progress UI
             document.getElementById('progress-stages').style.display = 'block';
@@ -2717,7 +2946,7 @@
                         return;
                     }
                     updateProgressUI(data);
-                } catch (e) {}
+                } catch (e) { }
             }, 500);
         }
 
@@ -3121,6 +3350,7 @@
                 showToast("Proponi o carica prima uno scheletro.");
                 return;
             }
+            const prevRigType = activeSkeletonGraph.rig_type;
             try {
                 const resp = await fetch('/api/skeleton/edit', {
                     method: 'POST',
@@ -3137,8 +3367,13 @@
                 if (!resp.ok || data.error) throw new Error(data.error || 'Modifica scheletro non valida');
                 activeSkeletonGraph = data.joints_graph;
                 activeSkeletonHistory = data.history || { undo: [], redo: [] };
-                if (data.downgraded_to_generic) {
-                    window.syncRigModeUI('manual');
+                const newRigType = activeSkeletonGraph?.rig_type;
+                if (data.downgraded_to_generic || (prevRigType !== newRigType) || ['undo', 'redo', 'reset'].includes(action)) {
+                    if (newRigType === 'humanoid') {
+                        window.syncRigModeUI('humanoid');
+                    } else if (newRigType === 'generic') {
+                        window.syncRigModeUI('manual');
+                    }
                 }
                 refreshSkeletonUI(data.validation, data.fallback_reason);
             } catch (err) {
@@ -3161,13 +3396,16 @@
                 activeSkeletonGraph = null;
                 activeSkeletonHistory = { undo: [], redo: [] };
                 proposeSeq++;
+                const tplSel = document.getElementById('skeleton-template-select');
+                if (tplSel) tplSel.value = 'auto';
+                window.syncRigModeUI('auto');
                 const dlExp = document.getElementById('rig-export-actions');
                 if (dlExp) dlExp.style.display = 'none';
                 const viewer = resetModelViewer();
                 viewer.src = data.glb_url + '?t=' + Date.now();
                 viewer.style.visibility = 'visible';
                 enterSkeletonStudioMode(false);
-                await proposeSkeleton(document.getElementById('skeleton-template-select')?.value || 'auto');
+                await proposeSkeleton('auto');
             } catch (err) {
                 showToast(err.message || 'Errore caricamento .GLB');
             } finally {
@@ -3203,6 +3441,8 @@
                 activeSkeletonGraph = null;
                 activeSkeletonHistory = { undo: [], redo: [] };
                 selectedBoneName = null;
+                const tplSelExtract = document.getElementById('skeleton-template-select');
+                if (tplSelExtract) tplSelExtract.value = 'auto';
                 document.getElementById('rig-export-actions').style.display = 'none';
 
                 stopProgressListener();
@@ -3308,6 +3548,30 @@
             showToast("Parametri biomeccanici ripristinati a 1.0x (Standard)");
         }
 
+        function setViewerAnimatedGlb(glbUrl, animation) {
+            const viewer = resetModelViewer();
+            if (animation && animation !== 'none') {
+                viewer.setAttribute('autoplay', '');
+                viewer.addEventListener('load', () => {
+                    const anims = viewer.availableAnimations || [];
+                    const targetName = animation !== 'all_standard' ? `${animation}_action` : '';
+                    if (targetName && anims.includes(targetName)) {
+                        viewer.animationName = targetName;
+                    } else if (anims.length > 0 && !viewer.animationName) {
+                        viewer.animationName = anims[0];
+                    }
+                    if (typeof viewer.play === 'function') {
+                        try { viewer.play(); } catch (_) {}
+                    }
+                }, { once: true });
+            } else {
+                viewer.removeAttribute('autoplay');
+            }
+            viewer.src = glbUrl + '?t=' + Date.now();
+            viewer.style.visibility = 'visible';
+            return viewer;
+        }
+
         async function startRigAndAnimate(options = {}) {
             if (!extractedGlbPath) {
                 showToast("Extract a 3D GLB mesh first.");
@@ -3369,10 +3633,7 @@
                 }
                 const ovChkPlay = document.getElementById('skel-overlay-toggle-check');
                 if (ovChkPlay && animation !== 'none') ovChkPlay.checked = false;
-                const viewer = resetModelViewer();
-                viewer.setAttribute('autoplay', '');
-                viewer.src = data.animated_glb_url + '?t=' + Date.now();
-                viewer.style.visibility = 'visible';
+                setViewerAnimatedGlb(data.animated_glb_url, animation);
                 renderSkeletonOverlay();
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
@@ -3420,6 +3681,7 @@
                         animation: animation,
                         anim_params: animParams,
                         rig_type: resolvedType,
+                        template_type: activeSkeletonGraph?.template_type || undefined,
                         use_procedural_fallback: useProcFallback
                     })
                 });
@@ -3428,10 +3690,7 @@
                     throw new Error(data.error || 'Re-bake animazione fallito.');
                 }
                 rigExports = data;
-                const viewer = resetModelViewer();
-                viewer.setAttribute('autoplay', '');
-                viewer.src = data.animated_glb_url + '?t=' + Date.now();
-                viewer.style.visibility = 'visible';
+                setViewerAnimatedGlb(data.animated_glb_url, animation);
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 const dt = ((performance.now() - t0) / 1000).toFixed(1);
@@ -3590,7 +3849,7 @@
                             div.innerHTML = `
                                 <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;background:rgba(20,26,48,0.9);border:1px solid rgba(99,102,241,0.4);border-radius:8px;padding:0.4rem;color:#c7d2fe;text-align:center;">
                                     <i data-lucide="box" style="width:24px;height:24px;color:var(--accent);"></i>
-                                    <span style="font-size:0.62rem;font-weight:600;margin-top:0.35rem;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name.replace('.glb','')}</span>
+                                    <span style="font-size:0.62rem;font-weight:600;margin-top:0.35rem;max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.name.replace('.glb', '')}</span>
                                     <span style="font-size:0.55rem;color:var(--accent);font-family:monospace;">3D GLB</span>
                                 </div>`;
                             div.onclick = () => {
@@ -3696,7 +3955,7 @@
             if (!elInput) return;
             const val = elInput.value;
             let label = val;
-            if (id === 'decimation') label = (val/1000000).toFixed(1) + 'M';
+            if (id === 'decimation') label = (val / 1000000).toFixed(1) + 'M';
             const displayEl = document.getElementById(id + '_val') || document.getElementById('decim_val');
             if (displayEl) displayEl.textContent = label;
         };
@@ -3792,4 +4051,5 @@
         init();
     </script>
 </body>
+
 </html>

@@ -17,9 +17,9 @@ function getVersionInfo(port) {
             res.on('end', () => {
                 try {
                     const json = JSON.parse(data);
-                    resolve(json);
+                    resolve({ statusCode: res.statusCode, json });
                 } catch (e) {
-                    resolve(null);
+                    resolve({ statusCode: res.statusCode, json: null });
                 }
             });
         });
@@ -47,13 +47,38 @@ function syncPortFile(guidPath) {
     }
 }
 
+function hasValidActivePortFile(port) {
+    if (!fs.existsSync(TARGET_DEVTOOLS_PORT)) {
+        return false;
+    }
+    try {
+        const lines = fs.readFileSync(TARGET_DEVTOOLS_PORT, 'utf8')
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean);
+        return (
+            lines.length >= 2 &&
+            Number(lines[0]) === port &&
+            /^\/devtools\/browser\/[a-zA-Z0-9-]+$/.test(lines[1])
+        );
+    } catch (_) {
+        return false;
+    }
+}
+
 async function main() {
     console.log(`[1/3] Verifica se Chrome DevTools e' gia' attivo su porta ${PORT}...`);
-    let info = await getVersionInfo(PORT);
+    let probe = await getVersionInfo(PORT);
+    let info = probe && probe.json;
     if (info && info.webSocketDebuggerUrl) {
         console.log("[OK] Chrome DevTools e' gia' attivo.");
         const match = info.webSocketDebuggerUrl.match(/\/devtools\/browser\/[a-zA-Z0-9-]+/);
         if (match) syncPortFile(match[0]);
+        process.exit(0);
+    }
+
+    if (probe !== null && hasValidActivePortFile(PORT)) {
+        console.log(`[OK] Chrome DevTools attivo su porta ${PORT} tramite DevToolsActivePort.`);
         process.exit(0);
     }
 
@@ -80,7 +105,8 @@ async function main() {
     console.log(`[3/3] Attesa conferma socket porta ${PORT}...`);
     for (let i = 0; i < 30; i++) {
         await delay(400);
-        info = await getVersionInfo(PORT);
+        probe = await getVersionInfo(PORT);
+        info = probe && probe.json;
         if (info && info.webSocketDebuggerUrl) {
             const match = info.webSocketDebuggerUrl.match(/\/devtools\/browser\/[a-zA-Z0-9-]+/);
             if (match) syncPortFile(match[0]);

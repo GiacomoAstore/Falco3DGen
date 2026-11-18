@@ -1710,17 +1710,45 @@ def main():
 
     if getattr(args, "rebake_only", False):
         try:
+            reset_scene()
             bpy.ops.import_scene.gltf(filepath=os.path.abspath(args.input_glb))
-            arm_obj = None
-            mesh_obj = None
-            for obj in bpy.data.objects:
-                if obj.type == "ARMATURE" and arm_obj is None:
-                    arm_obj = obj
-                elif obj.type == "MESH" and mesh_obj is None:
-                    mesh_obj = obj
+            pack_all_images()
+            arm_obj = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+            all_meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+            custom_shape_objs = set()
+            if arm_obj:
+                for pbone in arm_obj.pose.bones:
+                    if pbone.custom_shape is not None:
+                        custom_shape_objs.add(pbone.custom_shape)
+                        pbone.custom_shape = None
+            candidate_meshes = []
+            for obj in list(all_meshes):
+                is_icosphere_widget = (
+                    obj in custom_shape_objs
+                    or (obj.name.startswith("Icosphere") and len(obj.vertex_groups) == 0 and len(all_meshes) > 1)
+                )
+                if is_icosphere_widget:
+                    bpy.data.objects.remove(obj, do_unlink=True)
+                else:
+                    candidate_meshes.append(obj)
+            mesh_obj = (
+                max(candidate_meshes, key=lambda o: (len(o.vertex_groups) > 0, len(o.data.vertices)))
+                if candidate_meshes else None
+            )
 
             if arm_obj and mesh_obj:
                 print(f"[Blender Rig] Fast rebake on existing armature '{arm_obj.name}' with animation '{args.animation}'")
+                # Purge imported GLTF actions/NLA tracks and reset pose so re-bake emits only the requested clip(s)
+                if arm_obj.animation_data:
+                    arm_obj.animation_data_clear()
+                for act in list(bpy.data.actions):
+                    bpy.data.actions.remove(act, do_unlink=True)
+                for pbone in arm_obj.pose.bones:
+                    pbone.rotation_mode = "XYZ"
+                    pbone.rotation_euler = (0.0, 0.0, 0.0)
+                    pbone.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+                    pbone.location = (0.0, 0.0, 0.0)
+                    pbone.scale = (1.0, 1.0, 1.0)
                 bbox_corners = [mesh_obj.matrix_world @ mathutils.Vector(corner) for corner in mesh_obj.bound_box]
                 xs = [v.x for v in bbox_corners]
                 ys = [v.y for v in bbox_corners]
