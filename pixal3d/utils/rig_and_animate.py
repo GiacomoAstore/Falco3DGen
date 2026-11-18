@@ -10,9 +10,25 @@ import shutil
 import subprocess
 from typing import Dict, Optional
 
+from pixal3d.rigging.skeleton_graph import (
+    MECANIM_REQUIRED_SET,
+    SkeletonGraph,
+    from_humanoid_joints_dict,
+)
 
-VALID_RIG_TYPES = ("auto", "humanoid", "prop")
-VALID_ANIMATIONS = ("walk", "run", "idle", "jump", "wave", "spin")
+VALID_RIG_TYPES = ("auto", "humanoid", "generic", "manual", "prop")
+VALID_ANIMATIONS = (
+    "idle",
+    "walk",
+    "run",
+    "jump",
+    "crouch",
+    "combat",
+    "wave",
+    "spin",
+    "all_standard",
+    "none",
+)
 
 
 def find_blender_executable() -> Optional[str]:
@@ -50,19 +66,212 @@ def run_rig_and_animate(
     force_humanoid: Optional[bool] = None,
     anim_params: Optional[Dict] = None,
     rebake_only: bool = False,
+    joints_graph: Optional[Dict] = None,
+    template_type: Optional[str] = None,
+    joints_origin: Optional[str] = None,
+    stop_on_editor_required: bool = False,
+    use_procedural_fallback: bool = False,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
-    if force_humanoid is True:
+    if rig_type not in VALID_RIG_TYPES:
+        if force_humanoid is True:
+            rig_type = "humanoid"
+        elif force_humanoid is False:
+            rig_type = "prop"
+        else:
+            raise ValueError(f"Unsupported rig_type '{rig_type}'. Must be one of {VALID_RIG_TYPES}.")
+
+    if force_humanoid is True and rig_type not in ("humanoid", "generic", "manual"):
         rig_type = "humanoid"
-    elif force_humanoid is False:
+    elif force_humanoid is False and rig_type not in ("generic", "manual", "auto"):
         rig_type = "prop"
 
-    if rig_type not in VALID_RIG_TYPES:
-        raise ValueError(f"Unsupported rig_type '{rig_type}'. Must be one of {VALID_RIG_TYPES}.")
     if animation not in VALID_ANIMATIONS:
         raise ValueError(f"Unsupported animation '{animation}'. Must be one of {VALID_ANIMATIONS}.")
     if not os.path.isfile(input_glb):
         raise FileNotFoundError(f"Input GLB does not exist: {input_glb}")
+
+    os.makedirs(output_dir, exist_ok=True)
+
+    # 1. Resolve Joints Graph / AI Morphology & Riggability Router
+    morphology_info = {}
+    resolved_rig_type = "generic" if rig_type in ("generic", "manual") else rig_type
+    resolved_origin = joints_origin or ("manuale" if rig_type == "manual" else "auto")
+    resolved_template = template_type or ("humanoid" if resolved_rig_type == "humanoid" else "prop")
+    confidence = 1.0
+    quality_gate_passed = True
+    fallback_reason = None
+    requires_skeleton_editor = False
+    suggested_template = resolved_template
+    graph_obj: Optional[SkeletonGraph] = None
+
+    if joints_graph is not None:
+        graph_obj = SkeletonGraph.from_dict(joints_graph, default_rig_type=resolved_rig_type)
+        val_res = graph_obj.validate()
+        if not val_res["valid"]:
+            raise ValueError(f"Invalid skeleton graph: {'; '.join(val_res['errors'])}")
+        resolved_rig_type = graph_obj.rig_type
+        if resolved_rig_type == "humanoid":
+            bone_names = {b.name for b in graph_obj.bones}
+            if not MECANIM_REQUIRED_SET.issubset(bone_names):
+                resolved_rig_type = "generic"
+                graph_obj.rig_type = "generic"
+                fallback_reason = "Ossa Mecanim mancanti: esportato come scheletro Generic."
+                quality_gate_passed = False
+        resolved_origin = joints_origin or graph_obj.joints_origin or "manuale"
+        resolved_template = template_type or graph_obj.template_type
+        confidence = float(graph_obj.confidence)
+        if graph_obj.fallback_reason:
+            fallback_reason = graph_obj.fallback_reason
+        morphology_info = {
+            "branch": "manual_graph",
+            "policy": f"user_graph_{resolved_rig_type}",
+            "reason": fallback_reason or f"Grafo giunti fornito ({resolved_origin}, {len(graph_obj.bones)} ossa).",
+            "can_rig": resolved_rig_type != "prop",
+            "suggested_template": resolved_template,
+            "quality_gate_passed": quality_gate_passed,
+            "requires_skeleton_editor": False,
+        }
+    elif rig_type == "humanoid":
+        resolved_rig_type = "humanoid"
+        resolved_template = template_type or "humanoid"
+        try:
+            from pixal3d.rigging import estimate_humanoid_joints
+            engine_res = estimate_humanoid_joints(input_glb)
+            if joints_data is None:
+                joints_data = engine_res.get("joints")
+            riggability = engine_res.get("riggability", {})
+            confidence = float(engine_res.get("confidence", riggability.get("confidence", 0.9)))
+            quality_gate_passed = bool(riggability.get("quality_gate_passed", True))
+            fallback_reason = riggability.get("fallback_reason")
+            if engine_res.get("joints_graph"):
+                graph_obj = SkeletonGraph.from_dict(engine_res["joints_graph"], default_rig_type="humanoid")
+                graph_obj.rig_type = "humanoid"
+                graph_obj.joints_origin = resolved_origin
+        except Exception as exc:
+            print(f"[Rig & Animate] Joint estimation note: {exc}")
+        morphology_info = {
+            "branch": "forced_humanoid",
+            "policy": "user_override_humanoid",
+            "reason": "Modalità Umanoide selezionata dall'utente: scheletro Mecanim a 19 ossa.",
+            "can_rig": True,
+            "suggested_template": "humanoid",
+            "quality_gate_passed": quality_gate_passed,
+            "requires_skeleton_editor": False,
+        }
+    elif rig_type == "prop":
+        resolved_rig_type = "prop"
+        resolved_template = "prop"
+        quality_gate_passed = True
+        morphology_info = {
+            "branch": "c",
+            "policy": "user_override_prop",
+            "reason": "Modalità Prop selezionata: oggetto rigido con solo Root/Pivot senza deformazione.",
+            "can_rig": False,
+            "suggested_template": "prop",
+            "quality_gate_passed": True,
+            "requires_skeleton_editor": False,
+        }
+    elif rig_type in ("generic", "manual"):
+        resolved_rig_type = "generic"
+        resolved_template = template_type or "generic_tree"
+        if joints_data:
+            graph_obj = SkeletonGraph.from_dict({"joints": joints_data}, default_rig_type="generic")
+            graph_obj.rig_type = "generic"
+            graph_obj.template_type = resolved_template
+            graph_obj.joints_origin = resolved_origin
+        else:
+            # Auto-propose a template graph from mesh before launching Blender
+            try:
+                from pixal3d.rigging import estimate_humanoid_joints
+                engine_res = estimate_humanoid_joints(input_glb)
+                confidence = float(engine_res.get("confidence", 0.7))
+                riggability = engine_res.get("riggability", {})
+                suggested_template = template_type or riggability.get("suggested_template", "generic_tree")
+                resolved_template = suggested_template
+                if engine_res.get("joints_graph"):
+                    graph_obj = SkeletonGraph.from_dict(engine_res["joints_graph"], default_rig_type="generic")
+                    graph_obj.rig_type = "generic"
+                    graph_obj.template_type = resolved_template
+                    graph_obj.joints_origin = resolved_origin
+            except Exception as exc:
+                print(f"[Rig & Animate] Generic graph estimation note: {exc}")
+        morphology_info = {
+            "branch": "manual_generic",
+            "policy": f"user_{rig_type}",
+            "reason": f"Scheletro Generic ({resolved_template}) abilitato per creatura/modello custom.",
+            "can_rig": True,
+            "suggested_template": resolved_template,
+            "quality_gate_passed": True,
+            "requires_skeleton_editor": False,
+        }
+    elif rig_type == "auto":
+        try:
+            from pixal3d.rigging import estimate_humanoid_joints
+            engine_res = estimate_humanoid_joints(input_glb)
+            riggability = engine_res.get("riggability", {})
+            can_rig = bool(riggability.get("can_rig", False))
+            branch = riggability.get("branch", "c")
+            suggested_template = riggability.get("suggested_template", "prop")
+            resolved_rig_type = riggability.get(
+                "resolved_rig_type",
+                "humanoid" if (can_rig and branch in ("a", "b")) else "prop",
+            )
+            quality_gate_passed = bool(riggability.get("quality_gate_passed", True))
+            fallback_reason = riggability.get("fallback_reason")
+            requires_skeleton_editor = bool(riggability.get("requires_skeleton_editor", False))
+            confidence = float(engine_res.get("confidence", riggability.get("confidence", 0.8)))
+            resolved_template = suggested_template
+
+            morphology_info = {
+                "branch": branch,
+                "policy": riggability.get("policy", ""),
+                "reason": riggability.get("reason", ""),
+                "can_rig": can_rig,
+                "pinned_limbs": riggability.get("pinned_limbs", []),
+                "num_primary_limbs": riggability.get("num_primary_limbs", 0),
+                "suggested_template": suggested_template,
+                "quality_gate_passed": quality_gate_passed,
+                "requires_skeleton_editor": requires_skeleton_editor,
+            }
+
+            if engine_res.get("joints_graph"):
+                graph_obj = SkeletonGraph.from_dict(engine_res["joints_graph"], default_rig_type=resolved_rig_type)
+            if joints_data is None and resolved_rig_type in ("humanoid", "generic"):
+                joints_data = engine_res.get("joints")
+        except Exception as exc:
+            print(f"[Rig & Animate] Auto-detection note: {exc}. Defaulting to humanoid.")
+            resolved_rig_type = "humanoid"
+            resolved_template = "humanoid"
+            quality_gate_passed = False
+            fallback_reason = f"Fallback auto-detection: {exc}"
+
+    if stop_on_editor_required and rig_type == "auto" and requires_skeleton_editor:
+        return {
+            "requires_skeleton_editor": True,
+            "rig_type": rig_type,
+            "resolved_rig_type": resolved_rig_type,
+            "template_type": resolved_template,
+            "suggested_template": suggested_template,
+            "joints_origin": resolved_origin,
+            "confidence": round(confidence, 4),
+            "quality_gate_passed": quality_gate_passed,
+            "fallback_reason": fallback_reason or morphology_info.get("reason"),
+            "joints_graph": graph_obj.to_dict() if graph_obj is not None else None,
+            "morphology_detection": morphology_info,
+            "manifest_data": {
+                "rig_type": rig_type,
+                "resolved_rig_type": resolved_rig_type,
+                "template_type": resolved_template,
+                "joints_origin": resolved_origin,
+                "confidence": round(confidence, 4),
+                "quality_gate_passed": quality_gate_passed,
+                "fallback_reason": fallback_reason or morphology_info.get("reason"),
+                "requires_skeleton_editor": True,
+                "suggested_template": suggested_template,
+                "morphology_detection": morphology_info,
+            },
+        }
 
     blender_bin = find_blender_executable()
     if not blender_bin:
@@ -74,69 +283,35 @@ def run_rig_and_animate(
     if not os.path.isfile(pipeline_script):
         raise FileNotFoundError(f"Missing Blender pipeline script: {pipeline_script}")
 
-    os.makedirs(output_dir, exist_ok=True)
-
-    # 1. AI Morphology & Riggability Router
-    morphology_info = {}
-    resolved_rig_type = rig_type
-
-    if force_humanoid is True or rig_type == "humanoid":
-        resolved_rig_type = "humanoid"
-        morphology_info = {
-            "branch": "forced_humanoid",
-            "policy": "user_override_humanoid",
-            "reason": "Flag Umanoide abilitato dall'utente: forzata generazione e montaggio dello scheletro Mecanim a 19 ossa.",
-            "can_rig": True
-        }
-        if joints_data is None:
-            try:
-                from pixal3d.rigging import estimate_humanoid_joints
-                engine_res = estimate_humanoid_joints(input_glb)
-                joints_data = engine_res.get("joints")
-            except Exception as exc:
-                print(f"[Rig & Animate] Joint estimation note: {exc}")
-    elif force_humanoid is False or rig_type == "prop":
-        resolved_rig_type = "prop"
-        morphology_info = {
-            "branch": "c",
-            "policy": "user_override_prop",
-            "reason": "Flag Umanoide disattivato dall'utente: esportazione come oggetto rigido statico senza scheletro.",
-            "can_rig": False
-        }
-    elif rig_type == "auto":
-        try:
-            from pixal3d.rigging import estimate_humanoid_joints
-            engine_res = estimate_humanoid_joints(input_glb)
-            riggability = engine_res.get("riggability", {})
-            can_rig = bool(riggability.get("can_rig", False))
-            branch = riggability.get("branch", "c")
-            morphology_info = {
-                "branch": branch,
-                "policy": riggability.get("policy", ""),
-                "reason": riggability.get("reason", ""),
-                "can_rig": can_rig,
-                "pinned_limbs": riggability.get("pinned_limbs", []),
-                "num_primary_limbs": riggability.get("num_primary_limbs", 0),
-            }
-            if can_rig and branch in ("a", "b"):
-                resolved_rig_type = "humanoid"
-                if joints_data is None:
-                    joints_data = engine_res.get("joints")
-            else:
-                resolved_rig_type = "prop"
-        except Exception as exc:
-            print(f"[Rig & Animate] Auto-detection note: {exc}. Defaulting to humanoid.")
-            resolved_rig_type = "humanoid"
+    if graph_obj is None and joints_data and resolved_rig_type in ("humanoid", "generic"):
+        graph_obj = from_humanoid_joints_dict(
+            joints_data,
+            rig_type=resolved_rig_type,
+            joints_origin=resolved_origin,
+            confidence=confidence,
+            quality_gate_passed=quality_gate_passed,
+            fallback_reason=fallback_reason,
+        )
 
     joints_file = None
-    if joints_data and resolved_rig_type == "humanoid":
-        joints_file = os.path.join(output_dir, f"{prefix}_joints.json")
-        try:
-            with open(joints_file, "w", encoding="utf-8") as jf:
-                json.dump({"joints": joints_data}, jf, indent=2)
-        except Exception:
-            joints_file = None
+    if resolved_rig_type in ("humanoid", "generic"):
+        payload_out = None
+        if graph_obj is not None:
+            payload_out = graph_obj.to_dict()
+            if joints_data:
+                payload_out["joints"] = joints_data
+        elif joints_data:
+            payload_out = {"joints": joints_data}
 
+        if payload_out is not None:
+            joints_file = os.path.join(output_dir, f"{prefix}_joints.json")
+            try:
+                with open(joints_file, "w", encoding="utf-8") as jf:
+                    json.dump(payload_out, jf, indent=2)
+            except Exception:
+                joints_file = None
+
+    blender_rig_type = "generic" if resolved_rig_type in ("generic", "manual") else resolved_rig_type
     cmd = [
         blender_bin,
         "--background",
@@ -153,12 +328,14 @@ def run_rig_and_animate(
         "--prefix",
         prefix,
         "--rig_type",
-        resolved_rig_type,
+        blender_rig_type,
         "--animation",
         animation,
     ]
     if joints_file and os.path.isfile(joints_file):
         cmd.extend(["--joints_json", os.path.abspath(joints_file)])
+    if use_procedural_fallback:
+        cmd.append("--use_procedural_fallback")
     if anim_params:
         for p_name in ("anim_speed", "torso_dynamics", "hip_bounce", "head_stabilization", "arm_amplitude"):
             if p_name in anim_params and anim_params[p_name] is not None:
@@ -198,7 +375,22 @@ def run_rig_and_animate(
         pass
 
     manifest_data["morphology_detection"] = morphology_info
+    manifest_data["rig_type"] = rig_type
     manifest_data["resolved_rig_type"] = resolved_rig_type
+    manifest_data["template_type"] = resolved_template
+    manifest_data["suggested_template"] = suggested_template
+    manifest_data["joints_origin"] = resolved_origin
+    manifest_data["confidence"] = round(confidence, 4)
+    manifest_data["quality_gate_passed"] = bool(quality_gate_passed)
+    manifest_data["fallback_reason"] = fallback_reason
+    manifest_data["requires_skeleton_editor"] = bool(requires_skeleton_editor)
+
+    # Persist enriched metadata back into the manifest file on disk before copying
+    try:
+        with open(expected_files["manifest"], "w", encoding="utf-8") as f:
+            json.dump(manifest_data, f, indent=2)
+    except Exception:
+        pass
 
     result_paths = dict(expected_files)
     if exports_dir:
@@ -212,4 +404,6 @@ def run_rig_and_animate(
                 result_paths[key] = dst
 
     result_paths["manifest_data"] = manifest_data
+    result_paths["requires_skeleton_editor"] = False
+    result_paths["joints_graph"] = graph_obj.to_dict() if graph_obj is not None else None
     return result_paths

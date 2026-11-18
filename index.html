@@ -1096,6 +1096,15 @@
                 <div id="target-engine-desc" style="font-size: 0.72rem; color: #a5b4fc; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(99, 102, 241, 0.25); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); line-height: 1.35;">
                     ⚡ <strong>Unity Pipeline</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta il file FBX con animazione naturale biomeccanica in 1 singolo click.
                 </div>
+                <div class="input-wrapper" style="margin-top: 0.65rem;">
+                    <label style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em;">Modalità Rig (Router &amp; 1-Click)</label>
+                    <select id="rig-mode-selector" style="font-size: 0.8rem;">
+                        <option value="auto" selected>Auto (AI Router + Quality Gate)</option>
+                        <option value="humanoid">Umanoide (Mecanim 19 Ossa)</option>
+                        <option value="manual">Manuale / Creatura (Editor Scheletro)</option>
+                        <option value="prop">Prop / Oggetto Rigido (Solo Pivot)</option>
+                    </select>
+                </div>
             </div>
 
             <div class="sidebar-section">
@@ -1184,26 +1193,27 @@
             <div class="sidebar-section" id="rig-controls" style="display: none; border-top: 1px solid var(--border); padding-top: 1.25rem;">
                 <h3><i data-lucide="bone" style="width: 14px;"></i> Rigging &amp; Export (Unity / Blender)</h3>
                 
-                <!-- Flag Umanoide / Scheletro Esplicito -->
+                <!-- Flag Umanoide / Selettore Modalità Rig -->
                 <div style="margin-bottom: 0.85rem; padding: 0.75rem 0.85rem; background: rgba(99, 102, 241, 0.1); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm);">
                     <label style="display: flex; align-items: center; justify-content: space-between; font-weight: 700; font-size: 0.82rem; color: #fff; cursor: pointer; user-select: none;">
                         <span style="display: flex; align-items: center; gap: 0.4rem;">
                             <i data-lucide="user-check" style="width: 16px; height: 16px; color: var(--primary);"></i>
                             Considera come Umanoide
                         </span>
-                        <input type="checkbox" id="force-humanoid-check" checked style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">
+                        <input type="checkbox" id="force-humanoid-check" style="width: 18px; height: 18px; accent-color: var(--primary); cursor: pointer;">
                     </label>
                     <div id="humanoid-flag-hint" style="font-size: 0.73rem; color: #a5b4fc; margin-top: 0.35rem; line-height: 1.35;">
-                        ✓ <strong>Attivo (Umanoide)</strong>: Monta lo scheletro Mecanim a 19 ossa per movimenti ed animazioni Unity/Blender. Disattiva per esportare come oggetto rigido / prop senza scheletro.
+                        ⚡ <strong>Auto Router</strong>: riconosce Umanoidi, Prop o propone l'Editor Scheletro per Creature e pose complesse.
                     </div>
                 </div>
 
                 <div class="control-group">
-                    <div class="input-wrapper" style="display: none;">
-                        <label>Rig Preset</label>
+                    <div class="input-wrapper">
+                        <label>Modalità Scheletro</label>
                         <select id="rig-type">
-                            <option value="humanoid" selected>Humanoid (Unity Mecanim)</option>
-                            <option value="auto">Auto-Detect (AI Morphology)</option>
+                            <option value="auto" selected>Auto (AI Router + Quality Gate)</option>
+                            <option value="humanoid">Humanoid (Unity Mecanim 19 ossa)</option>
+                            <option value="manual">Manuale / Non-Umanoide (Generic)</option>
                             <option value="prop">Prop / Rigid Object</option>
                         </select>
                     </div>
@@ -1928,31 +1938,62 @@
             const loadMvBtn = document.getElementById('load-mv-example-btn');
             if (loadMvBtn) loadMvBtn.onclick = load4ViewExample;
 
-            // Flag Umanoide Toggle
+            // Rig Mode Selector (auto / humanoid / manual / prop) & legacy Considera come Umanoide checkbox sync
             const forceHumEl = document.getElementById('force-humanoid-check');
             const humHintEl = document.getElementById('humanoid-flag-hint');
             const animPresetEl = document.getElementById('anim-preset');
+            const rigTypeEl = document.getElementById('rig-type');
+            const sidebarRigModeEl = document.getElementById('rig-mode-selector');
+
+            window.syncRigModeUI = (mode) => {
+                const validMode = ['auto', 'humanoid', 'manual', 'prop'].includes(mode) ? mode : 'auto';
+                if (rigTypeEl) rigTypeEl.value = validMode;
+                if (sidebarRigModeEl) sidebarRigModeEl.value = validMode;
+                if (forceHumEl) forceHumEl.checked = (validMode === 'humanoid');
+                const animStudioEl = document.getElementById('animation-studio-section');
+                if (validMode === 'prop') {
+                    if (humHintEl) {
+                        humHintEl.innerHTML = "○ <strong>Prop / Oggetto Rigido</strong>: Nessuno scheletro deformante, pivot calibrato alla base per Unity e Blender.";
+                        humHintEl.style.color = "#94a3b8";
+                    }
+                    if (animPresetEl) animPresetEl.disabled = true;
+                    if (animStudioEl) animStudioEl.style.display = 'none';
+                } else if (validMode === 'humanoid') {
+                    if (humHintEl) {
+                        humHintEl.innerHTML = "✓ <strong>Forzato Umanoide (Mecanim 19)</strong>: Monta lo scheletro umanoide a 19 ossa con roll simmetrici e animazioni mocap.";
+                        humHintEl.style.color = "#a5b4fc";
+                    }
+                    if (animPresetEl) animPresetEl.disabled = false;
+                    if (animStudioEl) animStudioEl.style.display = 'flex';
+                } else if (validMode === 'manual') {
+                    if (humHintEl) {
+                        humHintEl.innerHTML = "🦴 <strong>Manuale / Creatura (Generic)</strong>: Apri e personalizza lo scheletro ad albero (quadrupede, volatile, creatura, ossa custom).";
+                        humHintEl.style.color = "#38bdf8";
+                    }
+                    if (animPresetEl) animPresetEl.disabled = false;
+                    if (animStudioEl) animStudioEl.style.display = 'flex';
+                } else {
+                    if (humHintEl) {
+                        humHintEl.innerHTML = "⚡ <strong>Auto (AI Router + Quality Gate)</strong>: Umanoide automatico se valido, Prop se oggetto rigido, altrimenti apre l'editor con template suggerito.";
+                        humHintEl.style.color = "#00ebc7";
+                    }
+                    if (animPresetEl) animPresetEl.disabled = false;
+                    if (animStudioEl) animStudioEl.style.display = 'flex';
+                }
+            };
+
             if (forceHumEl) {
                 forceHumEl.onchange = () => {
-                    if (forceHumEl.checked) {
-                        if (humHintEl) {
-                            humHintEl.innerHTML = "✓ <strong>Attivo (Umanoide)</strong>: Monta lo scheletro Mecanim a 19 ossa per movimenti ed animazioni Unity/Blender.";
-                            humHintEl.style.color = "#a5b4fc";
-                        }
-                        if (animPresetEl) animPresetEl.disabled = false;
-                        const animStudioEl = document.getElementById('animation-studio-section');
-                        if (animStudioEl) animStudioEl.style.display = 'flex';
-                    } else {
-                        if (humHintEl) {
-                            humHintEl.innerHTML = "○ <strong>Disattivato (Oggetto Rigido / Prop)</strong>: Nessuno scheletro montato, pivot calibrato alla base per Unity e Blender.";
-                            humHintEl.style.color = "#94a3b8";
-                        }
-                        if (animPresetEl) animPresetEl.disabled = true;
-                        const animStudioEl = document.getElementById('animation-studio-section');
-                        if (animStudioEl) animStudioEl.style.display = 'none';
-                    }
+                    window.syncRigModeUI(forceHumEl.checked ? 'humanoid' : 'prop');
                 };
             }
+            if (rigTypeEl) {
+                rigTypeEl.onchange = () => window.syncRigModeUI(rigTypeEl.value);
+            }
+            if (sidebarRigModeEl) {
+                sidebarRigModeEl.onchange = () => window.syncRigModeUI(sidebarRigModeEl.value);
+            }
+            window.syncRigModeUI(rigTypeEl ? rigTypeEl.value : 'auto');
 
             // Sync preset selectors
             const studioPresetEl = document.getElementById('studio-anim-preset');
@@ -2495,35 +2536,45 @@
             showToast("Parametri biomeccanici ripristinati a 1.0x (Standard)");
         }
 
-        async function startRigAndAnimate() {
+        async function startRigAndAnimate(options = {}) {
             if (!extractedGlbPath) {
                 showToast("Extract a 3D GLB mesh first.");
-                return;
+                return null;
             }
-            const forceHumanoidCheck = document.getElementById('force-humanoid-check');
-            const forceHumanoid = forceHumanoidCheck ? forceHumanoidCheck.checked : true;
-            const rigType = forceHumanoid ? 'humanoid' : 'prop';
+            const rigType = document.getElementById('rig-type')?.value || document.getElementById('rig-mode-selector')?.value || 'auto';
             const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'walk';
             const animParams = getAnimationParams();
             const rigBtn = document.getElementById('rig-btn');
-            rigBtn.disabled = true;
+            if (rigBtn) rigBtn.disabled = true;
             showLoading();
             try {
+                const bodyPayload = {
+                    glb_path: extractedGlbPath,
+                    rig_type: rigType,
+                    animation: animation,
+                    anim_params: animParams,
+                    stop_on_editor_required: Boolean(options.stopOnEditorRequired)
+                };
+                if (rigType === 'humanoid') bodyPayload.force_humanoid = true;
+                else if (rigType === 'prop') bodyPayload.force_humanoid = false;
+
                 const resp = await fetch('/api/rig_animate_export', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        glb_path: extractedGlbPath,
-                        rig_type: rigType,
-                        force_humanoid: forceHumanoid,
-                        animation: animation,
-                        anim_params: animParams
-                    })
+                    body: JSON.stringify(bodyPayload)
                 });
                 const data = await resp.json();
                 if (!resp.ok || data.error) {
                     throw new Error(data.error || 'Blender rigging failed');
                 }
+                if (data.requires_skeleton_editor) {
+                    setStep(3);
+                    const tpl = data.suggested_template || 'quadruped';
+                    const reason = data.fallback_reason || 'Modello non umanoide o quality gate non superato';
+                    showToast(`⚠️ 1-Click fermato: ${reason}. Template suggerito: ${tpl}.`);
+                    return data;
+                }
+
                 rigExports = data;
                 const viewer = resetModelViewer();
                 viewer.setAttribute('autoplay', '');
@@ -2532,18 +2583,22 @@
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 let rigMsg = "Animated GLB, Unity FBX & Blender BLEND ready!";
-                if (data.resolved_rig_type === 'prop' || !forceHumanoid) {
+                if (data.resolved_rig_type === 'prop') {
                     rigMsg = "Oggetto Rigido / Prop: asset statico Unity FBX & Blender BLEND pronto!";
+                } else if (data.resolved_rig_type === 'generic') {
+                    rigMsg = `Scheletro Generic (${data.template_type || 'custom'}) esportato con successo!`;
                 } else {
                     rigMsg = "Umanoide Confermato: Scheletro Mecanim a 19 Ossa montato con successo!";
                 }
                 showToast(rigMsg);
+                return data;
             } catch (err) {
                 console.error(err);
                 showToast(err.message || "Rigging failed.");
+                return null;
             } finally {
                 hideLoading();
-                rigBtn.disabled = false;
+                if (rigBtn) rigBtn.disabled = false;
             }
         }
 
@@ -2553,8 +2608,8 @@
                 showToast("Carica o genera prima un modello 3D.");
                 return;
             }
-            const forceHumanoidCheck = document.getElementById('force-humanoid-check');
-            const forceHumanoid = forceHumanoidCheck ? forceHumanoidCheck.checked : true;
+            const rigType = document.getElementById('rig-type')?.value || 'humanoid';
+            const resolvedType = rigType === 'manual' ? 'generic' : (rigType === 'prop' ? 'prop' : 'humanoid');
             const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'walk';
             const animParams = getAnimationParams();
             const rebakeBtn = document.getElementById('rebake-anim-btn');
@@ -2569,7 +2624,7 @@
                         glb_path: targetGlb,
                         animation: animation,
                         anim_params: animParams,
-                        force_humanoid: forceHumanoid
+                        rig_type: resolvedType
                     })
                 });
                 const data = await resp.json();
@@ -2584,7 +2639,7 @@
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 const dt = ((performance.now() - t0) / 1000).toFixed(1);
-                showToast(`Animazione biomeccanica '${animation}' ricalcolata in ${dt}s!`);
+                showToast(`Animazione '${animation}' ricalcolata in ${dt}s!`);
             } catch (err) {
                 console.error(err);
                 showToast(err.message || "Re-bake animazione fallito.");
@@ -2603,7 +2658,6 @@
             const badge = document.getElementById('active-target-badge');
             const desc = document.getElementById('target-engine-desc');
             const decimSlider = document.getElementById('decimation');
-            const humCheck = document.getElementById('force-humanoid-check');
 
             if (target === 'unity') {
                 if (unityCard) unityCard.classList.add('active');
@@ -2615,9 +2669,8 @@
                     badge.style.borderColor = "rgba(0, 235, 199, 0.35)";
                 }
                 if (desc) {
-                    desc.innerHTML = `⚡ <strong>Unity Pipeline</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta il file FBX con animazione naturale biomeccanica in 1 singolo click.`;
+                    desc.innerHTML = `⚡ <strong>Unity Pipeline</strong>: Genera la mesh, verifica il rig (Umanoide/Prop) ed esporta l'FBX. Se è una creatura/non-umanoide apre l'Editor Scheletro.`;
                 }
-                if (humCheck) humCheck.checked = true;
                 if (decimSlider) {
                     decimSlider.value = 250000;
                     window.updateVal('decimation');
@@ -2632,15 +2685,13 @@
                     badge.style.borderColor = "rgba(249, 115, 22, 0.35)";
                 }
                 if (desc) {
-                    desc.innerHTML = `🎨 <strong>Blender Studio Pipeline</strong>: Genera la mesh ad alta fedeltà, monta l'armature nativa con pesi di deformazione ed esporta il file .blend in 1 singolo click.`;
+                    desc.innerHTML = `🎨 <strong>Blender Studio Pipeline</strong>: Mesh ad alta fedeltà ed armature editabile in .blend (stop automatico su editor se non umanoide).`;
                 }
-                if (humCheck) humCheck.checked = true;
                 if (decimSlider) {
                     decimSlider.value = 1000000;
                     window.updateVal('decimation');
                 }
             }
-            if (humCheck) humCheck.dispatchEvent(new Event('change'));
         };
 
         window.applyPromptChip = (chipKey) => {
@@ -2689,9 +2740,13 @@
                     throw new Error("Estrazione mesh GLB non completata.");
                 }
 
-                // Phase 3: Rig and export
-                showToast(`[3/3] Rigging biomeccanico ed export per ${targetLabel}...`);
-                await startRigAndAnimate();
+                // Phase 3: Rig and export (stops and opens editor if router says non-humanoid / quality gate failed)
+                showToast(`[3/3] Analisi morfologia e rigging per ${targetLabel}...`);
+                const rigRes = await startRigAndAnimate({ stopOnEditorRequired: true });
+                if (rigRes && rigRes.requires_skeleton_editor) {
+                    showToast(`⚠️ Flusso 1-Click fermato: ${rigRes.fallback_reason || 'richiesto Editor Scheletro'}`);
+                    return;
+                }
 
                 // Phase 4: Download trigger & celebration
                 if (rigExports) {

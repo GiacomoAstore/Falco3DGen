@@ -10,6 +10,7 @@ from .extremity_classifier import ExtremityClassifier
 from .joint_estimator import JointEstimator
 from .sdf_clamping import SDFClamper
 from .riggability_checker import RiggabilityChecker
+from .skeleton_graph import SkeletonGraph, build_prop_graph, from_humanoid_joints_dict
 
 class RiggingEngineV2:
     def __init__(self, config: RiggingV2Config = None):
@@ -57,7 +58,8 @@ class RiggingEngineV2:
         clamped_data = self.clamper.clamp_joints(
             raw_joints_data["joints"], skeleton_data["mesh_work"], skeleton_data["height"]
         )
-        
+        clamped_data["confidences"] = dict(raw_joints_data.get("confidences", {}))
+
         # 5. Riggability check (branch a, b, c, or ambiguous)
         riggability = self.checker.check(classification, clamped_data, skeleton_data)
 
@@ -77,12 +79,48 @@ class RiggingEngineV2:
             if is_pinned:
                 confidences[k] = 0.30
 
+        suggested_template = riggability.get("suggested_template", "humanoid")
+        resolved_rig_type = riggability.get("resolved_rig_type", "humanoid" if riggability.get("can_rig") else "prop")
+        quality_gate_passed = bool(riggability.get("quality_gate_passed", False))
+        fallback_reason = riggability.get("fallback_reason")
+        confidence_score = float(riggability.get("confidence", float(np.mean(list(confidences.values()))) if confidences else 0.5))
+        facing_axis = skeleton_data.get("facing_axis", "-Y")
+
+        if resolved_rig_type == "prop" and suggested_template == "prop":
+            graph = build_prop_graph(
+                skeleton_data["bounds"],
+                joints_origin="auto",
+                confidence=confidence_score,
+            )
+        else:
+            graph = from_humanoid_joints_dict(
+                clamped_data["joints"],
+                height=skeleton_data["height"],
+                bounds=skeleton_data["bounds"],
+                rig_type=resolved_rig_type if resolved_rig_type in ("humanoid", "generic") else "humanoid",
+                joints_origin="auto",
+                confidence=confidence_score,
+                quality_gate_passed=quality_gate_passed,
+                fallback_reason=fallback_reason,
+                facing_axis=facing_axis,
+            )
+            graph.template_type = suggested_template
+
         t1 = time.perf_counter()
         mem_end = process.memory_info().rss / (1024 * 1024)
 
         return {
             "joints": clamped_data["joints"],
             "raw_joints": clamped_data["raw_joints"],
+            "joints_graph": graph.to_dict(),
+            "rig_type": resolved_rig_type,
+            "suggested_template": suggested_template,
+            "joints_origin": "auto",
+            "confidence": round(confidence_score, 4),
+            "quality_gate_passed": quality_gate_passed,
+            "fallback_reason": fallback_reason,
+            "requires_skeleton_editor": bool(riggability.get("requires_skeleton_editor", False)),
+            "facing_axis": facing_axis,
             "confidences": confidences,
             "pinned_mask": pinned_mask,
             "refinement_applied": raw_joints_data.get("refinement_applied", {}),

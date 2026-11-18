@@ -652,14 +652,23 @@ async def api_rig_animate_export(request: Request):
         return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
-    rig_type = payload.get("rig_type", "auto")
-    animation = payload.get("animation", "walk")
     force_humanoid = payload.get("force_humanoid", None)
+    rig_type = payload.get("rig_type")
+    if not rig_type:
+        if force_humanoid is True:
+            rig_type = "humanoid"
+        elif force_humanoid is False:
+            rig_type = "prop"
+        else:
+            rig_type = "auto"
+
+    animation = payload.get("animation", "walk")
     anim_params = payload.get("anim_params", None)
-    if force_humanoid is True:
-        rig_type = "humanoid"
-    elif force_humanoid is False:
-        rig_type = "prop"
+    joints_graph = payload.get("joints_graph", None)
+    template_type = payload.get("template_type", None)
+    joints_origin = payload.get("joints_origin", None)
+    stop_on_editor_required = bool(payload.get("stop_on_editor_required", False))
+    use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
 
     try:
         input_glb = _resolve_glb_input(glb_ref)
@@ -677,28 +686,62 @@ async def api_rig_animate_export(request: Request):
             prefix=job_prefix,
             rig_type=rig_type,
             animation=animation,
-            force_humanoid=force_humanoid,
+            force_humanoid=force_humanoid if "rig_type" not in payload else None,
             anim_params=anim_params,
+            joints_graph=joints_graph,
+            template_type=template_type,
+            joints_origin=joints_origin,
+            stop_on_editor_required=stop_on_editor_required,
+            use_procedural_fallback=use_procedural_fallback,
         )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     except FileNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
 
     manifest_data = res.get("manifest_data", {})
+    if res.get("requires_skeleton_editor"):
+        return JSONResponse({
+            "requires_skeleton_editor": True,
+            "animated_glb_url": None,
+            "unity_fbx_url": None,
+            "blender_blend_url": None,
+            "manifest_url": None,
+            "manifest": manifest_data,
+            "morphology_detection": manifest_data.get("morphology_detection", {}),
+            "rig_type": rig_type,
+            "resolved_rig_type": res.get("resolved_rig_type", "generic"),
+            "suggested_template": res.get("suggested_template", "quadruped"),
+            "joints_origin": res.get("joints_origin", "auto"),
+            "confidence": res.get("confidence", 0.0),
+            "quality_gate_passed": res.get("quality_gate_passed", False),
+            "fallback_reason": res.get("fallback_reason"),
+            "joints_graph": res.get("joints_graph"),
+        })
+
     return JSONResponse({
+        "requires_skeleton_editor": False,
         "animated_glb_url": f"/exports/{os.path.basename(res['animated_glb'])}",
         "unity_fbx_url": f"/exports/{os.path.basename(res['unity_fbx'])}",
         "blender_blend_url": f"/exports/{os.path.basename(res['blender_blend'])}",
         "manifest_url": f"/exports/{os.path.basename(res['manifest'])}",
         "manifest": manifest_data,
         "morphology_detection": manifest_data.get("morphology_detection", {}),
+        "rig_type": rig_type,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
+        "template_type": manifest_data.get("template_type"),
+        "joints_origin": manifest_data.get("joints_origin", "auto"),
+        "confidence": manifest_data.get("confidence", 1.0),
+        "quality_gate_passed": manifest_data.get("quality_gate_passed", True),
+        "fallback_reason": manifest_data.get("fallback_reason"),
+        "joints_graph": res.get("joints_graph"),
     })
 
 @app.post("/api/rebake_animation")
 async def api_rebake_animation(request: Request):
-    """Re-bake animation on an existing rigged GLB or mesh using biometric animation engine."""
+    """Re-bake animation on an existing rigged GLB or mesh using mocap/biomechanical engine."""
     try:
         payload = await request.json()
     except Exception:
@@ -707,8 +750,12 @@ async def api_rebake_animation(request: Request):
     glb_ref = payload.get("glb_path") or ""
     animation = payload.get("animation", "walk")
     anim_params = payload.get("anim_params", {})
-    force_humanoid = payload.get("force_humanoid", True)
-    rig_type = "humanoid" if force_humanoid else payload.get("rig_type", "humanoid")
+    force_humanoid = payload.get("force_humanoid", None)
+    rig_type = payload.get("rig_type")
+    if not rig_type:
+        rig_type = "prop" if force_humanoid is False else "humanoid"
+    template_type = payload.get("template_type")
+    use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
 
     try:
         input_glb = _resolve_glb_input(glb_ref)
@@ -726,10 +773,14 @@ async def api_rebake_animation(request: Request):
             prefix=job_prefix,
             rig_type=rig_type,
             animation=animation,
-            force_humanoid=force_humanoid,
+            force_humanoid=force_humanoid if "rig_type" not in payload else None,
             anim_params=anim_params,
+            template_type=template_type,
+            use_procedural_fallback=use_procedural_fallback,
             rebake_only=True,
         )
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
     except FileNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception as exc:

@@ -23,8 +23,8 @@ from mathutils import Vector
 from mathutils.geometry import intersect_point_line
 
 
-ANIMATION_PRESETS = ("walk", "run", "idle", "jump", "wave", "spin", "combat")
-RIG_TYPES = ("humanoid", "prop")
+ANIMATION_PRESETS = ("idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin", "all_standard", "none")
+RIG_TYPES = ("humanoid", "generic", "prop")
 
 
 def parse_args():
@@ -40,13 +40,14 @@ def parse_args():
     parser.add_argument("--prefix", default="pixal3d_asset", help="Output filename prefix")
     parser.add_argument("--rig_type", choices=RIG_TYPES, default="humanoid", help="Armature preset")
     parser.add_argument("--animation", choices=ANIMATION_PRESETS, default="walk", help="Animation preset")
-    parser.add_argument("--joints_json", default=None, help="Optional path to computed 3D joints JSON")
+    parser.add_argument("--joints_json", default=None, help="Optional path to computed 3D joints/graph JSON")
     parser.add_argument("--anim_speed", type=float, default=1.0, help="Animation speed multiplier")
     parser.add_argument("--torso_dynamics", type=float, default=1.0, help="Torso & spine counter-rotation dynamics")
     parser.add_argument("--hip_bounce", type=float, default=1.0, help="Hip bounce & lateral sway dynamics")
     parser.add_argument("--head_stabilization", type=float, default=1.0, help="Head stabilization & gaze tracking")
     parser.add_argument("--arm_amplitude", type=float, default=1.0, help="Arm swing arc amplitude multiplier")
     parser.add_argument("--rebake_only", action="store_true", help="Only re-bake animation on an existing rigged GLB")
+    parser.add_argument("--use_procedural_fallback", action="store_true", help="Use legacy procedural animator fallback")
     return parser.parse_args(argv)
 
 
@@ -893,20 +894,70 @@ def main():
             print(f"[Blender Rig] Fast rebake fallback due to error: {exc}")
             reset_scene()
 
-    target_height = 1.80 if args.rig_type == "humanoid" else 1.00
+    target_height = 1.80 if args.rig_type == "humanoid" else (1.40 if args.rig_type == "generic" else 1.00)
     mesh_obj, bounds = import_and_prepare_mesh(args.input_glb, target_height=target_height)
 
     joints_dict = None
+    joints_graph_data = None
     if getattr(args, "joints_json", None) and os.path.isfile(args.joints_json):
         try:
             with open(args.joints_json, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
-                joints_dict = loaded.get("joints", loaded)
-                print(f"[Blender Rig] Loaded {len(joints_dict)} computed joints from {args.joints_json}")
+                if isinstance(loaded, dict) and isinstance(loaded.get("bones"), list):
+                    joints_graph_data = loaded
+                    joints_dict = loaded.get("joints") or {
+                        b["name"]: b["head"] for b in loaded["bones"]
+                    }
+                    print(f"[Blender Rig] Loaded v2 joints graph ({len(loaded['bones'])} bones) from {args.joints_json}")
+                else:
+                    joints_dict = loaded.get("joints", loaded)
+                    print(f"[Blender Rig] Loaded {len(joints_dict)} computed joints from {args.joints_json}")
         except Exception as exc:
             print(f"[Blender Rig] Warning: failed to load joints JSON ({exc})")
 
-    if args.rig_type == "humanoid":
+    if args.rig_type == "generic" and joints_graph_data is not None:
+        # Build arbitrary graph armature dynamically from v2 bones list
+        meta = bounds.get("transform_meta", {})
+        cx = meta.get("center_x", 0.0)
+        cy = meta.get("center_y", 0.0)
+        min_z = meta.get("min_z", 0.0)
+        sc = meta.get("scale", 1.0)
+        arm_data = bpy.data.armatures.new("Pixal3D_Generic_Data")
+        arm_obj = bpy.data.objects.new("Pixal3D_Armature", arm_data)
+        bpy.context.scene.collection.objects.link(arm_obj)
+        set_active_single(arm_obj)
+        bpy.ops.object.mode_set(mode="EDIT")
+        try:
+            bones_list = joints_graph_data["bones"]
+            by_name = {b["name"]: b for b in bones_list}
+            created_set = set()
+
+            def _ensure_bone(bname):
+                if bname in created_set:
+                    return
+                b = by_name[bname]
+                pname = b.get("parent")
+                if pname and pname in by_name and pname not in created_set:
+                    _ensure_bone(pname)
+                h_vec = Vector(((b["head"][0] - cx) * sc, (b["head"][1] - cy) * sc, (b["head"][2] - min_z) * sc))
+                t_vec = Vector(((b["tail"][0] - cx) * sc, (b["tail"][1] - cy) * sc, (b["tail"][2] - min_z) * sc))
+                eb = _add_edit_bone(
+                    arm_data,
+                    bname,
+                    h_vec,
+                    t_vec,
+                    parent_name=pname if (pname and pname in created_set) else None,
+                    connect=bool(b.get("connect", False)) and (pname in created_set),
+                    roll_target=(0.0, -1.0, 0.0),
+                )
+                eb.use_deform = bool(b.get("deform", True))
+                created_set.add(bname)
+
+            for b_item in bones_list:
+                _ensure_bone(b_item["name"])
+        finally:
+            bpy.ops.object.mode_set(mode="OBJECT")
+    elif args.rig_type in ("humanoid", "generic"):
         arm_obj = build_humanoid_armature(mesh_obj, bounds, joints_dict=joints_dict)
     else:
         arm_obj = build_prop_armature(bounds)
