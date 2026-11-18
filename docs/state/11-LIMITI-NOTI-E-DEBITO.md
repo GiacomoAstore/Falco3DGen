@@ -1,29 +1,38 @@
 # 11. Limiti Noti, Debito Tecnico e Rischi di Sistema
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+**Data Snapshot**: 18 Novembre 2026 | **Branch**: `feat/skeleton-animation-studio-v2`
 
 ---
 
 ## 1. Catalogo Sistematico dei Bug Noti e Stato di Risoluzione
 
 ### Bug 1: Inversione dell'Asse Frontale (+Y vs -Y)
-- **Descrizione**: La pipeline Neurale (MoGe-2 + Trellis DiT) genera mesh dove il volto del soggetto è orientato lungo il semiasse positivo $+Y$, mentre lo script di rig e le convenzioni di esportazione assumono che il fronte guardi verso $-Y$ ([ADR-05](file:///c:/Users/Utente/Downloads/Pixal3D/docs/plans/rigging-v2.md#L60)).
-- **Stato**: **RISOLTO** per il rigger con il passaggio delle coordinate tridimensionali calcolate sub-voxel da `RiggingEngineV2` (`--joints_json`), che orienta ciascun osso esattamente in accordo con la geometria reale della mesh.
+- **Stato**: **RISOLTO (Fase 2 / `ADR-002`)** — Rilevamento geometrico puro (`detect_facing_direction_vertices`) e normalizzazione globale a `-Y` forward in `import_and_prepare_mesh` e `skeleton_templates.py`.
 
-### Bug 2: Cross-Bleeding dei Pesi su Arti Flessi
-- **Descrizione**: Quando il soggetto presentava braccia flesse (es. mano sul fianco), il rigger legacy assegnava pesi significativi dei vertici del torace alle ossa dell'avambraccio.
-- **Stato**: **RISOLTO** tramite mascheratura Zero-Bleed in `assign_analytical_weights()` ([blender_rig_pipeline.py:340](file:///c:/Users/Utente/Downloads/Pixal3D/pixal3d/utils/blender_rig_pipeline.py#L340)): i vertici appartenenti al cilindro centrale del busto sono schermati da qualsiasi influenza delle ossa delle braccia.
+### Bug 2: Cross-Bleeding dei Pesi, Vertici Non Pesati e Strappi su UV Seam
+- **Stato**: **RISOLTO (Fasi 2 & 4)** — Sostituito il fallback euclideo con `assign_defensive_geodesic_weights` agnostico ai nomi delle ossa, saldatura preventiva dei vertici coincidenti (`weld_inv`), barriere mediali/bilaterali e copertura garantita del `100%` dei vertici (`weighted_verts < len(verts)` in `skin_mesh_to_armature`).
 
 ### Bug 3: Accumulo Incontrollato di Cache su Disco e Memoria VRAM
-- **Descrizione**: L'elaborazione di più sessioni produceva decine di file di rendering e cartelle temporanee `rig_*` che saturavano il disco del container e frammentavano la memoria CUDA.
-- **Stato**: **RISOLTO** tramite `purge_system_cache()` in `app.py`, endpoint `POST /api/clean_cache`, `GET /api/cache_status` e pulsante dedicato `#btn-clear-cache` nell'interfaccia utente.
+- **Stato**: **RISOLTO** tramite `purge_system_cache()` in `app.py`, endpoint `POST /api/clean_cache` e `#btn-clear-cache`.
 
-### Bug 4: Blocco Text-to-Image su Crediti HuggingFace Esauriti (HTTP 402)
-- **Descrizione**: La richiesta di generazione immagine da prompt testuale ricadeva su un endpoint HF Inference a pagamento richiedente crediti di calcolo.
-- **Stato**: **RISOLTO** tramite catena multi-provider gratuita (Pollinations Flux, Turbo, Default) con gestione difensiva del cooldown e auto-retry su rate limit.
+### Bug 4: Roll L/R Asimmetrici e Gomiti A-Pose in Retargeting
+- **Stato**: **RISOLTO (Fasi 2 & 3)** — Roll deterministico specchiato in `_compute_stable_roll_target`, trasferimento rest-pose compensato in `mocap_retargeter.py` e propagazione gerarchica degli angoli relativi di gomito e polso.
 
 ---
 
-## 2. Valori Hardcoded Critici nel Codice
+## 1b. Elementi Fuori Perimetro & Sviluppi Futuri Segnalati (18 Novembre 2026)
+
+1. **Verifica Unity Editor (`NON VERIFICATO`)**:
+   - Unity Editor non è installato in questo ambiente. La verifica su Avatar `Humanoid`, `Generic` Root Bone, `crouch`/`all_standard` e `Pixal3DAssetPostprocessor.cs` è demandata alla checklist [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
+2. **UniRig (Proposta Post-Fase 4 — Fuori Perimetro)**:
+   - Può essere valutato in futuro esclusivamente come *suggeritore opzionale* di scheletri su GPU per creature atipiche in coda all'editor manuale; richiede VRAM dedicata e verifica preventiva delle licenze dei checkpoint prima di qualsiasi rilascio commerciale.
+3. **Licenze Modelli Neurali (DINOv3 & RMBG-2.0 — Invariati)**:
+   - La pipeline neurale di generazione mesh non è stata modificata: `DINOv3` e `RMBG-2.0` mantengono le rispettive licenze non commerciali originarie.
+4. **Ollama Clip Selector (Proposta Post-Fase 3 — Fuori Perimetro)**:
+   - Eventuale traduzione semantica da prompt utente alla scelta automatica della clip mocap/generica è lasciata fuori perimetro e attivabile in seguito senza modificare il core di rigging.
+
+---
+
+## 2. Valori Hardcoded Critici nel Codice (Storico)
 
 | File e Riga | Valore Hardcoded | Significato / Scopo | Rischio / Impatto Tecnico |
 | :--- | :--- | :--- | :--- |

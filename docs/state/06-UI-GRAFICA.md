@@ -1,46 +1,49 @@
 # 06. Interfaccia Grafica Web (UI)
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+**Data Snapshot**: 18 Novembre 2026 | **Branch**: `feat/skeleton-animation-studio-v2`
 
 ---
 
 ## 1. Architettura dell'Interfaccia Web (`index.html`)
 
-L'interfaccia utente è una Single Page Application (SPA) realizzata in HTML5, CSS3 moderno e Vanilla JavaScript, integrata con il client Gradio (`@gradio/client`) e servita direttamente da FastAPI via `GET /` ([app.py:484](file:///c:/Users/Utente/Downloads/Pixal3D/app.py#L484)).
+L'interfaccia utente è una Single Page Application (SPA) servita da FastAPI (`GET /`) in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), integrata con `@gradio/client` e Google `<model-viewer>` v4.0.0.
 
-### Struttura a Pannelli e Navigazione
-Il layout principale è diviso orizzontalmente in due blocchi:
-1. **Sidebar di Configurazione Sinistra** (`.sidebar`, larghezza fissa `380px`): contiene il logo, i selettori di risoluzione/seed/FOV, i parametri avanzati espandibili a fisarmonica, i controlli di rig e i pulsanti di download export.
-2. **Main Content Destro** (`.main-content`): ospita la barra di navigazione a step in alto (`#step-1: Input Studio`, `#step-2: Multi-View`, `#step-3: 3D Studio & Export`) e tre pannelli a visibilità alternata (`.panel.active`):
-   - **Pannello 1 (`#panel-1`)**: Studio di acquisizione input con tab alternativi per upload immagine 2D singola, prompt text-to-image e carosello orizzontale di campioni/modelli preesistenti.
-   - **Pannello 2 (`#panel-2`)**: Viewport 3D interattivo PBR basato sul web component Google `<model-viewer>` con overlay dei controlli di visualizzazione (wireframe, reset camera).
-   - **Pannello 3 (`#panel-3`)**: Griglia di acquisizione prospettica per multi-view (frontale, retro, sinistra, destra).
-
----
-
-## 2. Flusso Utente Reale (1-Click vs Manuale Step-by-Step)
-
-### A. Flusso Semplificato "1-Click Direct Pipeline" (Novità)
-1. **Caricamento Pagina**: Il browser contatta `http://localhost:7860`. Lo script contatta `/app_config` aggiornando la pill di stato `#server-status-pill` (`AI Ready | Blender Ready`). Viene invocato `/api/models` per popolare il carosello orizzontale in basso con i file `.glb` già estratti.
-2. **Definizione Input**: L'utente trascina un'immagine (o seleziona un prompt tramite le inspiration chips es. `⚔️ Cyber Knight`).
-3. **Selezione Target Engine**: L'utente seleziona il target desiderato nel dock rapido (`#target-card-unity` per Unity 3D Mecanim FBX o `#target-card-blender` per Blender Studio .blend con armature).
-4. **1-Click Generation & Export**:
-   - L'utente clicca il pulsante **`⚡ 1-Click Unity Model (.fbx)`** (`#oneclick-unity-btn` o `#studio-oneclick-unity-btn`) oppure **`⚡ 1-Click Blender (.blend)`** (`#oneclick-blender-btn` o `#studio-oneclick-blender-btn`).
-   - Il frontend orchestra automaticamente senza ulteriori click:
-     - Generazione latente 3D (`generate_3d`)
-     - Estrazione mesh GLB decimata (`extract_glb_api`)
-     - Auto-rigging e animazione biomeccanica in Blender (`/api/rig_animate_export`)
-     - Visualizzazione immediata in `<model-viewer>` e trigger automatico del download del file `.fbx` o `.blend`.
-   - **Totale click richiesti**: **1 SINGOLO CLICK**.
-
-### B. Flusso Manuale Step-by-Step (Preservato al 100%)
-1. L'utente clicca `#generate-btn` ("Start Generation") -> calcolo viste e turntable nello Step 2.
-2. Nello Step 2, clicca `#extract-btn` ("Extract Mesh") -> estrazione GLB e passaggio allo Step 3.
-3. Nello Step 3, clicca `#rig-btn` ("Auto-Rig & Animate") -> generazione scheletro Mecanim e animazione.
-4. Clicca `#download-fbx-btn`, `#download-blend-btn` o `#download-anim-glb-btn` per il download manuale.
+### Navigazione Principale a 2 Modalità
+Nell'header superiore convivono gli indicatori di step (`#step-1`, `#step-2`, `#step-3`) e il selettore a 2 modalità:
+1. **`1. Crea Modello 3D`** (`#mode-tab-generate`):
+   - **Sidebar Sinistra**: selettore target Engine (`#target-card-unity`, `#target-card-blender`), selettore modalità rig (`#rig-mode-selector`: `auto`, `humanoid`, `manual`, `prop`), Base Settings, Render Mode, Advanced Engine, **1-Click Pipeline** (`#oneclick-unity-btn`, `#oneclick-blender-btn`).
+   - **Pannello 1 (`#panel-1`)**: Multi-View Perspective Studio a 4 viste (`#slot-front/right/back/left` + Angle Radar HUD + Text-to-3D + Galleria modelli `/api/models`).
+   - **Pannello 2 (`#panel-2`)**: Turntable preview multi-angolo e `#extract-btn`.
+2. **`2. Skeleton & Animation Studio`** (`#mode-tab-skeleton-studio`, usa `#panel-3`):
+   - Utilizzabile sia al termine di una generazione 3D sia **standalone** caricando un `.glb` dal PC (`#studio-upload-glb-btn` -> `POST /api/upload_glb`) o dalla galleria.
+   - **Top HUD (`#skeleton-editor-hud`)**: scelta template (`#skeleton-template-select`: `auto`, `humanoid`, `quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`), `#propose-skeleton-btn`, toggle `#skel-overlay-toggle-check`, simmetria `#skel-symmetry-check`, placement su mesh `#skel-surface-place-check` (usa `viewer.positionAndNormalFromPoint` + `POST /api/skeleton/clamp_point`), badge integrità live (`#skel-validation-badge`) e banner di fallback (`#skel-fallback-banner`).
+   - **Overlay Interattivo SVG (`#skeleton-canvas-overlay`)**: sincronizzato a `camera-change` di `<model-viewer>`, disegna le ossa colorate per lato (`left`/`right`/`center`/selezionato) e consente il trascinamento diretto dei giunti nello spazio camera.
+   - **Toolbar Strutturale (`#skeleton-structural-toolbar`)**: selezione osso (`#skel-selected-bone`), `+ Figlio`, `÷ Dividi`, `+ Catena`, `Elimina Osso` (riassegnazione figli), `Elimina Ramo`, `Rinomina`, `Cambia padre`, `Undo`, `Redo`, `Reset Template`.
+   - **Controlli Animazione Dinamici (`#rig-controls`, `#anim-preset`, `#studio-anim-preset`)**:
+     - Per **Umanoidi**: `idle`, `walk`, `run`, `jump`, **`crouch`**, **`all_standard`** (5 clip NLA), `combat`, `wave`, `spin`, `none` + opzione `#procedural-fallback-check`.
+     - Per **Non-Umanoidi (`generic`)**: disabilita le clip umane lasciando coerenti `none`, `idle`, `walk`, `run`, `jump`.
 
 ---
 
-## 3. Tema Grafico e Stile Visivo (Glassmorphic)
+## 2. Flusso 1-Click vs Editor Automatico
+
+1. Avvio 1-Click su modello **Umanoide valido** o **Prop**: genera mesh, estrae GLB, rigga/anima e abilita subito `.fbx`/`.blend`/`.glb`.
+2. Avvio 1-Click su modello **Non-Umanoide**, **Ambiguo** o con **Quality Gate fallito**: `stop_on_editor_required` arresta l'export automatico, apre lo **Skeleton & Animation Studio** precaricando il template suggerito (`quadruped`, `bird`, ecc.) e mostra `#skel-fallback-banner`.
+
+---
+
+## 3. Schermate Live Verificate in Google Chrome (18 Novembre 2026)
+
+Acquisite tramite `tests/test_chrome_studio_e2e.js` su `http://localhost:7860` (`0` eccezioni JS):
+- `docs/state/screenshots/01_4view_studio_ready.png`: Dashboard rinnovata con 2-Mode Switcher, Dock Unity/Blender, `#rig-mode-selector` e 4-View Studio pronto (`4 / 4 ANGLES (360°)`).
+- `docs/state/screenshots/02_extracted_3d_model.png`: Modello 3D estratto in `<model-viewer>`.
+- `docs/state/screenshots/03_studio_humanoid_skeleton_overlay.png`: Skeleton & Animation Studio con overlay SVG 19 ossa su umanoide A-pose (`19 ossa | HUMANOID | OK`).
+- `docs/state/screenshots/04_humanoid_crouch_animated.png`: Export animato `crouch` via retargeting mocap senza artefatti di skinning.
+- `docs/state/screenshots/05_quadruped_template_overlay.png`: Upload `.glb` quadrupede con template `quadruped` auto-proposto (`21 ossa | GENERIC | OK`).
+- `docs/state/screenshots/06_quadruped_walk_animated.png`: Export `walk` morfologico su quadrupede modificato a `24 ossa`.
+
+---
+
+## 4. Tema Grafico e Stile Visivo (Glassmorphic)
 
 - **Palette Cromatica Principale**:
   - Sfondo primario (`--bg`): `#0b0f1a` (Dark Obsidian Navy).
@@ -53,7 +56,7 @@ Il layout principale è diviso orizzontalmente in due blocchi:
 
 ---
 
-## 4. Integrazione 3D Viewer (`<model-viewer>`)
+## 5. Integrazione 3D Viewer (`<model-viewer>`)
 
 Il viewport 3D sfrutta la libreria standard Google `<model-viewer>` v4.0.0 (`index.html:1234`):
 - **Controlli**: `camera-controls`, `auto-rotate` disattivabile, zoom con rotella mouse e pan con tasto destro.
@@ -62,7 +65,7 @@ Il viewport 3D sfrutta la libreria standard Google `<model-viewer>` v4.0.0 (`ind
 
 ---
 
-## 5. Feedback Utente, Toast e Progress Bar
+## 6. Feedback Utente, Toast e Progress Bar
 
 - **Toast System**: Implementato tramite `#toast` (`index.html:1310`), elemento fisso a scomparsa (`bottom: 2rem; right: 2rem; display: none;`) con timeout di 3000 ms.
 - **Progress Bar**: `#gen-progress-fill` e testo `#gen-stage-label` aggiornati a intervalli regolari (polling 600 ms) via chiamate HTTP a `GET /progress`.
@@ -70,7 +73,7 @@ Il viewport 3D sfrutta la libreria standard Google `<model-viewer>` v4.0.0 (`ind
 
 ---
 
-## 6. Documentazione delle Schermate Acquisite
+## 6b. Archivio Storico Schermate Precedenti (17 Novembre 2026)
 
 Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono state acquisite tramite Chrome headless a risoluzione standard 1920x1080.
 

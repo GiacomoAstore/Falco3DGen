@@ -5,6 +5,29 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fasi 1–5: Skeleton & Animation Studio v2, Mocap Retargeting, Skinning Geodetico e Editor Non-Umanoidi - 2026-11-18
+### Aggiunto
+- **Contratto `SkeletonGraph` v2.0 & Manifest Arricchito (`pixal3d/rigging/skeleton_graph.py`)**:
+  - Formato a grafo con numero variabile di ossa (`id`, `name`, `parent`, `head`, `tail`, `source_type`, `role`, `side`), operazioni strutturali complete (`move_joint`, `add_child_bone`, `subdivide_bone`, `add_chain`, `remove_bone` single/branch, `rename_bone`, `reparent_bone`), Undo/Redo, validazione topologica in tempo reale e downgrade automatico da `humanoid` a `generic` se viene rimossa/rinominata un'ossa Mecanim obbligatoria.
+  - Manifest estesi con `rig_type`, `resolved_rig_type`, `template_type`, `joints_origin` (`auto`/`manuale`/`auto+corretto`), `confidence`, `quality_gate_passed`, `fallback_reason`, `animation_source`.
+- **Qualità Scheletro Umanoide & Skinning Difensivo Geodetico (`pixal3d/utils/blender_rig_pipeline.py`)**:
+  - Roll e assi locali specchiati L/R (`max_mirror_err_m = 0.0m`, `leg_foot_dot >= 0.9999` su 5 fixture umanoidi).
+  - Normalizzazione globale `+Y -> -Y` in `import_and_prepare_mesh` e `ADR-002` (ibrido rest-pose + fallback manuale).
+  - Skinning difensivo geodetico/topologico agnostico ai nomi delle ossa con **saldatura spaziale dei vertici coincidenti (`weld_inv`)** su spigoli/UV seam, barriere mediali/bilaterali per arto, max 4 influenze e normalizzazione esatta (`0.0%` bleed su torso/controlaterale across synthetic + 22-bone skeletons e `dual_leg <= 0.659%` su `real_fixture_paperino` 203k vertici).
+- **Libreria Mocap Locale BVH, Retargeting & Animazioni Generic (`assets/mocap/`, `pixal3d/utils/mocap_retargeter.py`)**:
+  - 8 clip `.bvh` canoniche loopable a 30 FPS (`idle`, `walk`, `run`, `jump`, **`crouch`**, `combat`, `wave`, `spin`) + `index.json` con audit licenze esplicito (`CC0-1.0 / CMU Public Domain` ridistribuibili; Mixamo marcato esplicitamente non ridistribuibile, supportato solo per clip locali utente via alias `mixamorig:*`).
+  - Retargeting Blender con compensazione esatta della rest-pose e trasferimento gerarchico gomito/polso per evitare compenetrazioni su A-pose; pacchetto multi-clip **`all_standard`** (5 NLA tracks Unity/Blender) e modalità **`none`** (bind pose pulita). Motore procedurale legacy mantenuto dietro flag `--use_procedural_fallback`.
+  - Motore di animazione morfologico `_animate_generic_skeleton` guidato da `role`/`side` per quadrupedi, volatili, serpenti/pesci e creature custom (`none`, `idle`, `walk`, `run`, `jump`).
+- **Template Non-Umanoidi, Endpoint Editor & Rinnovo UI Skeleton & Animation Studio (`pixal3d/rigging/skeleton_templates.py`, `app.py`, `index.html`)**:
+  - 6 template morfologici (`humanoid`, `quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) con auto-fit su curve skeleton + bounding box fallback + `SDFClamper`.
+  - Nuovi endpoint `POST /api/skeleton/propose`, `POST /api/skeleton/edit`, `POST /api/skeleton/clamp_point`, `POST /api/upload_glb`, `GET /api/mocap/library`.
+  - UI rinnovata a 2 modalità (`1. Crea Modello 3D` e `2. Skeleton & Animation Studio` standalone/inline), overlay SVG 3D->2D sincronizzato con `<model-viewer>`, drag giunti con simmetria X, click superficie SDF (`positionAndNormalFromPoint`), toolbar strutturale e Undo/Redo.
+  - Verificato end-to-end in Google Chrome reale (`tests/test_chrome_studio_e2e.js`: 7/7 step PASSED con 0 errori JS, screenshot `01..06` in `docs/state/screenshots/`).
+- **Documentazione & Unity Checklist (`docs/state/UNITY-CHECKLIST.md`)**:
+  - Checklist manuale Unity Humanoid/Generic + script `Pixal3DAssetPostprocessor.cs` (marcato **`NON VERIFICATO`** in assenza di Unity Editor locale).
+
+---
+
 ## [Unreleased] - Riorganizzazione Maschera Iniziale UI Cyber-Studio 2.0 & Workflow 1-Click Unity/Blender, Animation Studio Biomeccanico - 2026-11-17
 ### Aggiunto
 - **Riorganizzazione Maschera Iniziale (UI) & Workflow 1-Click per Unity3D e Blender**:

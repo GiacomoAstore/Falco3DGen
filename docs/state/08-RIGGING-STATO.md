@@ -85,21 +85,28 @@ Tutti gli ADR sono documentati formalmente in [docs/plans/rigging-v2.md](file://
 
 ---
 
-## 5. Problemi Aperti e Criticità Residue
+## 5. Stato Attuale Risolto (Fasi 1–4 Completate, 18 Novembre 2026)
 
-1. **Incoerenza Orientamento Frontale (ADR-03/05 vs Mesh Reali)**:
-   - ADR-05 stabilisce che la camera osserva da $-Y$ verso $+Y$, con il fronte del personaggio rivolto verso $-Y$.
-   - La generazione reale su vista singola (`real_fixture_paperino.glb`) posiziona il volto e il becco del personaggio rivolti verso $+Y$, con la mano protesa a $+Y$. Ne consegue un disallineamento di 180° tra le convenzioni documentate e l'output della pipeline Neurale.
-2. **Skinning V2 Non Sviluppato (Fase 3 Assente)**:
-   - Sebbene i giunti V2 siano calcolati con precisione millimetrica, non esiste codice per collegare i vertici della mesh alle ossa nel modulo V2. Il sistema in produzione continua a fare affidamento esclusivo sul rigger legacy di Blender.
-3. **Bleed dei Pesi nel Rigger Legacy**:
-   - Sul rigger legacy attualmente attivo, il cross-bleeding dei pesi arto-torace su braccia flesse raggiunge il 34% ([tests/baseline_rigging_report.json](file:///c:/Users/Utente/Downloads/Pixal3D/tests/baseline_rigging_report.json)), deformando il modello durante le animazioni.
-4. **Assenza di Normalizzazione Posa a T-Pose per Unity**:
-   - Se un personaggio viene generato in A-pose o con le braccia flesse, il rigger legacy esporta l'armatura direttamente nella bind pose asimmetrica. Unity Mecanim richiede una T-pose canonica per mappare l'Avatar Humanoid senza distorsioni.
+Le criticità storiche riportate sopra sono state risolte e verificate sui test headless Blender/unittest e live Chrome:
+
+1. **Orientamento Frontale `+Y/-Y` (`ADR-002`)**:
+   - `curve_skeleton.py` (`detect_facing_direction_vertices`) e `blender_rig_pipeline.py` (`import_and_prepare_mesh`) rilevano in geometria pura le mesh rivolte a `+Y` (es. `real_fixture_paperino.glb`) e le normalizzano a `-Y` forward con rotazione di 180° su $Z$ prima del binding e dell'export FBX Unity.
+2. **Roll e Assi Locali Specchiati (`_compute_stable_roll_target`, `apply_mirrored_pose_rotation`)**:
+   - Allineamento deterministico degli assi locali per arti L/R, spine e piedi (`max_mirror_err_m = 0.0m`, `leg_foot_dot >= 0.9999` su 5 archetipi umanoidi).
+3. **Skinning Difensivo Geodetico Topologico (`assign_defensive_geodesic_weights`)**:
+   - Supporto a numero variabile di ossa (`SkeletonGraph` v2.0, nessun nome fisso richiesto nello skinning), saldatura spaziale preventiva dei vertici coincidenti (`weld_inv`) su spigoli/UV seam, barriere mediali tronco-braccio e controlaterali L/R, max 4 influenze normalizzate.
+   - Metriche verificate (`tests/test_phase2_humanoid_quality.py`): `0` vertici senza peso, `0.0%` strict/torso/contra bleed su 5 fixture sintetiche e custom 22 ossa; su `real_fixture_paperino` (203k vertici) `0.0%` torso/contra bleed, `dual_leg <= 0.659%` e `max_edge_stretch <= 5.366`.
+   - `skin_mesh_to_armature()` forza il solver geodetico anche quando `ARMATURE_AUTO` lascia vertici scoperti (`weighted_verts < len(verts)`).
+4. **Mocap Retargeting Umanoidi & 6 Template Non-Umanoidi**:
+   - Umanoidi animati tramite clip `.bvh` locali in `assets/mocap/` (`CC0-1.0 / CMU Public Domain`) con rest-pose compensation e trasferimento gerarchico gomito (`pixal3d/utils/mocap_retargeter.py`), incluse **`crouch`** e **`all_standard`** (5 NLA tracks); motore procedurale conservato dietro `--use_procedural_fallback`.
+   - Non-umanoidi (`generic`): 6 template morfologici in `pixal3d/rigging/skeleton_templates.py` con fitting curve skeleton + clamping SDF, editing strutturale completo nell'UI e locomozione morfologica dedicata in `_animate_generic_skeleton`.
+
+### Cosa Resta Non Verificato Localmente
+- **Importazione in Unity Editor**: checklist e `Pixal3DAssetPostprocessor.cs` documentati in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) (`NON VERIFICATO` per assenza di Unity Editor locale).
 
 ---
 
-## 6. Motore di Animazione Biomeccanico & Animation Studio (2026-11-17)
+## 6. Motore di Animazione & Animation Studio (Aggiornato 2026-11-18)
 
 Per risolvere la rigidità da busto e testa bloccati segnalata dagli utenti, è stato introdotto il motore di animazione biomeccanico avanzato in `pixal3d/utils/blender_rig_pipeline.py`:
 
