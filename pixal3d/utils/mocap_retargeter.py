@@ -745,12 +745,13 @@ def _retarget_single_clip_to_action(
         ys0 = (rs0 @ Vector((0.0, 1.0, 0.0))).normalized()
         yt0 = (rt0 @ Vector((0.0, 1.0, 0.0))).normalized()
         ang = ys0.angle(yt0, 0.0)
-        # If upper arm / lower arm bind pose already slopes significantly downward (e.g. A-pose 35 deg),
-        # blend toward absolute world target direction instead of stacking full T-pose drop delta.
+        # If upper arm bind pose already slopes significantly downward (e.g. A-pose 35 deg),
+        # align UpperArm cleanly to BVH target world direction without extra torso-clipping drop,
+        # and propagate only hierarchical bend deltas down to LowerArm/Hand.
         if "UpperArm" in t_name and ang > 0.25:
-            arm_pose_blend[s_name] = min(1.0, (ang - 0.15) / 0.70)
-        elif "LowerArm" in t_name and ang > 0.35:
-            arm_pose_blend[s_name] = min(0.85, (ang - 0.25) / 0.80)
+            arm_pose_blend[s_name] = min(1.0, (ang - 0.15) / 0.40)
+        elif ("LowerArm" in t_name or "Hand" in t_name):
+            arm_pose_blend[s_name] = -1.0  # Sentinel: derive from parent target world delta + source joint hinge
         else:
             arm_pose_blend[s_name] = 0.0
 
@@ -813,6 +814,8 @@ def _retarget_single_clip_to_action(
             # Transfer rotations in hierarchy order (roots first, children follow)
             # Order preserved by arm_obj.data.bones topological traversal
             tgt_world_out: Dict[str, Matrix] = {}
+            src_world_deltas: Dict[str, Matrix] = {}
+            tgt_world_deltas: Dict[str, Matrix] = {}
             for tb in arm_obj.data.bones:
                 t_name = tb.name
                 s_name = next((sk for sk, tk in bone_map.items() if tk == t_name), None)
@@ -826,19 +829,25 @@ def _retarget_single_clip_to_action(
 
                 # Exact rest-pose world transfer: R_delta * R_T0
                 delta_w = rsf @ rs0.inverted()
+                src_world_deltas[s_name] = delta_w
 
-                # Check A-pose compensation on UpperArm/LowerArm so already-lowered arms don't clip into torso
+                p_name = tb.parent.name if tb.parent else None
+                p_s_name = next((sk for sk, tk in bone_map.items() if tk == p_name), None) if p_name else None
+
+                # Check A-pose compensation on UpperArm + hierarchical elbow/wrist hinge transfer
                 blend_abs = arm_pose_blend.get(s_name, 0.0)
                 if blend_abs > 0.0:
                     ysf = (rsf @ Vector((0.0, 1.0, 0.0))).normalized()
                     yt0 = (rt0 @ Vector((0.0, 1.0, 0.0))).normalized()
-                    # Shortest rotation bringing target's bind direction to clip's world direction
                     q_align = yt0.rotation_difference(ysf)
                     r_abs_world = q_align.to_matrix() @ rt0
                     q_rel = (delta_w @ rt0).to_quaternion()
                     q_abs = r_abs_world.to_quaternion()
                     r_target_world = q_rel.slerp(q_abs, blend_abs).to_matrix()
-                    # Normalize amplitude relative to target rest pose if arm_mult != 1.0
+                    eff_mult = arm_mult
+                elif blend_abs < 0.0 and p_s_name and p_s_name in src_world_deltas and p_name in tgt_world_deltas:
+                    hinge_world = delta_w @ src_world_deltas[p_s_name].inverted()
+                    r_target_world = (hinge_world @ tgt_world_deltas[p_name]) @ rt0
                     eff_mult = arm_mult
                 else:
                     r_target_world = delta_w @ rt0
@@ -852,9 +861,9 @@ def _retarget_single_clip_to_action(
                         eff_mult = 1.0
 
                 tgt_world_out[t_name] = r_target_world
+                tgt_world_deltas[t_name] = r_target_world @ rt0.inverted()
 
                 # Parent world rotation in target armature
-                p_name = tb.parent.name if tb.parent else None
                 if p_name and p_name in tgt_world_out:
                     p_world = tgt_world_out[p_name]
                     p_rest = (arm_w3 @ tb.parent.matrix_local.to_3x3()).normalized()

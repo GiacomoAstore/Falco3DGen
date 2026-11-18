@@ -1,0 +1,427 @@
+const { spawn } = require('child_process');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const PORT = 9226;
+const TARGET_URL = "http://localhost:7860";
+const REPO_ROOT = path.resolve(__dirname, "..");
+const SHOTS_DIR = path.join(REPO_ROOT, "docs", "state", "screenshots");
+
+function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function fetchJson(url) {
+    return new Promise((resolve, reject) => {
+        http.get(url, (res) => {
+            let data = '';
+            res.on('data', (chunk) => (data += chunk));
+            res.on('end', () => {
+                try {
+                    resolve(JSON.parse(data));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        }).on('error', reject);
+    });
+}
+
+class CDPClient {
+    constructor(wsUrl) {
+        this.wsUrl = wsUrl;
+        this.ws = null;
+        this.nextId = 1;
+        this.callbacks = new Map();
+        this.exceptions = [];
+        this.consoleErrors = [];
+    }
+
+    async connect() {
+        this.ws = new WebSocket(this.wsUrl);
+        await new Promise((resolve, reject) => {
+            this.ws.onopen = resolve;
+            this.ws.onerror = reject;
+        });
+
+        this.ws.onmessage = (event) => {
+            const msg = JSON.parse(event.data);
+            if (msg.id && this.callbacks.has(msg.id)) {
+                const { resolve, reject } = this.callbacks.get(msg.id);
+                this.callbacks.delete(msg.id);
+                if (msg.error) {
+                    reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+                } else {
+                    resolve(msg.result);
+                }
+            } else if (msg.method === "Runtime.exceptionThrown") {
+                this.exceptions.push(msg.params);
+            } else if (msg.method === "Log.entryAdded" && msg.params?.entry?.level === "error") {
+                this.consoleErrors.push(msg.params.entry);
+            }
+        };
+    }
+
+    send(method, params = {}) {
+        return new Promise((resolve, reject) => {
+            const id = this.nextId++;
+            this.callbacks.set(id, { resolve, reject });
+            this.ws.send(JSON.stringify({ id, method, params }));
+        });
+    }
+
+    async eval(expr) {
+        const res = await this.send("Runtime.evaluate", {
+            expression: expr,
+            returnByValue: true,
+            awaitPromise: true,
+        });
+        if (res.exceptionDetails) {
+            throw new Error(`JS Eval error: ${JSON.stringify(res.exceptionDetails)}`);
+        }
+        return res.result?.value;
+    }
+
+    async screenshot(filename) {
+        fs.mkdirSync(SHOTS_DIR, { recursive: true });
+        const out = await this.send("Page.captureScreenshot", { format: "png" });
+        const outPath = path.join(SHOTS_DIR, filename);
+        fs.writeFileSync(outPath, Buffer.from(out.data, "base64"));
+        console.log(`   [Screenshot] Saved ${outPath}`);
+        return outPath;
+    }
+
+    async uploadFile(selector, filePath) {
+        const doc = await this.send("DOM.getDocument", { depth: -1 });
+        const node = await this.send("DOM.querySelector", {
+            nodeId: doc.root.nodeId,
+            selector: selector,
+        });
+        if (!node || !node.nodeId) {
+            throw new Error(`Selector not found for file upload: ${selector}`);
+        }
+        await this.send("DOM.setFileInputFiles", {
+            nodeId: node.nodeId,
+            files: [filePath],
+        });
+    }
+
+    close() {
+        if (this.ws) this.ws.close();
+    }
+}
+
+function assert(cond, msg) {
+    if (!cond) throw new Error(`ASSERTION FAILED: ${msg}`);
+}
+
+async function runChromeE2E() {
+    fs.mkdirSync(SHOTS_DIR, { recursive: true });
+    const profile = path.join(os.tmpdir(), "falco3d_chrome_e2e_" + Date.now());
+    console.log(`[1/7] Launching Google Chrome on port ${PORT} -> ${TARGET_URL}`);
+
+    const chromeProc = spawn(
+        CHROME_PATH,
+        [
+            `--remote-debugging-port=${PORT}`,
+            `--remote-allow-origins=*`,
+            `--user-data-dir=${profile}`,
+            `--no-first-run`,
+            `--no-default-browser-check`,
+            `--window-size=1600,980`,
+            TARGET_URL,
+        ],
+        { stdio: "ignore" }
+    );
+
+    let client = null;
+    try {
+        let targets = null;
+        for (let i = 0; i < 30; i++) {
+            try {
+                targets = await fetchJson(`http://127.0.0.1:${PORT}/json`);
+                if (Array.isArray(targets) && targets.some((t) => t.type === "page")) break;
+            } catch (e) {}
+            await delay(400);
+        }
+        const page = (targets || []).find((t) => t.type === "page" && t.url.includes("localhost:7860")) || (targets || []).find((t) => t.type === "page");
+        assert(page && page.webSocketDebuggerUrl, "Could not connect to Chrome CDP page");
+
+        client = new CDPClient(page.webSocketDebuggerUrl);
+        await client.connect();
+        await client.send("Page.enable");
+        await client.send("Runtime.enable");
+        await client.send("Log.enable");
+        await client.send("DOM.enable");
+        await client.send("Emulation.setDeviceMetricsOverride", {
+            width: 1600,
+            height: 980,
+            deviceScaleFactor: 1,
+            mobile: false,
+        });
+
+        // Step 1: Engine status & renewed UI layout (wait for init() + Gradio Client.connect + loadSamples)
+        console.log("[2/7] Checking #server-status-pill, branding, 2-mode tabs, and gallery...");
+        let pillInfo = null;
+        let uiCheck = null;
+        for (let i = 0; i < 40; i++) {
+            pillInfo = await client.eval(`(() => {
+                const p = document.getElementById('server-status-pill');
+                return p ? { text: p.textContent.trim(), color: getComputedStyle(p).color } : null;
+            })()`);
+            uiCheck = await client.eval(`(() => ({
+                title: document.title,
+                logo: !!document.getElementById('falcon-logo'),
+                tabGen: !!document.getElementById('mode-tab-generate'),
+                tabStudio: !!document.getElementById('mode-tab-skeleton-studio'),
+                rigModeSel: [...(document.getElementById('rig-mode-selector')?.options || [])].map(o => o.value),
+                galleryCount: document.querySelectorAll('#examples-grid .example-item').length,
+            }))()`);
+            if (pillInfo && pillInfo.text.includes("AI Ready | Blender Ready") && uiCheck.galleryCount > 0) break;
+            if (client.exceptions.length > 0) {
+                throw new Error(`Early JS exception during page init: ${JSON.stringify(client.exceptions)}`);
+            }
+            await delay(500);
+        }
+        assert(pillInfo && pillInfo.text.includes("AI Ready | Blender Ready"), `Unexpected status pill: ${JSON.stringify(pillInfo)}`);
+        assert(uiCheck.logo && uiCheck.tabGen && uiCheck.tabStudio, `Missing header UI elements: ${JSON.stringify(uiCheck)}`);
+        assert(uiCheck.rigModeSel.includes("humanoid") && uiCheck.rigModeSel.includes("manual") && uiCheck.rigModeSel.includes("prop"), `Missing rig modes: ${uiCheck.rigModeSel}`);
+        assert(uiCheck.galleryCount > 0, `Gallery is empty. Exceptions=${JSON.stringify(client.exceptions)} Console=${JSON.stringify(client.consoleErrors)}`);
+        console.log(`   PASS: ${pillInfo.text} | Gallery items: ${uiCheck.galleryCount}`);
+
+        const fastStudio = process.argv.includes("--fast-studio");
+
+        // Step 2: 4-View Studio generation & extraction flow
+        console.log("[3/7] Testing 4-View Studio (Load 4-View -> Generate -> Extract GLB)...");
+        await client.eval(`document.getElementById('load-mv-example-btn-top').click()`);
+        let radar = null;
+        for (let i = 0; i < 60; i++) {
+            radar = await client.eval(`(() => {
+                const slots = ['front', 'right', 'back', 'left'];
+                const ok = slots.every(s => document.getElementById('slot-' + s)?.classList.contains('has-image'));
+                const txt = document.getElementById('radar-status-text')?.textContent.trim() || '';
+                const genOk = !document.getElementById('generate-btn').disabled;
+                return { ok, txt, genOk };
+            })()`);
+            if (radar.ok && radar.txt.includes("4 / 4 ANGLES") && radar.genOk) break;
+            await delay(1000);
+        }
+        assert(radar && radar.ok && radar.genOk, `4-View load timeout: ${JSON.stringify(radar)}`);
+        await client.screenshot("01_4view_studio_ready.png");
+
+        if (fastStudio) {
+            console.log("   [--fast-studio] Loading existing Cyclops 3D model from gallery instead of repeating 4-min diffusion...");
+            await client.eval(`(() => {
+                const cards = [...document.querySelectorAll('#examples-grid .example-item')];
+                const glbCard = cards.find(c => (c.title || '').includes('result_') && (c.title || '').includes('.glb')) || cards[0];
+                if (glbCard) glbCard.click();
+            })()`);
+            await delay(1500);
+            await client.screenshot("02_extracted_3d_model.png");
+        } else {
+            await client.eval(`document.getElementById('generate-btn').click()`);
+            let step2Ok = false;
+            for (let i = 0; i < 360; i++) {
+                const st = await client.eval(`(() => ({
+                    p2: document.getElementById('panel-2')?.classList.contains('active'),
+                    frames: document.querySelectorAll('#frame-container .preview-frame').length,
+                    extVis: getComputedStyle(document.getElementById('extract-btn')).display !== 'none'
+                }))()`);
+                if (st.p2 && st.frames >= 8 && st.extVis) {
+                    step2Ok = true;
+                    break;
+                }
+                if (i % 15 === 0) console.log(`   ... generating 3D latent (${i}s)...`);
+                await delay(1000);
+            }
+            assert(step2Ok, "Step 2 turntable generation failed/timed out");
+
+            await client.eval(`document.getElementById('extract-btn').click()`);
+            let step3Info = null;
+            for (let i = 0; i < 240; i++) {
+                const st = await client.eval(`(() => ({
+                    p3: document.getElementById('panel-3')?.classList.contains('active'),
+                    src: document.getElementById('main-3d-viewer')?.src || '',
+                    rigVis: getComputedStyle(document.getElementById('rig-controls')).display !== 'none'
+                }))()`);
+                if (st.p3 && st.src && st.rigVis) {
+                    step3Info = st;
+                    break;
+                }
+                if (i % 15 === 0) console.log(`   ... extracting GLB (${i}s)...`);
+                await delay(1000);
+            }
+            assert(step3Info && step3Info.src, "Step 3 GLB extraction failed");
+            await delay(1200);
+            await client.screenshot("02_extracted_3d_model.png");
+            console.log(`   PASS: Generated & extracted ${step3Info.src}`);
+        }
+
+        // Step 3: Skeleton & Animation Studio -> AI check on Cyclops -> Upload Humanoid GLB -> +Chain/Undo/Redo -> Crouch Mocap
+        console.log("[4/7] Testing Skeleton & Animation Studio (AI Cyclops check -> Humanoid overlay, +Chain/Undo/Redo, Crouch Mocap)...");
+        await client.eval(`document.getElementById('mode-tab-skeleton-studio').click()`);
+        let bustAutoBadge = '';
+        for (let i = 0; i < 30; i++) {
+            bustAutoBadge = await client.eval(`document.getElementById('skel-validation-badge')?.textContent || ''`);
+            if (bustAutoBadge && !bustAutoBadge.includes('non caricato')) break;
+            await delay(400);
+        }
+        console.log(`   Info: 4-View Cyclops Bust auto-proposal badge = "${bustAutoBadge}"`);
+
+        const humanPath = path.join(REPO_ROOT, "tests", "fixtures", "fixture_canonical_apose.glb");
+        assert(fs.existsSync(humanPath), `Missing humanoid fixture: ${humanPath}`);
+        await client.eval(`document.getElementById('skeleton-template-select').value = 'auto';`);
+        await client.uploadFile("#studio-upload-glb-input", humanPath);
+
+        let skelReady = null;
+        for (let i = 0; i < 40; i++) {
+            skelReady = await client.eval(`(() => {
+                const hud = getComputedStyle(document.getElementById('skeleton-editor-hud')).display !== 'none';
+                const bar = getComputedStyle(document.getElementById('skeleton-structural-toolbar')).display !== 'none';
+                const badge = document.getElementById('skel-validation-badge')?.textContent || '';
+                const lines = document.querySelectorAll('#skeleton-canvas-overlay line').length;
+                const dots = document.querySelectorAll('#skeleton-canvas-overlay circle').length;
+                const src = document.getElementById('main-3d-viewer')?.src || '';
+                return { hud, bar, badge, lines, dots, src };
+            })()`);
+            if (skelReady.hud && skelReady.bar && skelReady.badge.includes("19 ossa") && skelReady.badge.includes("HUMANOID") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15 && skelReady.dots >= 15) break;
+            await delay(500);
+        }
+        assert(skelReady && skelReady.badge.includes("19 ossa") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15, `Humanoid skeleton overlay not ready: ${JSON.stringify(skelReady)}`);
+        await delay(800);
+        await client.screenshot("03_studio_humanoid_skeleton_overlay.png");
+        console.log(`   PASS: Skeleton overlay drawn (${skelReady.lines} bones, badge: "${skelReady.badge}")`);
+
+        // Structural edit test: +Catena -> Undo -> Redo -> Undo
+        const beforeBadge = skelReady.badge;
+        await client.eval(`document.getElementById('skel-add-chain-btn').click()`);
+        await delay(900);
+        const afterAdd = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
+        assert(afterAdd !== beforeBadge && afterAdd.includes("22 ossa"), `Expected 22 ossa after +Catena, got '${afterAdd}' (before '${beforeBadge}')`);
+
+        await client.eval(`document.getElementById('skel-undo-btn').click()`);
+        await delay(700);
+        const afterUndo = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
+        assert(afterUndo.includes("19 ossa"), `Expected 19 ossa after Undo, got '${afterUndo}'`);
+
+        await client.eval(`document.getElementById('skel-redo-btn').click()`);
+        await delay(700);
+        const afterRedo = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
+        assert(afterRedo.includes("22 ossa"), `Expected 22 ossa after Redo, got '${afterRedo}'`);
+
+        await client.eval(`document.getElementById('skel-undo-btn').click()`);
+        await delay(700);
+        console.log(`   PASS: +Catena / Undo / Redo verified (${beforeBadge} -> ${afterAdd} -> ${afterUndo} -> ${afterRedo})`);
+
+        // Run Humanoid Mocap Retargeting with Crouch animation
+        console.log("[5/7] Triggering Auto-Rig & Animate with Mocap 'crouch' via Web UI...");
+        await client.eval(`(() => {
+            window.syncRigModeUI('humanoid');
+            const sel = document.getElementById('anim-preset');
+            sel.value = 'crouch';
+            sel.dispatchEvent(new Event('change'));
+            document.getElementById('rig-btn').click();
+        })()`);
+        let humRigOk = null;
+        for (let i = 0; i < 120; i++) {
+            const st = await client.eval(`(() => ({
+                actionsVis: getComputedStyle(document.getElementById('rig-export-actions')).display !== 'none',
+                mvSrc: document.getElementById('main-3d-viewer')?.src || '',
+                toast: document.getElementById('toast')?.textContent || '',
+                fbxVis: !!document.getElementById('download-fbx-btn'),
+                blendVis: !!document.getElementById('download-blend-btn'),
+                glbVis: !!document.getElementById('download-anim-glb-btn'),
+            }))()`);
+            if (st.actionsVis && st.mvSrc.includes('_animated.glb')) {
+                humRigOk = st;
+                break;
+            }
+            await delay(1000);
+        }
+        assert(humRigOk && humRigOk.fbxVis && humRigOk.blendVis && humRigOk.glbVis, `Humanoid crouch rig timeout/failure: ${JSON.stringify(humRigOk)}`);
+        await delay(600);
+        await client.eval(`(() => { const mv = document.getElementById('main-3d-viewer'); if (mv) { mv.pause(); mv.currentTime = 1.0; } })()`);
+        await delay(300);
+        await client.screenshot("04_humanoid_crouch_animated.png");
+        await client.eval(`(() => { const mv = document.getElementById('main-3d-viewer'); if (mv) mv.play(); })()`);
+        console.log(`   PASS: Humanoid crouch exported (${humRigOk.mvSrc})`);
+
+        // Step 4: Upload Non-Humanoid Quadruped .GLB directly into Standalone Studio
+        console.log("[6/7] Uploading standalone quadruped GLB -> Auto-template -> +Chain -> Generic Walk...");
+        await client.eval(`document.getElementById('skeleton-template-select').value = 'auto';`);
+        const dogPath = path.join(REPO_ROOT, "tests", "fixtures", "fixture_quadruped_dog.glb");
+        assert(fs.existsSync(dogPath), `Missing quadruped fixture: ${dogPath}`);
+        await client.uploadFile("#studio-upload-glb-input", dogPath);
+
+        let quadState = null;
+        for (let i = 0; i < 40; i++) {
+            quadState = await client.eval(`(() => ({
+                tpl: document.getElementById('skeleton-template-select')?.value,
+                badge: document.getElementById('skel-validation-badge')?.textContent || '',
+                lines: document.querySelectorAll('#skeleton-canvas-overlay line').length,
+                crouchDisabled: [...document.getElementById('anim-preset').options].find(o => o.value === 'crouch')?.disabled,
+                walkDisabled: [...document.getElementById('anim-preset').options].find(o => o.value === 'walk')?.disabled,
+            }))()`);
+            if (quadState.badge.includes("GENERIC") && quadState.lines >= 18) break;
+            await delay(500);
+        }
+        assert(quadState && quadState.badge.includes("GENERIC") && quadState.lines >= 18, `Quadruped proposal failed: ${JSON.stringify(quadState)}`);
+        assert(quadState.crouchDisabled === true && quadState.walkDisabled === false, `Generic animation options wrong: ${JSON.stringify(quadState)}`);
+        await delay(1000);
+        await client.screenshot("05_quadruped_template_overlay.png");
+        console.log(`   PASS: Quadruped loaded (${quadState.badge}, template=${quadState.tpl}, bones rendered=${quadState.lines})`);
+
+        // Add chain on Quadruped -> verify bone count increment -> Run generic walk
+        await client.eval(`document.getElementById('skel-add-chain-btn').click()`);
+        await delay(1000);
+        const quadEditedBadge = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
+        assert(quadEditedBadge.includes("24 ossa"), `Expected 24 ossa on quadruped after +Catena, got '${quadEditedBadge}'`);
+
+        await client.eval(`(() => {
+            const sel = document.getElementById('anim-preset');
+            sel.value = 'walk';
+            sel.dispatchEvent(new Event('change'));
+            document.getElementById('rig-btn').click();
+        })()`);
+
+        let quadRigOk = null;
+        for (let i = 0; i < 120; i++) {
+            const st = await client.eval(`(() => ({
+                actionsVis: getComputedStyle(document.getElementById('rig-export-actions')).display !== 'none',
+                mvSrc: document.getElementById('main-3d-viewer')?.src || '',
+                toast: document.getElementById('toast')?.textContent || '',
+            }))()`);
+            if (st.actionsVis && st.mvSrc.includes('_animated.glb') && st.mvSrc !== humRigOk.mvSrc) {
+                quadRigOk = st;
+                break;
+            }
+            await delay(1000);
+        }
+        assert(quadRigOk && quadRigOk.mvSrc.includes('_animated.glb'), `Quadruped walk rig failed: ${JSON.stringify(quadRigOk)}`);
+        await delay(2000);
+        await client.screenshot("06_quadruped_walk_animated.png");
+        console.log(`   PASS: Edited Quadruped Generic 'walk' exported (${quadRigOk.mvSrc})`);
+
+        // Console error verification
+        console.log("[7/7] Checking browser console for uncaught JS exceptions...");
+        const fatalEx = client.exceptions.filter((e) => !JSON.stringify(e).toLowerCase().includes("favicon"));
+        assert(fatalEx.length === 0, `Uncaught JS exceptions detected: ${JSON.stringify(fatalEx)}`);
+        console.log(`   PASS: 0 uncaught JS runtime exceptions (console errors non-fatal: ${client.consoleErrors.length})`);
+        console.log("\n=== ALL REAL GOOGLE CHROME UI E2E CHECKS PASSED! ===");
+    } finally {
+        if (client) client.close();
+        try {
+            chromeProc.kill();
+        } catch (e) {}
+    }
+}
+
+runChromeE2E()
+    .then(() => process.exit(0))
+    .catch((err) => {
+        console.error(err);
+        process.exit(1);
+    });

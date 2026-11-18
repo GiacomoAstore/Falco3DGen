@@ -174,28 +174,27 @@ def run_rig_and_animate(
         }
     elif rig_type in ("generic", "manual"):
         resolved_rig_type = "generic"
-        resolved_template = template_type or "generic_tree"
+        resolved_template = template_type or "auto"
         if joints_data:
             graph_obj = SkeletonGraph.from_dict({"joints": joints_data}, default_rig_type="generic")
             graph_obj.rig_type = "generic"
             graph_obj.template_type = resolved_template
             graph_obj.joints_origin = resolved_origin
         else:
-            # Auto-propose a template graph from mesh before launching Blender
+            # Auto-propose appropriate morphological template graph from mesh before launching Blender
             try:
-                from pixal3d.rigging import estimate_humanoid_joints
-                engine_res = estimate_humanoid_joints(input_glb)
-                confidence = float(engine_res.get("confidence", 0.7))
-                riggability = engine_res.get("riggability", {})
-                suggested_template = template_type or riggability.get("suggested_template", "generic_tree")
-                resolved_template = suggested_template
-                if engine_res.get("joints_graph"):
-                    graph_obj = SkeletonGraph.from_dict(engine_res["joints_graph"], default_rig_type="generic")
+                from pixal3d.rigging import propose_skeleton_for_mesh
+                prop_res = propose_skeleton_for_mesh(input_glb, template_type=resolved_template)
+                confidence = float(prop_res.get("confidence", 0.75))
+                suggested_template = prop_res.get("suggested_template", "generic_tree")
+                resolved_template = prop_res.get("template_type", suggested_template)
+                if prop_res.get("joints_graph"):
+                    graph_obj = SkeletonGraph.from_dict(prop_res["joints_graph"], default_rig_type="generic")
                     graph_obj.rig_type = "generic"
                     graph_obj.template_type = resolved_template
                     graph_obj.joints_origin = resolved_origin
             except Exception as exc:
-                print(f"[Rig & Animate] Generic graph estimation note: {exc}")
+                print(f"[Rig & Animate] Generic template estimation note: {exc}")
         morphology_info = {
             "branch": "manual_generic",
             "policy": f"user_{rig_type}",
@@ -207,7 +206,7 @@ def run_rig_and_animate(
         }
     elif rig_type == "auto":
         try:
-            from pixal3d.rigging import estimate_humanoid_joints
+            from pixal3d.rigging import estimate_humanoid_joints, propose_skeleton_for_mesh
             engine_res = estimate_humanoid_joints(input_glb)
             riggability = engine_res.get("riggability", {})
             can_rig = bool(riggability.get("can_rig", False))
@@ -235,9 +234,15 @@ def run_rig_and_animate(
                 "requires_skeleton_editor": requires_skeleton_editor,
             }
 
-            if engine_res.get("joints_graph"):
+            if resolved_rig_type == "generic" and suggested_template != "humanoid":
+                prop_res = propose_skeleton_for_mesh(input_glb, template_type=suggested_template)
+                if prop_res.get("joints_graph"):
+                    graph_obj = SkeletonGraph.from_dict(prop_res["joints_graph"], default_rig_type="generic")
+                    graph_obj.confidence = confidence
+                    graph_obj.fallback_reason = fallback_reason
+            elif engine_res.get("joints_graph"):
                 graph_obj = SkeletonGraph.from_dict(engine_res["joints_graph"], default_rig_type=resolved_rig_type)
-            if joints_data is None and resolved_rig_type in ("humanoid", "generic"):
+            if joints_data is None and resolved_rig_type == "humanoid":
                 joints_data = engine_res.get("joints")
         except Exception as exc:
             print(f"[Rig & Animate] Auto-detection note: {exc}. Defaulting to humanoid.")

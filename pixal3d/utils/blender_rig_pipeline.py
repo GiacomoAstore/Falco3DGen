@@ -620,10 +620,25 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
     arm_inv_mesh = arm_obj.matrix_world.inverted() @ mesh_obj.matrix_world
     rot3 = np.array(arm_inv_mesh.to_3x3(), dtype=np.float64)
     trans3 = np.array(arm_inv_mesh.translation[:], dtype=np.float64)
-    pts = co_local @ rot3.T + trans3
-    norms = no_local @ rot3.T
-    n_len = np.linalg.norm(norms, axis=1, keepdims=True)
-    norms = norms / np.maximum(n_len, 1e-8)
+    pts_raw = co_local @ rot3.T + trans3
+    norms_raw = no_local @ rot3.T
+    n_len = np.linalg.norm(norms_raw, axis=1, keepdims=True)
+    norms_raw = norms_raw / np.maximum(n_len, 1e-8)
+
+    # Weld coincident UV-seam / flat-shaded corner vertices before topological solving so split edges never tear
+    n_orig_verts = n_verts
+    weld_eps = max(1e-5 * h, 1e-6)
+    weld_q = np.round(pts_raw / weld_eps).astype(np.int64)
+    _, uniq_first, weld_inv = np.unique(weld_q, axis=0, return_index=True, return_inverse=True)
+    n_verts = len(uniq_first)
+    weld_counts = np.bincount(weld_inv, minlength=n_verts).astype(np.float64)[:, None]
+    pts = np.zeros((n_verts, 3), dtype=np.float64)
+    norms = np.zeros((n_verts, 3), dtype=np.float64)
+    for ax in range(3):
+        pts[:, ax] = np.bincount(weld_inv, weights=pts_raw[:, ax], minlength=n_verts)
+        norms[:, ax] = np.bincount(weld_inv, weights=norms_raw[:, ax], minlength=n_verts)
+    pts /= np.maximum(weld_counts, 1.0)
+    norms /= np.maximum(np.linalg.norm(norms, axis=1, keepdims=True), 1e-8)
 
     n_bones = len(bones)
     seg_vecs = tails - heads
@@ -705,10 +720,17 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
 
     # Build topology graph (direct vertex graph for <=35k verts, topology-preserving cluster graph for dense meshes)
     edges_obj = mesh_obj.data.edges
-    n_edges = len(edges_obj)
-    raw_edges = np.empty(n_edges * 2, dtype=np.int32)
+    n_raw_edges = len(edges_obj)
+    raw_edges = np.empty(n_raw_edges * 2, dtype=np.int32)
     edges_obj.foreach_get("vertices", raw_edges)
-    edges = raw_edges.reshape((-1, 2))
+    raw_pairs = raw_edges.reshape((-1, 2))
+    eu_w = weld_inv[raw_pairs[:, 0]]
+    ev_w = weld_inv[raw_pairs[:, 1]]
+    keep_we = eu_w != ev_w
+    edges = np.column_stack([eu_w[keep_we], ev_w[keep_we]])
+    if len(edges) > 0:
+        edges = np.unique(np.sort(edges, axis=1), axis=0)
+    n_edges = len(edges)
 
     if n_verts <= 35000:
         node_idx_of_vert = np.arange(n_verts, dtype=np.int32)
@@ -909,14 +931,15 @@ def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=
         row_sums = W.sum(axis=1)
     W /= row_sums[:, None]
 
-    # Commit non-zero weights to Blender vertex groups
+    # Commit non-zero weights back to all original Blender vertices (coincident seam vertices match identically)
+    W_orig = W[weld_inv]
     for bi, vg in enumerate(vgroups):
-        col = W[:, bi]
+        col = W_orig[:, bi]
         nz = np.where(col >= 0.01)[0]
         for vi in nz:
             vg.add([int(vi)], float(col[vi]), "REPLACE")
 
-    return n_verts
+    return n_orig_verts
 
 
 def assign_analytical_weights(mesh_obj, arm_obj, bounds, max_influences=4):
@@ -943,7 +966,7 @@ def skin_mesh_to_armature(mesh_obj, arm_obj, bounds, rig_type: str):
     verts = mesh_obj.data.vertices
     weighted_verts = sum(1 for v in verts if len(v.groups) > 0)
     excess_influences = any(len([g for g in v.groups if g.weight > 1e-4]) > 4 for v in verts) if not used_fallback else False
-    if used_fallback or weighted_verts < max(1, int(0.95 * len(verts))) or excess_influences:
+    if used_fallback or weighted_verts < len(verts) or excess_influences:
         used_fallback = True
         weighted_verts = assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=4)
 

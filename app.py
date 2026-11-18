@@ -42,6 +42,7 @@ except ImportError:
 
 from gradio import Server
 from gradio.data_classes import FileData
+from fastapi import File, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -51,6 +52,12 @@ from pixal3d.renderers import EnvMap
 from pixal3d.utils import render_utils
 from pixal3d.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
 from pixal3d.utils.text_to_image import generate_image_from_text
+from pixal3d.utils.mocap_retargeter import load_mocap_index
+from pixal3d.rigging import (
+    SkeletonGraph,
+    clamp_viewer_point_to_mesh,
+    propose_skeleton_for_mesh,
+)
 import o_voxel
 
 # ============================================================================
@@ -581,14 +588,22 @@ def _resolve_glb_input(glb_ref: str) -> str:
     elif raw.startswith(("http://", "https://")):
         raw = urllib.parse.urlparse(raw).path
 
-    allowed_roots = (os.path.realpath(TMP_DIR), os.path.realpath(EXPORTS_DIR))
+    app_root = os.path.dirname(os.path.abspath(__file__))
+    allowed_roots = (
+        os.path.realpath(TMP_DIR),
+        os.path.realpath(EXPORTS_DIR),
+        os.path.realpath(os.path.join(app_root, "assets")),
+        os.path.realpath(os.path.join(app_root, "tests", "fixtures")),
+    )
     candidates = []
     if raw:
         candidates.append(os.path.realpath(raw))
+        candidates.append(os.path.realpath(os.path.join(app_root, raw.lstrip("/"))))
         base = os.path.basename(raw)
         if base:
             candidates.append(os.path.realpath(os.path.join(TMP_DIR, base)))
             candidates.append(os.path.realpath(os.path.join(EXPORTS_DIR, base)))
+            candidates.append(os.path.realpath(os.path.join(app_root, "tests", "fixtures", base)))
 
     for cand in candidates:
         if any(cand.startswith(root + os.sep) for root in allowed_roots):
@@ -795,6 +810,221 @@ async def api_rebake_animation(request: Request):
         "manifest": manifest_data,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
     })
+
+
+@app.post("/api/skeleton/propose")
+async def api_skeleton_propose(request: Request):
+    """Analyze a GLB mesh and propose a fitted skeleton template (humanoid or 5 non-humanoid templates)."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+    glb_ref = payload.get("glb_path") or ""
+    template_type = payload.get("template_type", "auto")
+    try:
+        input_glb = _resolve_glb_input(glb_ref)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+
+    try:
+        res = await asyncio.to_thread(propose_skeleton_for_mesh, input_glb, template_type=template_type)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    return JSONResponse({
+        "status": "ok",
+        **res,
+        "history": {"undo": [], "redo": []},
+    })
+
+
+@app.post("/api/skeleton/edit")
+async def api_skeleton_edit(request: Request):
+    """Apply structural/positional skeleton edits with integrity validation, Mecanim guard and Undo/Redo."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+    graph_dict = payload.get("joints_graph")
+    action = (payload.get("action") or "").strip()
+    params = payload.get("params") or {}
+    history = payload.get("history") or {}
+    if not isinstance(graph_dict, dict):
+        return JSONResponse({"error": "Missing or invalid joints_graph object."}, status_code=400)
+
+    try:
+        graph = SkeletonGraph.from_dict(graph_dict, default_rig_type=graph_dict.get("rig_type", "generic"))
+        graph._undo_stack = list(history.get("undo", []))[-24:]
+        graph._redo_stack = list(history.get("redo", []))[-24:]
+        before_rig = graph.rig_type
+
+        if action == "move_joint":
+            new_pos = list(params["new_pos"])
+            if params.get("clamp_to_mesh") and payload.get("glb_path"):
+                input_glb = _resolve_glb_input(payload["glb_path"])
+                c_res = await asyncio.to_thread(
+                    clamp_viewer_point_to_mesh,
+                    input_glb,
+                    new_pos,
+                    params.get("normal"),
+                    params.get("coordinate_space", "blender_z_up"),
+                    float(params.get("inward_depth_frac", 0.04)),
+                )
+                new_pos = c_res["clamped_point_zup"]
+            graph.move_joint(
+                bone_name=params["bone_name"],
+                new_pos=new_pos,
+                target=params.get("target", "head"),
+                symmetry=bool(params.get("symmetry", False)),
+                sync_connected=bool(params.get("sync_connected", True)),
+            )
+        elif action == "add_child_bone":
+            graph.add_child_bone(
+                parent_name=params["parent_name"],
+                name=params.get("name", ""),
+                tail_pos=params.get("tail_pos"),
+                head_pos=params.get("head_pos"),
+                role=params.get("role", "appendage"),
+                side=params.get("side"),
+                connect=bool(params.get("connect", True)),
+            )
+        elif action == "subdivide_bone":
+            graph.subdivide_bone(
+                bone_name=params["bone_name"],
+                new_mid_name=params.get("new_mid_name"),
+                ratio=float(params.get("ratio", 0.5)),
+            )
+        elif action == "add_chain":
+            graph.add_chain(
+                parent_name=params["parent_name"],
+                chain_prefix=params.get("chain_prefix", "Chain"),
+                num_segments=int(params.get("num_segments", 3)),
+                direction=tuple(params.get("direction", (0.0, 1.0, -0.15))),
+                total_length=float(params.get("total_length", 0.45)),
+                role=params.get("role", "tail"),
+                side=params.get("side"),
+            )
+        elif action == "remove_bone":
+            graph.remove_bone(
+                bone_name=params["bone_name"],
+                mode=params.get("mode", "single_reparent"),
+            )
+        elif action == "rename_bone":
+            graph.rename_bone(
+                old_name=params["old_name"],
+                new_name=params["new_name"],
+            )
+        elif action == "reparent_bone":
+            graph.reparent_bone(
+                bone_name=params["bone_name"],
+                new_parent_name=params.get("new_parent_name"),
+            )
+        elif action == "undo":
+            graph.undo()
+        elif action == "redo":
+            graph.redo()
+        elif action == "validate":
+            pass
+        else:
+            return JSONResponse({"error": f"Unknown skeleton edit action '{action}'."}, status_code=400)
+
+        mesh_for_val = None
+        if params.get("validate_sdf") and payload.get("glb_path"):
+            from pixal3d.rigging.skeleton_templates import _load_mesh_in_blender_zup
+            input_glb = _resolve_glb_input(payload["glb_path"])
+            mesh_for_val, _, _ = await asyncio.to_thread(_load_mesh_in_blender_zup, input_glb)
+
+        validation = graph.validate(mesh=mesh_for_val)
+    except (KeyError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    return JSONResponse({
+        "status": "ok",
+        "joints_graph": graph.to_dict(),
+        "validation": validation,
+        "downgraded_to_generic": before_rig == "humanoid" and graph.rig_type == "generic",
+        "fallback_reason": graph.fallback_reason,
+        "can_undo": graph.can_undo(),
+        "can_redo": graph.can_redo(),
+        "history": {
+            "undo": graph._undo_stack[-24:],
+            "redo": graph._redo_stack[-24:],
+        },
+    })
+
+
+@app.post("/api/skeleton/clamp_point")
+async def api_skeleton_clamp_point(request: Request):
+    """Push a surface click point from <model-viewer> inward using mesh normal + SDFClamper."""
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+
+    glb_ref = payload.get("glb_path") or ""
+    point = payload.get("point")
+    if not isinstance(point, list) or len(point) != 3:
+        return JSONResponse({"error": "Expected point [x, y, z]."}, status_code=400)
+
+    normal = payload.get("normal")
+    coordinate_space = payload.get("coordinate_space", "gltf_yup")
+    inward_depth_frac = float(payload.get("inward_depth_frac", 0.06))
+
+    try:
+        input_glb = _resolve_glb_input(glb_ref)
+        res = await asyncio.to_thread(
+            clamp_viewer_point_to_mesh,
+            input_glb,
+            point,
+            normal,
+            coordinate_space,
+            inward_depth_frac,
+        )
+    except FileNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"error": str(exc)}, status_code=500)
+
+    return JSONResponse({"status": "ok", **res})
+
+
+@app.post("/api/upload_glb")
+async def api_upload_glb(file: UploadFile = File(...)):
+    """Upload a local .glb file into TMP_DIR so standalone Skeleton & Animation Studio can rig/animate it."""
+    orig_name = os.path.basename(file.filename or "uploaded_model.glb")
+    if not orig_name.lower().endswith(".glb"):
+        return JSONResponse({"error": "Solo i file .glb sono supportati."}, status_code=400)
+
+    content = await file.read()
+    if len(content) < 20 or len(content) > 150 * 1024 * 1024:
+        return JSONResponse({"error": "Dimensione file .glb non valida (max 150 MB)."}, status_code=400)
+    if content[:4] != b"glTF":
+        return JSONResponse({"error": "Header glTF/GLB non valido."}, status_code=400)
+
+    safe_stem = "".join(ch if ch.isalnum() or ch in ("_", "-") else "_" for ch in os.path.splitext(orig_name)[0])[:48]
+    out_name = f"uploaded_{uuid.uuid4().hex[:8]}_{safe_stem or 'model'}.glb"
+    out_path = os.path.abspath(os.path.join(TMP_DIR, out_name))
+    with open(out_path, "wb") as f:
+        f.write(content)
+
+    return JSONResponse({
+        "status": "ok",
+        "glb_path": out_path,
+        "glb_url": f"/tmp/{out_name}",
+        "filename": out_name,
+        "size_bytes": len(content),
+    })
+
+
+@app.get("/api/mocap/library")
+async def api_mocap_library():
+    """Return local mocap BVH catalog and explicit license metadata."""
+    data = await asyncio.to_thread(load_mocap_index)
+    return JSONResponse(data)
 
 @app.get("/progress")
 async def progress_poll(request: Request):
@@ -1261,7 +1491,7 @@ async def api_list_models():
     # Check tmp/ for result_*.glb
     if os.path.exists(TMP_DIR):
         for fname in sorted(os.listdir(TMP_DIR), reverse=True):
-            if fname.lower().startswith("result_") and fname.lower().endswith(".glb") and fname not in seen:
+            if fname.lower().startswith(("result_", "uploaded_")) and fname.lower().endswith(".glb") and fname not in seen:
                 fpath = os.path.join(TMP_DIR, fname)
                 try:
                     st = os.stat(fpath)

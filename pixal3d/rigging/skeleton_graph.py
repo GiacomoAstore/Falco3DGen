@@ -723,6 +723,27 @@ def from_humanoid_joints_dict(
             BoneNode(f"bone_{side_low}_foot", f"{side}Foot", f"{side}LowerLeg", ft, ft_tail, True, True, "template", "foot", side_low),
         ])
 
+    # Guard against degenerate zero-length segments on atypical/limbless shapes
+    min_seg = max(0.012 * height, 0.005)
+    by_n = {b.name: b for b in bones}
+    for b in bones:
+        if _dist(b.head, b.tail) < min_seg:
+            if "Hand" in b.name:
+                d_off = [0.04 * min_seg / 0.012 if "Left" in b.name else -0.04 * min_seg / 0.012, 0.0, -min_seg]
+            elif "Foot" in b.name:
+                d_off = [0.0, 0.06 * min_seg / 0.012 if facing_axis == "+Y" else -0.06 * min_seg / 0.012, -0.4 * min_seg]
+            elif "UpperArm" in b.name or "LowerArm" in b.name or "Shoulder" in b.name:
+                d_off = [min_seg if "Left" in b.name else -min_seg, 0.0, -0.3 * min_seg]
+            elif "Leg" in b.name:
+                d_off = [0.0, 0.0, -min_seg]
+            else:
+                d_off = [0.0, 0.0, min_seg]
+            b.tail = [b.head[0] + d_off[0], b.head[1] + d_off[1], b.head[2] + d_off[2]]
+            for ch in bones:
+                if ch.parent == b.name and ch.connect:
+                    ch.head = list(b.tail)
+    _ = by_n
+
     return SkeletonGraph(
         bones=bones,
         rig_type=rig_type,
@@ -736,7 +757,13 @@ def from_humanoid_joints_dict(
     )
 
 
-def build_prop_graph(bounds: Any, joints_origin: str = "auto", confidence: float = 1.0) -> SkeletonGraph:
+def build_prop_graph(
+    bounds: Any,
+    joints_origin: str = "auto",
+    confidence: float = 1.0,
+    fallback_reason: Optional[str] = None,
+    facing_axis: str = "-Y",
+) -> SkeletonGraph:
     h = float(max(bounds[1][2] - bounds[0][2], 1e-4))
     z0 = float(bounds[0][2])
     cx = float(0.5 * (bounds[0][0] + bounds[1][0]))
@@ -752,5 +779,6 @@ def build_prop_graph(bounds: Any, joints_origin: str = "auto", confidence: float
         joints_origin=joints_origin,
         confidence=confidence,
         quality_gate_passed=True,
-        fallback_reason=None,
+        fallback_reason=fallback_reason,
+        facing_axis=facing_axis,
     )

@@ -12,6 +12,14 @@ from .skeleton_graph import (
     build_prop_graph,
     from_humanoid_joints_dict,
 )
+from .skeleton_templates import (
+    NON_HUMANOID_TEMPLATE_SPECS,
+    TEMPLATE_CATALOG,
+    blender_zup_to_gltf_yup,
+    clamp_viewer_point_to_mesh,
+    gltf_yup_to_blender_zup,
+    propose_skeleton_for_mesh,
+)
 from .engine import RiggingEngineV2, estimate_humanoid_joints
 
 __all__ = [
@@ -27,6 +35,12 @@ __all__ = [
     "SkeletonGraph",
     "build_prop_graph",
     "from_humanoid_joints_dict",
+    "NON_HUMANOID_TEMPLATE_SPECS",
+    "TEMPLATE_CATALOG",
+    "blender_zup_to_gltf_yup",
+    "clamp_viewer_point_to_mesh",
+    "gltf_yup_to_blender_zup",
+    "propose_skeleton_for_mesh",
     "RiggingEngineV2",
     "estimate_humanoid_joints"
 ]
