@@ -69,7 +69,7 @@
       "expected": "c",
       "actual": "c",
       "match": true,
-      "policy": "non_humanoid_quadruped",
+      "policy": "non_humanoid_prop",
       "pinned_limbs": []
     },
     "fixture_ambiguous_centaur_robot": {
@@ -122,14 +122,14 @@
       "expected": "c",
       "actual": "c",
       "match": true,
-      "policy": "non_humanoid_prop",
+      "policy": "non_humanoid_creature",
       "pinned_limbs": []
     },
     "held_out_floating_drone": {
       "expected": "c",
       "actual": "c",
       "match": true,
-      "policy": "non_humanoid_prop",
+      "policy": "non_humanoid_creature",
       "pinned_limbs": []
     },
     "held_out_slender_creature": {

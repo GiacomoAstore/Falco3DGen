@@ -19,8 +19,18 @@ import sys
 
 import bpy
 import mathutils
-from mathutils import Vector
+import numpy as np
+import scipy.sparse as sp
+import scipy.sparse.csgraph as csgraph
+from scipy.spatial import cKDTree
+from mathutils import Euler, Matrix, Vector
 from mathutils.geometry import intersect_point_line
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices
 
 
 ANIMATION_PRESETS = ("idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin", "all_standard", "none")
@@ -131,6 +141,21 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
         v.co = (v.co + offset) * scale
     mesh_obj.data.update()
 
+    # Detect facing direction (+Y vs -Y) in normalized Z-up Blender space.
+    # Canonical Falco3DGen Blender space requires facing -Y (so Unity FBX axis_forward=-Z -> +Z forward).
+    raw_coords = np.empty(len(verts) * 3, dtype=np.float64)
+    verts.foreach_get("co", raw_coords)
+    coords_np = raw_coords.reshape((-1, 3))
+    detected_facing = detect_facing_direction_vertices(coords_np)
+    facing_flipped_180 = False
+    if detected_facing == "+Y":
+        for v in verts:
+            v.co.x = -v.co.x
+            v.co.y = -v.co.y
+        mesh_obj.data.update()
+        facing_flipped_180 = True
+        print(f"[Blender Rig] Normalized +Y facing mesh -> -Y via 180 deg Z rotation.")
+
     # Recompute normalized bounds
     xs = [v.co.x for v in verts]
     ys = [v.co.y for v in verts]
@@ -145,18 +170,83 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
         "width_x": max(xs) - min(xs),
         "depth_y": max(ys) - min(ys),
         "height_z": max(zs) - min(zs),
+        "facing_axis": detected_facing,
+        "facing_flipped_180": facing_flipped_180,
         "transform_meta": {
             "center_x": center_x,
             "center_y": center_y,
             "min_z": min_z,
             "scale": scale,
             "target_height": target_height,
+            "facing_flipped_180": facing_flipped_180,
         },
     }
     return mesh_obj, bounds
 
 
-def _add_edit_bone(arm_data, name, head, tail, parent_name=None, connect=False, roll_target=None):
+def _compute_stable_roll_target(name: str, head: Vector, tail: Vector, role: str = "") -> Vector:
+    """
+    Computes singularity-free, consistent EditBone align_roll target across T-pose, A-pose,
+    spine, legs, and feet.
+    - Spine & head: front -Y
+    - UpperLeg / LowerLeg: front -Y -> X_local = (-1, 0, 0)
+    - Foot: dorsal +Z -> X_local = (-1, 0, 0) (matches tibia without 180-deg flip!)
+    - Arms/Shoulders: front -Y when coronal/A-pose/vertical (no 180-deg flip when clavicle tilts),
+      switching smoothly to +Z only when bone points strictly forward/back (|dir.y| >= 0.85).
+    """
+    vec = Vector(tail) - Vector(head)
+    if vec.length < 1e-6:
+        return Vector((0.0, -1.0, 0.0))
+    d = vec.normalized()
+    low = (name or "").lower()
+    r = (role or "").lower()
+
+    if "foot" in low or r == "foot":
+        if abs(d.z) < 0.88:
+            return Vector((0.0, 0.0, 1.0))
+        return Vector((0.0, -1.0, 0.0))
+
+    if any(k in low for k in ("shoulder", "upperarm", "lowerarm", "hand", "wing")) or r in (
+        "clavicle", "upper_arm", "lower_arm", "hand", "wing"
+    ):
+        if abs(d.y) >= 0.85:
+            return Vector((0.0, 0.0, 1.0))
+        return Vector((0.0, -1.0, 0.0))
+
+    if abs(d.y) >= 0.92:
+        return Vector((0.0, 0.0, 1.0))
+    return Vector((0.0, -1.0, 0.0))
+
+
+def apply_mirrored_pose_rotation(arm_obj, bone_base_name: str, left_rot_xyz):
+    """
+    Applies a local Euler rotation to Left<bone_base_name> and the exact sagittal-mirrored
+    (YZ-plane X=0 reflection) rotation to Right<bone_base_name> so pose displacements are mirrored.
+    """
+    left_name = f"Left{bone_base_name}"
+    right_name = f"Right{bone_base_name}"
+    pb_l = arm_obj.pose.bones.get(left_name)
+    pb_r = arm_obj.pose.bones.get(right_name)
+    if pb_l is None or pb_r is None:
+        return False
+
+    pb_l.rotation_mode = "XYZ"
+    pb_r.rotation_mode = "XYZ"
+    pb_l.rotation_euler = Euler(left_rot_xyz, "XYZ")
+
+    r_local_l = Euler(left_rot_xyz, "XYZ").to_matrix()
+    r_rest_l = pb_l.bone.matrix_local.to_3x3()
+    r_rest_r = pb_r.bone.matrix_local.to_3x3()
+
+    s_x = Matrix(((-1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+    q_world_l = r_rest_l @ r_local_l @ r_rest_l.inverted()
+    q_world_r = s_x @ q_world_l @ s_x
+    r_local_r = r_rest_r.inverted() @ q_world_r @ r_rest_r
+    pb_r.rotation_euler = r_local_r.to_euler("XYZ")
+    return True
+
+
+def _add_edit_bone(arm_data, name, head, tail, parent_name=None, connect=False, roll_target=None, role=""):
     eb = arm_data.edit_bones.new(name)
     eb.head = Vector(head)
     tail_vec = Vector(tail)
@@ -166,8 +256,8 @@ def _add_edit_bone(arm_data, name, head, tail, parent_name=None, connect=False, 
     if parent_name is not None:
         eb.parent = arm_data.edit_bones[parent_name]
         eb.use_connect = connect
-    if roll_target is not None:
-        eb.align_roll(Vector(roll_target))
+    resolved_roll = Vector(roll_target) if roll_target is not None else _compute_stable_roll_target(name, eb.head, eb.tail, role=role)
+    eb.align_roll(resolved_roll)
     return eb
 
 
@@ -203,28 +293,47 @@ def _estimate_arm_pose(mesh_obj, bounds):
     return shoulder_x, shoulder_z, elbow_x, elbow_y, elbow_z, hand_x, hand_y, hand_z
 
 
-def build_humanoid_armature(mesh_obj, bounds, joints_dict=None):
+def _flip_joint_name_lr(name: str) -> str:
+    if name.startswith("FrontLeft"):
+        return "FrontRight" + name[9:]
+    if name.startswith("FrontRight"):
+        return "FrontLeft" + name[10:]
+    if name.startswith("BackLeft"):
+        return "BackRight" + name[8:]
+    if name.startswith("BackRight"):
+        return "BackLeft" + name[9:]
+    if name.startswith("Left"):
+        return "Right" + name[4:]
+    if name.startswith("Right"):
+        return "Left" + name[5:]
+    return name
+
+
+def build_humanoid_armature(mesh_obj, bounds, joints_dict=None, coordinate_space="blender_z_up"):
     h = bounds["height_z"]
     meta = bounds.get("transform_meta", {})
     cx = meta.get("center_x", 0.0)
     cy = meta.get("center_y", 0.0)
     min_z = meta.get("min_z", 0.0)
     sc = meta.get("scale", 1.0)
+    flipped_180 = bool(meta.get("facing_flipped_180", False))
 
     def to_vec(raw_tuple_or_vec):
         if raw_tuple_or_vec is None:
             return None
-        return Vector((
-            (raw_tuple_or_vec[0] - cx) * sc,
-            (raw_tuple_or_vec[1] - cy) * sc,
-            (raw_tuple_or_vec[2] - min_z) * sc,
-        ))
+        vx = (raw_tuple_or_vec[0] - cx) * sc
+        vy = (raw_tuple_or_vec[1] - cy) * sc
+        vz = (raw_tuple_or_vec[2] - min_z) * sc
+        if flipped_180:
+            vx, vy = -vx, -vy
+        return Vector((vx, vy, vz))
 
     norm_joints = {}
-    if joints_dict and isinstance(joints_dict, dict):
+    if joints_dict and isinstance(joints_dict, dict) and coordinate_space != "trimesh_unrotated":
         for k, v in joints_dict.items():
             try:
-                norm_joints[k] = to_vec(v)
+                target_key = _flip_joint_name_lr(k) if flipped_180 else k
+                norm_joints[target_key] = to_vec(v)
             except Exception:
                 pass
 
@@ -246,30 +355,32 @@ def build_humanoid_armature(mesh_obj, bounds, joints_dict=None):
         head_head = norm_joints.get("Head") or Vector((0.0, 0.0, 0.85 * h))
         head_tail = head_head + Vector((0.0, 0.0, max(0.10 * h, bounds["max_z"] - head_head.z)))
 
-        _add_edit_bone(arm_data, "Hips", hips_head, spine_head, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Spine", spine_head, chest_head, parent_name="Hips", connect=True, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Chest", chest_head, neck_head, parent_name="Spine", connect=True, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Neck", neck_head, head_head, parent_name="Chest", connect=True, roll_target=(0.0, -1.0, 0.0))
-        _add_edit_bone(arm_data, "Head", head_head, head_tail, parent_name="Neck", connect=True, roll_target=(0.0, -1.0, 0.0))
+        _add_edit_bone(arm_data, "Hips", hips_head, spine_head, role="root")
+        _add_edit_bone(arm_data, "Spine", spine_head, chest_head, parent_name="Hips", connect=True, role="spine")
+        _add_edit_bone(arm_data, "Chest", chest_head, neck_head, parent_name="Spine", connect=True, role="spine")
+        _add_edit_bone(arm_data, "Neck", neck_head, head_head, parent_name="Chest", connect=True, role="neck")
+        _add_edit_bone(arm_data, "Head", head_head, head_tail, parent_name="Neck", connect=True, role="head")
 
-        # 2. Left & Right Limbs (pose-aware with independent coordinates)
+        # 2. Left & Right Limbs (pose-aware, coherent symmetric rolls)
         for side, sign in (("Left", 1.0), ("Right", -1.0)):
             sh_joint = norm_joints.get(f"{side}Shoulder")
             ua_joint = norm_joints.get(f"{side}UpperArm")
             la_joint = norm_joints.get(f"{side}LowerArm")
             hd_joint = norm_joints.get(f"{side}Hand")
 
-            sh_head = chest_head + Vector((sign * 0.04 * h, 0.0, 0.0))
-            sh_tail = sh_joint or ua_joint or Vector((sign * shoulder_x, 0.0, shoulder_z))
+            sh_head = sh_joint or (chest_head + Vector((sign * 0.04 * h, 0.0, 0.0)))
+            sh_tail = ua_joint or Vector((sign * shoulder_x, 0.0, shoulder_z))
             ua_head = sh_tail
             la_head = la_joint or Vector((sign * elbow_x, elbow_y, elbow_z))
             hd_head = hd_joint or Vector((sign * hand_x, hand_y, hand_z))
-            hd_tail = hd_head + Vector((sign * 0.06 * h, 0.0, -0.02 * h))
+            hd_vec = hd_head - la_head
+            hd_dir = hd_vec.normalized() * (0.06 * h) if hd_vec.length > 1e-4 else Vector((sign * 0.06 * h, 0.0, -0.02 * h))
+            hd_tail = hd_head + hd_dir
 
-            _add_edit_bone(arm_data, f"{side}Shoulder", sh_head, sh_tail, parent_name="Chest", connect=False, roll_target=(0.0, 0.0, 1.0))
-            _add_edit_bone(arm_data, f"{side}UpperArm", ua_head, la_head, parent_name=f"{side}Shoulder", connect=True, roll_target=(0.0, 0.0, 1.0))
-            _add_edit_bone(arm_data, f"{side}LowerArm", la_head, hd_head, parent_name=f"{side}UpperArm", connect=True, roll_target=(0.0, 0.0, 1.0))
-            _add_edit_bone(arm_data, f"{side}Hand", hd_head, hd_tail, parent_name=f"{side}LowerArm", connect=True, roll_target=(0.0, 0.0, 1.0))
+            _add_edit_bone(arm_data, f"{side}Shoulder", sh_head, sh_tail, parent_name="Chest", connect=False, role="clavicle")
+            _add_edit_bone(arm_data, f"{side}UpperArm", ua_head, la_head, parent_name=f"{side}Shoulder", connect=True, role="upper_arm")
+            _add_edit_bone(arm_data, f"{side}LowerArm", la_head, hd_head, parent_name=f"{side}UpperArm", connect=True, role="lower_arm")
+            _add_edit_bone(arm_data, f"{side}Hand", hd_head, hd_tail, parent_name=f"{side}LowerArm", connect=True, role="hand")
 
             ul_joint = norm_joints.get(f"{side}UpperLeg")
             ll_joint = norm_joints.get(f"{side}LowerLeg")
@@ -280,9 +391,78 @@ def build_humanoid_armature(mesh_obj, bounds, joints_dict=None):
             ft_head = ft_joint or Vector((sign * hip_x, 0.0, 0.06 * h))
             ft_tail = ft_head + Vector((0.0, -0.09 * h, -0.05 * h))
 
-            _add_edit_bone(arm_data, f"{side}UpperLeg", ul_head, ll_head, parent_name="Hips", connect=False, roll_target=(0.0, 1.0, 0.0))
-            _add_edit_bone(arm_data, f"{side}LowerLeg", ll_head, ft_head, parent_name=f"{side}UpperLeg", connect=True, roll_target=(0.0, 1.0, 0.0))
-            _add_edit_bone(arm_data, f"{side}Foot", ft_head, ft_tail, parent_name=f"{side}LowerLeg", connect=True, roll_target=(0.0, 0.0, 1.0))
+            _add_edit_bone(arm_data, f"{side}UpperLeg", ul_head, ll_head, parent_name="Hips", connect=False, role="upper_leg")
+            _add_edit_bone(arm_data, f"{side}LowerLeg", ll_head, ft_head, parent_name=f"{side}UpperLeg", connect=True, role="lower_leg")
+            _add_edit_bone(arm_data, f"{side}Foot", ft_head, ft_tail, parent_name=f"{side}LowerLeg", connect=True, role="foot")
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    return arm_obj
+
+
+def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict):
+    """Builds an arbitrary variable-bone-count armature dynamically from SkeletonGraph v2 data."""
+    meta = bounds.get("transform_meta", {})
+    cx = meta.get("center_x", 0.0)
+    cy = meta.get("center_y", 0.0)
+    min_z = meta.get("min_z", 0.0)
+    sc = meta.get("scale", 1.0)
+    # Graphs edited in normalized Blender viewer coordinates are already in normalized space when flagged
+    already_normalized = (joints_graph_data.get("coordinate_space") == "blender_normalized")
+    flipped_180 = bool(meta.get("facing_flipped_180", False)) and not already_normalized
+
+    def _to_vec(pt):
+        if already_normalized:
+            return Vector((float(pt[0]), float(pt[1]), float(pt[2])))
+        vx = (float(pt[0]) - cx) * sc
+        vy = (float(pt[1]) - cy) * sc
+        vz = (float(pt[2]) - min_z) * sc
+        if flipped_180:
+            vx, vy = -vx, -vy
+        return Vector((vx, vy, vz))
+
+    arm_data = bpy.data.armatures.new("Pixal3D_Generic_Data")
+    arm_obj = bpy.data.objects.new("Pixal3D_Armature", arm_data)
+    bpy.context.scene.collection.objects.link(arm_obj)
+    set_active_single(arm_obj)
+
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        bones_list = joints_graph_data.get("bones", [])
+        by_name = {}
+        for b in bones_list:
+            bcopy = dict(b)
+            if flipped_180:
+                bcopy["name"] = _flip_joint_name_lr(bcopy["name"])
+                if bcopy.get("parent"):
+                    bcopy["parent"] = _flip_joint_name_lr(bcopy["parent"])
+            by_name[bcopy["name"]] = bcopy
+
+        created_set = set()
+
+        def _ensure_bone(bname):
+            if bname in created_set:
+                return
+            b = by_name[bname]
+            pname = b.get("parent")
+            if pname and pname in by_name and pname not in created_set:
+                _ensure_bone(pname)
+            h_vec = _to_vec(b["head"])
+            t_vec = _to_vec(b["tail"])
+            eb = _add_edit_bone(
+                arm_data,
+                bname,
+                h_vec,
+                t_vec,
+                parent_name=pname if (pname and pname in created_set) else None,
+                connect=bool(b.get("connect", False)) and (pname in created_set),
+                role=str(b.get("role", "")),
+            )
+            eb.use_deform = bool(b.get("deform", True))
+            created_set.add(bname)
+
+        for b_item in by_name:
+            _ensure_bone(b_item)
     finally:
         bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -323,8 +503,94 @@ def assign_prop_weights(mesh_obj, arm_obj):
     return len(all_indices), False
 
 
-def assign_analytical_weights(mesh_obj, arm_obj, bounds, max_influences=4):
-    """Smooth Gaussian distance-to-bone-segment weights capped at 4 influences for GPU/Unity skinning."""
+def _compute_bone_tree_topology(arm_obj, bounds):
+    """
+    Computes bone geometry, tree distance matrix (BFS hops along parent-child hierarchy),
+    and purely geometric left/center/right side labels without relying on fixed bone names.
+    """
+    bones = [b for b in arm_obj.data.bones if b.use_deform]
+    n_b = len(bones)
+    h = max(bounds["height_z"], 1e-4)
+    name_to_idx = {b.name: i for i, b in enumerate(bones)}
+
+    heads = np.array([b.head_local[:] for b in bones], dtype=np.float64)
+    tails = np.array([b.tail_local[:] for b in bones], dtype=np.float64)
+
+    # Estimate sagittal spine midline relative to armature root bone (handles non-centered meshes cleanly)
+    mid_x = 0.5 * (heads[:, 0] + tails[:, 0])
+    root_indices = [i for i, b in enumerate(bones) if b.parent is None]
+    anchor_x = float(mid_x[root_indices[0]]) if root_indices else float(np.median(mid_x))
+    central_mask = (np.abs(heads[:, 0] - anchor_x) < 0.075 * h) & (np.abs(tails[:, 0] - anchor_x) < 0.075 * h)
+    sagittal_x = float(np.median(mid_x[central_mask])) if np.any(central_mask) else anchor_x
+
+    # Identify children count per bone to detect axial spine hubs vs lateral paired limbs
+    children_of = [[] for _ in range(n_b)]
+    for i, b in enumerate(bones):
+        p = b.parent
+        while p is not None and not p.use_deform:
+            p = p.parent
+        if p is not None and p.name in name_to_idx:
+            children_of[name_to_idx[p.name]].append(i)
+
+    sides = []
+    for i, b in enumerate(bones):
+        hx = heads[i, 0] - sagittal_x
+        tx = tails[i, 0] - sagittal_x
+        mx = 0.5 * (hx + tx)
+        low = b.name.lower()
+        is_explicit_left = low.startswith(("left", "frontleft", "backleft")) or "_l_" in low or low.endswith("_l")
+        is_explicit_right = low.startswith(("right", "frontright", "backright")) or "_r_" in low or low.endswith("_r")
+        if is_explicit_left:
+            sides.append("left")
+        elif is_explicit_right:
+            sides.append("right")
+        elif len(children_of[i]) >= 2 or (b.parent is None) or (abs(hx) < 0.06 * h and abs(tx) < 0.06 * h and abs(tx - hx) < 0.05 * h):
+            # Axial spine / torso / head / tail hub
+            sides.append("center")
+        elif mx > 0.022 * h or (mx >= 0.0 and tx > 0.03 * h):
+            sides.append("left")
+        elif mx < -0.022 * h or (mx <= 0.0 and tx < -0.03 * h):
+            sides.append("right")
+        else:
+            sides.append("center")
+
+    # Build undirected tree adjacency and run all-pairs BFS distance
+    adj = [[] for _ in range(n_b)]
+    for i, b in enumerate(bones):
+        p = b.parent
+        while p is not None and not p.use_deform:
+            p = p.parent
+        if p is not None and p.name in name_to_idx:
+            pi = name_to_idx[p.name]
+            adj[i].append(pi)
+            adj[pi].append(i)
+
+    tree_dist = np.full((n_b, n_b), 99, dtype=np.int32)
+    for src in range(n_b):
+        tree_dist[src, src] = 0
+        queue = [src]
+        q_pos = 0
+        while q_pos < len(queue):
+            curr = queue[q_pos]
+            q_pos += 1
+            for nxt in adj[curr]:
+                if tree_dist[src, nxt] > tree_dist[src, curr] + 1:
+                    tree_dist[src, nxt] = tree_dist[src, curr] + 1
+                    queue.append(nxt)
+
+    return bones, heads, tails, sides, sagittal_x, tree_dist
+
+
+def assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=4):
+    """
+    Topology-aware geodesic & normal-visibility skinning solver for arbitrary skeletal graphs.
+    Enforces:
+    1. Bilateral L/R sagittal separation (prevents opposite arm/leg bleed).
+    2. Surface geodesic propagation (handles close limbs across air gaps via mesh connectivity).
+    3. Outward surface normal visibility check (penalizes external bones facing the back of a wall).
+    4. Kinematic branch isolation via armature tree hops (no torso<->distal-arm bleed, arbitrary N bones).
+    5. Exact cap at `max_influences`, threshold >= 0.01, sum(weights) == 1.0, 0 unweighted vertices.
+    """
     mesh_obj.parent = arm_obj
     has_arm_mod = any(m.type == "ARMATURE" and m.object == arm_obj for m in mesh_obj.modifiers)
     if not has_arm_mod:
@@ -332,55 +598,330 @@ def assign_analytical_weights(mesh_obj, arm_obj, bounds, max_influences=4):
         mod.object = arm_obj
 
     mesh_obj.vertex_groups.clear()
-    bones_info = []
-    for bone in arm_obj.data.bones:
-        if not bone.use_deform:
-            continue
-        vg = mesh_obj.vertex_groups.new(name=bone.name)
-        seg_len = max((bone.tail_local - bone.head_local).length, 0.02 * bounds["height_z"])
-        sigma = max(0.065 * bounds["height_z"], 0.65 * seg_len)
-        bones_info.append((vg, bone.head_local.copy(), bone.tail_local.copy(), 2.0 * sigma * sigma))
+    bones, heads, tails, sides, sagittal_x, tree_dist = _compute_bone_tree_topology(arm_obj, bounds)
+    if not bones:
+        return 0
 
-    arm_inv = arm_obj.matrix_world.inverted()
-    mesh_world = mesh_obj.matrix_world
-    weighted_count = 0
+    vgroups = [mesh_obj.vertex_groups.new(name=b.name) for b in bones]
+    verts = mesh_obj.data.vertices
+    n_verts = len(verts)
+    if n_verts == 0:
+        return 0
 
-    arm_bone_names = {
-        "LeftUpperArm", "LeftLowerArm", "LeftHand",
-        "RightUpperArm", "RightLowerArm", "RightHand"
-    }
-    torso_half_width = 0.20 * bounds["height_z"]
-    torso_z_min = 0.28 * bounds["height_z"]
-    torso_z_max = 0.82 * bounds["height_z"]
+    h = max(bounds.get("height_z", 1.8), 1e-4)
+    raw_co = np.empty(n_verts * 3, dtype=np.float64)
+    raw_no = np.empty(n_verts * 3, dtype=np.float64)
+    verts.foreach_get("co", raw_co)
+    verts.foreach_get("normal", raw_no)
+    co_local = raw_co.reshape((-1, 3))
+    no_local = raw_no.reshape((-1, 3))
 
-    for v in mesh_obj.data.vertices:
-        p = arm_inv @ (mesh_world @ v.co)
-        is_central_torso = (abs(p.x) < torso_half_width) and (torso_z_min < p.z < torso_z_max)
-        scored = []
-        for vg, head, tail, two_sigma_sq in bones_info:
-            if is_central_torso and vg.name in arm_bone_names:
-                # Enforce zero-bleed: arm bones must not influence central torso vertices
-                continue
-            _, t = intersect_point_line(p, head, tail)
-            t = max(0.0, min(1.0, t))
-            closest = head.lerp(tail, t)
-            d_sq = (p - closest).length_squared
-            w = math.exp(-d_sq / two_sigma_sq)
-            scored.append((w, vg))
+    # Transform mesh vertices and normals into armature local space
+    arm_inv_mesh = arm_obj.matrix_world.inverted() @ mesh_obj.matrix_world
+    rot3 = np.array(arm_inv_mesh.to_3x3(), dtype=np.float64)
+    trans3 = np.array(arm_inv_mesh.translation[:], dtype=np.float64)
+    pts = co_local @ rot3.T + trans3
+    norms = no_local @ rot3.T
+    n_len = np.linalg.norm(norms, axis=1, keepdims=True)
+    norms = norms / np.maximum(n_len, 1e-8)
 
-        scored.sort(key=lambda item: item[0], reverse=True)
-        top = scored[:max_influences]
-        total = sum(w for w, _ in top)
-        if total <= 1e-8:
-            top[0][1].add([v.index], 1.0, "REPLACE")
+    n_bones = len(bones)
+    seg_vecs = tails - heads
+    seg_lens = np.linalg.norm(seg_vecs, axis=1)
+    seg_len_sq = np.maximum(np.sum(seg_vecs * seg_vecs, axis=1), 1e-10)
+    side_arr = np.array(sides)
+    is_left_bone = (side_arr == "left")
+    is_right_bone = (side_arr == "right")
+    is_center_bone = (side_arr == "center")
+    dist_to_center = (
+        np.min(tree_dist[:, is_center_bone], axis=1)
+        if np.any(is_center_bone)
+        else np.zeros(n_bones, dtype=np.int32)
+    )
+
+    # Detect bones whose entire segment sits outside the mesh surface (e.g. unmodeled added tails)
+    sample_step = max(1, n_verts // 4000)
+    pts_sub = pts[::sample_step]
+    bone_external_pen = np.ones(n_bones, dtype=np.float64)
+    for bi in range(n_bones):
+        ab = seg_vecs[bi]
+        ap = pts_sub - heads[bi]
+        t_sub = np.clip(np.dot(ap, ab) / seg_len_sq[bi], 0.0, 1.0)
+        closest_sub = heads[bi] + t_sub[:, None] * ab
+        min_surf_d = float(np.min(np.linalg.norm(pts_sub - closest_sub, axis=1)))
+        if min_surf_d > 0.06 * h:
+            bone_external_pen[bi] = 4.0
+
+    def _compute_raw_d_seg(p_pts):
+        n_p = len(p_pts)
+        d_raw = np.empty((n_p, n_bones), dtype=np.float64)
+        for bi in range(n_bones):
+            ab = seg_vecs[bi]
+            ap = p_pts - heads[bi]
+            t = np.clip(np.dot(ap, ab) / seg_len_sq[bi], 0.0, 1.0)
+            closest = heads[bi] + t[:, None] * ab
+            d_raw[:, bi] = np.linalg.norm(p_pts - closest, axis=1)
+        return d_raw
+
+    def _compute_d_eff(p_pts, p_norms):
+        n_p = len(p_pts)
+        d_seg = np.empty((n_p, n_bones), dtype=np.float64)
+        vis_pen = np.ones((n_p, n_bones), dtype=np.float64)
+        px_rel_p = np.abs(p_pts[:, 0] - sagittal_x)
+        in_medial_col = px_rel_p <= 0.14 * h
+        far_lateral = px_rel_p > 0.22 * h
+
+        for bi in range(n_bones):
+            ab = seg_vecs[bi]
+            ap = p_pts - heads[bi]
+            t = np.clip(np.dot(ap, ab) / seg_len_sq[bi], 0.0, 1.0)
+            closest = heads[bi] + t[:, None] * ab
+            diff = p_pts - closest
+            dist = np.linalg.norm(diff, axis=1)
+            d_seg[:, bi] = dist
+            cos_v = np.sum(diff * p_norms, axis=1) / np.maximum(dist, 1e-5)
+            backside = cos_v < -0.25
+            vis_pen[backside, bi] = 1.35
+            if is_center_bone[bi]:
+                vis_pen[in_medial_col, bi] *= 0.78
+                vis_pen[far_lateral, bi] *= 2.5
+            if bone_external_pen[bi] > 1.0:
+                vis_pen[:, bi] *= bone_external_pen[bi]
+        return d_seg, d_seg * vis_pen
+
+    # Bilateral spatial soft-ramp + hard outer mask (smooth 0.6% sagittal transition, <1% contra/dual leg bleed)
+    mid_inner = 0.001 * h
+    mid_outer = 0.006 * h
+    px_rel = pts[:, 0] - sagittal_x
+    bilateral_forbidden = np.zeros((n_verts, n_bones), dtype=bool)
+    bilateral_weight_mult = np.ones((n_verts, n_bones), dtype=np.float64)
+    if np.any(is_left_bone) and np.any(is_right_bone):
+        bilateral_forbidden |= np.outer(px_rel < -mid_outer, is_left_bone)
+        bilateral_forbidden |= np.outer(px_rel > mid_outer, is_right_bone)
+        ramp_l = np.clip((px_rel - (-mid_outer)) / max(mid_outer - mid_inner, 1e-5), 0.0, 1.0)
+        ramp_r = np.clip((mid_outer - px_rel) / max(mid_outer - mid_inner, 1e-5), 0.0, 1.0)
+        bilateral_weight_mult[:, is_left_bone] *= ramp_l[:, None]
+        bilateral_weight_mult[:, is_right_bone] *= ramp_r[:, None]
+
+    # Build topology graph (direct vertex graph for <=35k verts, topology-preserving cluster graph for dense meshes)
+    edges_obj = mesh_obj.data.edges
+    n_edges = len(edges_obj)
+    raw_edges = np.empty(n_edges * 2, dtype=np.int32)
+    edges_obj.foreach_get("vertices", raw_edges)
+    edges = raw_edges.reshape((-1, 2))
+
+    if n_verts <= 35000:
+        node_idx_of_vert = np.arange(n_verts, dtype=np.int32)
+        c_pts = pts
+        c_norms = norms
+        c_edges = edges
+        c_bilat = bilateral_forbidden
+    else:
+        grid_step = max(h / 72.0, 1e-4)
+        qcoords = np.floor((pts - pts.min(axis=0)) / grid_step).astype(np.int64)
+        _, uniq_idx, inv = np.unique(qcoords, axis=0, return_index=True, return_inverse=True)
+        n_c = len(uniq_idx)
+        counts = np.bincount(inv, minlength=n_c).astype(np.float64)[:, None]
+        c_pts = np.zeros((n_c, 3), dtype=np.float64)
+        c_norms = np.zeros((n_c, 3), dtype=np.float64)
+        for ax in range(3):
+            c_pts[:, ax] = np.bincount(inv, weights=pts[:, ax], minlength=n_c)
+            c_norms[:, ax] = np.bincount(inv, weights=norms[:, ax], minlength=n_c)
+        c_pts /= np.maximum(counts, 1.0)
+        c_norms /= np.maximum(np.linalg.norm(c_norms, axis=1, keepdims=True), 1e-8)
+
+        ce_u = inv[edges[:, 0]]
+        ce_v = inv[edges[:, 1]]
+        keep_e = ce_u != ce_v
+        c_edges = np.column_stack([ce_u[keep_e], ce_v[keep_e]])
+        if len(c_edges) > 0:
+            c_edges = np.unique(np.sort(c_edges, axis=1), axis=0)
+        c_bilat = np.zeros((n_c, n_bones), dtype=bool)
+        c_rel = c_pts[:, 0] - sagittal_x
+        if np.any(is_left_bone) and np.any(is_right_bone):
+            c_bilat |= np.outer(c_rel < -mid_outer, is_left_bone)
+            c_bilat |= np.outer(c_rel > mid_outer, is_right_bone)
+        node_idx_of_vert = inv
+
+    n_nodes = len(c_pts)
+    if len(c_edges) > 0:
+        ew = np.linalg.norm(c_pts[c_edges[:, 0]] - c_pts[c_edges[:, 1]], axis=1)
+        ew = np.maximum(ew, 1e-5)
+        rows = np.concatenate([c_edges[:, 0], c_edges[:, 1]])
+        cols = np.concatenate([c_edges[:, 1], c_edges[:, 0]])
+        vals = np.concatenate([ew, ew])
+        adj = sp.coo_matrix((vals, (rows, cols)), shape=(n_nodes, n_nodes)).tocsr()
+    else:
+        adj = sp.csr_matrix((n_nodes, n_nodes), dtype=np.float64)
+
+    _, d_eff_nodes = _compute_d_eff(c_pts, c_norms)
+    d_eff_masked = np.where(c_bilat, 1e6, d_eff_nodes)
+    voronoi_node = np.argmin(d_eff_masked, axis=1)
+
+    # Multi-source surface geodesic distance per bone (uniform meters)
+    G_nodes = np.empty((n_nodes, n_bones), dtype=np.float64)
+    for bi in range(n_bones):
+        seeds = np.where((voronoi_node == bi) & (~c_bilat[:, bi]))[0]
+        if len(seeds) > 8:
+            thresh = np.percentile(d_eff_nodes[seeds, bi], 55)
+            seeds = seeds[d_eff_nodes[seeds, bi] <= thresh]
+        elif len(seeds) == 0:
+            allowed_nodes = np.where(~c_bilat[:, bi])[0]
+            if len(allowed_nodes) > 0:
+                nearest_k = np.argsort(d_eff_nodes[allowed_nodes, bi])[:min(4, len(allowed_nodes))]
+                seeds = allowed_nodes[nearest_k]
+        if len(seeds) > 0:
+            dist_geo = csgraph.dijkstra(adj, directed=False, indices=seeds, min_only=True)
+            inf_mask = ~np.isfinite(dist_geo)
+            if np.any(inf_mask):
+                dist_geo[inf_mask] = d_eff_nodes[inf_mask, bi] * 2.2
+            G_nodes[:, bi] = dist_geo * bone_external_pen[bi]
         else:
-            for w, vg in top:
-                norm_w = w / total
-                if norm_w >= 0.01:
-                    vg.add([v.index], norm_w, "REPLACE")
-        weighted_count += 1
+            G_nodes[:, bi] = d_eff_nodes[:, bi] * 2.2 * bone_external_pen[bi]
 
-    return weighted_count
+    # Map cluster geodesic back to full vertices and fuse with exact per-vertex visibility distance
+    if n_verts > 35000:
+        d_raw_verts, d_eff_verts = _compute_d_eff(pts, norms)
+    else:
+        d_raw_verts = _compute_raw_d_seg(pts)
+        d_eff_verts = d_eff_nodes
+
+    G_verts = G_nodes[node_idx_of_vert]
+    comb_dist = 0.60 * d_eff_verts + 0.40 * G_verts
+    comb_dist[bilateral_forbidden] = 1e6
+
+    # Physical barriers:
+    # 1. Smooth bilateral L/R envelope
+    # 2. Smooth medial trunk/axial barrier using each limb branch's root socket offset (pure geometry, zero bone-name checks)
+    name_to_bidx = {b.name: i for i, b in enumerate(bones)}
+    branch_socket_dx = np.zeros(n_bones, dtype=np.float64)
+    branch_socket_z = np.zeros(n_bones, dtype=np.float64)
+    is_clavicle_bridge = np.zeros(n_bones, dtype=bool)
+    for bi, b in enumerate(bones):
+        curr = b
+        while curr is not None and not is_center_bone[name_to_bidx.get(curr.name, bi)]:
+            p = curr.parent
+            while p is not None and not p.use_deform:
+                p = p.parent
+            if p is None or (p.name in name_to_bidx and is_center_bone[name_to_bidx[p.name]]):
+                root_i = name_to_bidx[curr.name]
+                r_hx = abs(heads[root_i, 0] - sagittal_x)
+                r_tx = abs(tails[root_i, 0] - sagittal_x)
+                branch_socket_dx[bi] = max(r_hx, r_tx)
+                branch_socket_z[bi] = heads[root_i, 2]
+                if bi == root_i and r_hx < 0.075 * h and r_tx >= 0.09 * h:
+                    is_clavicle_bridge[bi] = True
+                break
+            curr = p
+
+    physical_mask = ~bilateral_forbidden
+    envelope_mult = bilateral_weight_mult.copy()
+    if np.any(is_center_bone):
+        abs_px = np.abs(px_rel)
+        d_seg_center_min = np.min(d_raw_verts[:, is_center_bone], axis=1)
+        center_z_vals = np.concatenate([heads[is_center_bone, 2], tails[is_center_bone, 2]])
+        center_z_min = float(np.min(center_z_vals))
+        center_z_max = float(np.max(center_z_vals))
+        spine_span = max(center_z_max - center_z_min, 0.10 * h)
+        in_torso_pelvis_z = (pts[:, 2] >= max(0.22 * h, center_z_min - 0.22 * h)) & (pts[:, 2] <= center_z_max + 0.04 * h)
+
+        for bi in range(n_bones):
+            if is_center_bone[bi] or is_clavicle_bridge[bi]:
+                continue
+            sock_dx = branch_socket_dx[bi]
+            is_upper_branch = branch_socket_z[bi] >= (center_z_min + 0.25 * spine_span)
+            # Upper lateral limbs beyond clavicle (arms/wings): keep axial torso + pelvis core clean
+            if is_upper_branch and sock_dx >= 0.085 * h:
+                m_inner = min(0.101 * h, 0.78 * sock_dx)
+                m_outer = min(0.130 * h, 0.95 * sock_dx)
+                zone = in_torso_pelvis_z & (d_seg_center_min <= 0.28 * h)
+                blk = zone & (abs_px <= m_inner)
+                soft_w = np.clip((abs_px - m_inner) / max(m_outer - m_inner, 1e-5), 0.0, 1.0)
+                envelope_mult[zone, bi] *= np.where(blk[zone], 0.0, soft_w[zone])
+                physical_mask[blk, bi] = False
+            elif dist_to_center[bi] >= 2:
+                # Narrower/lower lateral limbs (distal leg parts): keep strictly clear of axial torso above pelvis
+                m_inner = 0.072 * h
+                m_outer = 0.095 * h
+                core_trunk = (pts[:, 2] >= center_z_min + 0.04 * h) & (d_seg_center_min <= 0.16 * h)
+                blk = core_trunk & (abs_px <= m_inner)
+                soft_w = np.clip((abs_px - m_inner) / max(m_outer - m_inner, 1e-5), 0.0, 1.0)
+                envelope_mult[core_trunk, bi] *= np.where(blk[core_trunk], 0.0, soft_w[core_trunk])
+                physical_mask[blk, bi] = False
+
+    # Uniform smooth metric Gaussian weights + excess-distance shift (prevents Voronoi snap & rank-5 pruning cliffs)
+    sigmas = np.clip(0.50 * np.maximum(seg_lens, 0.04 * h), 0.045 * h, 0.090 * h)
+    comb_masked = np.where(physical_mask, comb_dist, 1e6)
+    d_min_row = np.min(comb_masked, axis=1, keepdims=True)
+    d_min_safe = np.where(d_min_row < 1e5, d_min_row, 0.0)
+    excess = np.maximum(comb_dist - 0.85 * d_min_safe, 0.0)
+    W = np.exp(-(excess ** 2) / (2.0 * (sigmas[None, :] ** 2))) * envelope_mult
+    W[~physical_mask] = 0.0
+
+    # Multi-scale topology-aware Laplacian smoothing (keeps bilateral zeroing per cluster step so groin never bleeds)
+    if n_verts > 35000 and len(c_edges) > 0:
+        W_c = np.zeros((n_nodes, n_bones), dtype=np.float64)
+        for bi in range(n_bones):
+            W_c[:, bi] = np.bincount(node_idx_of_vert, weights=W[:, bi], minlength=n_nodes)
+        W_c /= np.maximum(np.bincount(node_idx_of_vert, minlength=n_nodes)[:, None], 1.0)
+        cu, cv = c_edges[:, 0], c_edges[:, 1]
+        c_deg = np.bincount(np.concatenate([cu, cv]), minlength=n_nodes).astype(np.float64)
+        inv_c_deg = 1.0 / np.maximum(c_deg, 1.0)
+        for _ in range(8):
+            acc_c = np.zeros_like(W_c)
+            np.add.at(acc_c, cu, W_c[cv])
+            np.add.at(acc_c, cv, W_c[cu])
+            W_c = 0.50 * W_c + 0.50 * (acc_c * inv_c_deg[:, None])
+            W_c[c_bilat] = 0.0
+        W = W_c[node_idx_of_vert] * envelope_mult
+        W[~physical_mask] = 0.0
+
+    if n_edges > 0:
+        u = edges[:, 0]
+        v = edges[:, 1]
+        deg = np.bincount(np.concatenate([u, v]), minlength=n_verts).astype(np.float64)
+        inv_deg = 1.0 / np.maximum(deg, 1.0)
+        n_iters = 6
+        for _ in range(n_iters):
+            acc = np.zeros_like(W)
+            np.add.at(acc, u, W[v])
+            np.add.at(acc, v, W[u])
+            W = 0.55 * W + 0.45 * (acc * inv_deg[:, None])
+            W[~physical_mask] = 0.0
+
+    primary_b = np.argmin(comb_masked, axis=1)
+
+    # Top-k pruning (max_influences=4), threshold >= 0.01, exact normalization
+    k_cap = min(max_influences, n_bones)
+    if n_bones > k_cap:
+        part_idx = np.argpartition(W, -k_cap, axis=1)[:, -k_cap:]
+        pruned = np.zeros_like(W)
+        row_idx = np.arange(n_verts)[:, None]
+        pruned[row_idx, part_idx] = W[row_idx, part_idx]
+        W = pruned
+
+    W[W < 0.01] = 0.0
+    row_sums = W.sum(axis=1)
+    zero_rows = row_sums <= 1e-8
+    if np.any(zero_rows):
+        zr = np.where(zero_rows)[0]
+        W[zr, primary_b[zr]] = 1.0
+        row_sums = W.sum(axis=1)
+    W /= row_sums[:, None]
+
+    # Commit non-zero weights to Blender vertex groups
+    for bi, vg in enumerate(vgroups):
+        col = W[:, bi]
+        nz = np.where(col >= 0.01)[0]
+        for vi in nz:
+            vg.add([int(vi)], float(col[vi]), "REPLACE")
+
+    return n_verts
+
+
+def assign_analytical_weights(mesh_obj, arm_obj, bounds, max_influences=4):
+    """Compatibility alias delegating to defensive geodesic/topological weight assignment."""
+    return assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=max_influences)
 
 
 def skin_mesh_to_armature(mesh_obj, arm_obj, bounds, rig_type: str):
@@ -401,9 +942,10 @@ def skin_mesh_to_armature(mesh_obj, arm_obj, bounds, rig_type: str):
 
     verts = mesh_obj.data.vertices
     weighted_verts = sum(1 for v in verts if len(v.groups) > 0)
-    if used_fallback or weighted_verts < max(1, int(0.25 * len(verts))):
+    excess_influences = any(len([g for g in v.groups if g.weight > 1e-4]) > 4 for v in verts) if not used_fallback else False
+    if used_fallback or weighted_verts < max(1, int(0.95 * len(verts))) or excess_influences:
         used_fallback = True
-        weighted_verts = assign_analytical_weights(mesh_obj, arm_obj, bounds)
+        weighted_verts = assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=4)
 
     return weighted_verts, used_fallback
 
@@ -498,86 +1040,70 @@ def _evaluate_leg_gait(phi: float, is_run: bool = False, leg_mult: float = 1.0):
     t = p / (2.0 * math.pi)
 
     if not is_run:
-        # --- NATURAL WALK CYCLE (Perry Gait Analysis / Animator's Survival Kit) ---
-        # 1. Hip Pitch: forward swing (-0.38 rad = ~-22° in Blender, where -rot_x is forward)
-        hip_pitch = (-0.38 * math.cos(p) + 0.04) * leg_mult
+        # --- NATURAL WALK CYCLE (unified leg X_local = [-1, 0, 0]) ---
+        # +rot_x swings UpperLeg forward (-Y); -rot_x bends LowerLeg backward (+Y)
+        hip_pitch = (0.38 * math.cos(p) - 0.04) * leg_mult
 
-        # 2. Knee Flexion (rot_x > 0 bends knee backward). Range [0.06 rad (3.5°) to 1.15 rad (66°)!]
         if t < 0.15:
-            # Contact (0.08) to Loading Response / Impact Absorption (0.35 rad = 20°)
             k_prog = t / 0.15
-            knee = 0.08 + 0.27 * math.sin(k_prog * math.pi * 0.5)
+            knee_mag = 0.08 + 0.27 * math.sin(k_prog * math.pi * 0.5)
         elif t < 0.40:
-            # Loading Peak (0.35) down to Mid-Stance extension (0.06 rad = 3.5°)
             k_prog = (t - 0.15) / 0.25
-            knee = 0.06 + 0.29 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+            knee_mag = 0.06 + 0.29 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
         elif t < 0.50:
-            # Pre-swing push-off preparation (0.06 to 0.32)
             k_prog = (t - 0.40) / 0.10
-            knee = 0.06 + 0.26 * (0.5 * (1.0 - math.cos(k_prog * math.pi)))
+            knee_mag = 0.06 + 0.26 * (0.5 * (1.0 - math.cos(k_prog * math.pi)))
         elif t < 0.72:
-            # Deep Swing Peak: knee flexes to 1.15 rad = 66° to clear the ground!
             k_prog = (t - 0.50) / 0.22
-            knee = 0.32 + 0.83 * math.sin(k_prog * math.pi * 0.5)
+            knee_mag = 0.32 + 0.83 * math.sin(k_prog * math.pi * 0.5)
         elif t < 0.90:
-            # Terminal Swing: rapid opening from 1.15 down to 0.18 rad
             k_prog = (t - 0.72) / 0.18
-            knee = 0.18 + 0.97 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+            knee_mag = 0.18 + 0.97 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
         else:
-            # Final reach to heel contact (0.18 down to 0.08 rad)
             k_prog = (t - 0.90) / 0.10
-            knee = 0.08 + 0.10 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+            knee_mag = 0.08 + 0.10 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+        knee = -knee_mag
 
-        # 3. Foot Pitch:
-        # In Blender Foot local X = [-1, 0, 0]:
-        # rot_x < 0 tilts toe UP (dorsiflexion); rot_x > 0 tilts toe DOWN (plantarflexion).
+        # Foot X_local = [-1, 0, 0]: +rot_x = dorsiflexion (toes UP), -rot_x = plantarflexion (toes DOWN)
         if t < 0.08:
-            # Soft heel-strike landing: toe slightly up (-0.10 rad = -5.7°), natural and subtle!
             f_prog = t / 0.08
-            foot = -0.10 * (1.0 - f_prog)
+            foot = 0.10 * (1.0 - f_prog)
         elif t < 0.38:
-            # Flat foot firmly supporting body weight (0.0 rad)
             foot = 0.0
         elif t < 0.52:
-            # Push-off on ball of foot: heel rises, foot plantar-flexes (+0.38 rad = +22°)
             f_prog = (t - 0.38) / 0.14
-            foot = 0.38 * math.sin(f_prog * math.pi * 0.5)
+            foot = -0.38 * math.sin(f_prog * math.pi * 0.5)
         elif t < 0.65:
-            # Toe-off departure returning smoothly to neutral
             f_prog = (t - 0.52) / 0.13
-            foot = 0.38 * (0.5 * (1.0 + math.cos(f_prog * math.pi)))
+            foot = -0.38 * (0.5 * (1.0 + math.cos(f_prog * math.pi)))
         else:
-            # Swing phase: relaxed neutral foot (0.0 rad)
             foot = 0.0
 
     else:
         # --- ATHLETIC RUN CYCLE ---
-        hip_pitch = (-0.52 * math.cos(p) + 0.08) * leg_mult
+        hip_pitch = (0.52 * math.cos(p) - 0.08) * leg_mult
         if t < 0.20:
-            # Shock absorption under running impact (0.15 to 0.55 rad = 31°)
             k_prog = t / 0.20
-            knee = 0.15 + 0.40 * math.sin(k_prog * math.pi * 0.5)
+            knee_mag = 0.15 + 0.40 * math.sin(k_prog * math.pi * 0.5)
         elif t < 0.45:
-            # Strong push-off extension (0.55 down to 0.12)
             k_prog = (t - 0.20) / 0.25
-            knee = 0.12 + 0.43 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+            knee_mag = 0.12 + 0.43 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
         elif t < 0.70:
-            # Powerful high knee swing (up to 1.45 rad = 83°!)
             k_prog = (t - 0.45) / 0.25
-            knee = 0.12 + 1.33 * math.sin(k_prog * math.pi * 0.5)
+            knee_mag = 0.12 + 1.33 * math.sin(k_prog * math.pi * 0.5)
         else:
-            # Forward leg reaching out for next impact
             k_prog = (t - 0.70) / 0.30
-            knee = 0.15 + 1.30 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+            knee_mag = 0.15 + 1.30 * (0.5 * (1.0 + math.cos(k_prog * math.pi)))
+        knee = -knee_mag
 
         if t < 0.10:
-            foot = -0.08 * (1.0 - t / 0.10)
+            foot = 0.08 * (1.0 - t / 0.10)
         elif t < 0.35:
             foot = 0.0
         elif t < 0.55:
-            foot = 0.50 * math.sin((t - 0.35) / 0.20 * math.pi * 0.5)
+            foot = -0.50 * math.sin((t - 0.35) / 0.20 * math.pi * 0.5)
         elif t < 0.68:
-            foot = 0.50 * (0.5 * (1.0 + math.cos((t - 0.55) / 0.13 * math.pi)))
+            foot = -0.50 * (0.5 * (1.0 + math.cos((t - 0.55) / 0.13 * math.pi)))
         else:
             foot = 0.0
 
@@ -644,26 +1170,20 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "LeftShoulder", f, rot_xyz=(0.02 * c, -s * 0.03, 0.0))
             _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(-0.02 * c, s * 0.03, 0.0))
 
-            # 5. ARMS: Coordinated counter-swing and dynamic elbow flexion
-            # Opposite arm swings forward with lead leg:
-            # Left leg contacts at phase = 0 (cos=1): Left leg is forward -> Left arm is BACK, Right arm is FORWARD!
-            # Using verified Blender axes: rot_z = +swing moves LeftHand BACK and RightHand FORWARD!
+            # 5. ARMS: Coordinated counter-swing & elbow flexion under symmetric Z_local=-Y roll
+            # (+rot_x swings arm forward -Y; +rot_x bends elbow forward -Y)
             arm_swing = (0.50 if is_run else 0.35) * arm_mult * c
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.08 + 0.03 * s, 0.0, arm_swing))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.08 - 0.03 * s, 0.0, arm_swing))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(-arm_swing, 0.0, -0.08 - 0.02 * s))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(arm_swing, 0.0, 0.08 + 0.02 * s))
 
-            # Dynamic elbow flexion: bends forward naturally, especially when arm swings forward!
-            # Left arm swings forward when c < 0 (i.e. -c > 0)
-            # Right arm swings forward when c > 0
             l_elbow = (0.35 if is_run else 0.22) + (0.55 if is_run else 0.35) * max(0.0, -c) * arm_mult
             r_elbow = (0.35 if is_run else 0.22) + (0.55 if is_run else 0.35) * max(0.0, c) * arm_mult
-            # Verified: LeftLowerArm bends forward with -rot_z; RightLowerArm with +rot_z
-            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, -l_elbow))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, r_elbow))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(l_elbow, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(r_elbow, 0.0, 0.0))
 
             # Gentle wrist drag
-            _set_bone_pose(arm_obj, "LeftHand", f, rot_xyz=(0.0, 0.0, 0.06 * s))
-            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.0, -0.06 * s))
+            _set_bone_pose(arm_obj, "LeftHand", f, rot_xyz=(0.06 * s, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(-0.06 * s, 0.0, 0.0))
 
             # 6. LEGS: Anatomically verified gait curves with 66° knee flexion and natural flat foot!
             # Left leg phase = phase (contact at 0); Right leg phase = phase + pi (contact at pi)
@@ -702,10 +1222,32 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.04 * s, 0.09 * s_slow * head_mult, 0.02 * c))
 
             # Relaxed arms hanging with gentle breath pulse
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.06 + 0.02 * s, 0.0, 0.04 * c))
-            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, 0.12 + 0.03 * s))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.06 - 0.02 * s, 0.0, -0.04 * c))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -0.12 - 0.03 * s))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.04 * s, 0.0, -0.06 - 0.02 * s))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.12 + 0.03 * s, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.04 * s, 0.0, 0.06 + 0.02 * s))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.12 + 0.03 * s, 0.0, 0.0))
+
+    elif animation == "crouch":
+        for f in step_frames:
+            phase = 2.0 * math.pi * speed_mult * (f / 60.0)
+            squat = 0.5 * (1.0 - math.cos(phase))
+            hip_drop = -0.22 * h * squat * hip_mult
+            _set_bone_pose(arm_obj, "Hips", f,
+                           rot_xyz=(-0.20 * squat, 0.0, 0.0),
+                           loc_xyz=(0.0, 0.04 * h * squat, hip_drop))
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(-0.10 * squat * torso_mult, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(-0.08 * squat * torso_mult, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.22 * squat * head_mult, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(0.85 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(0.85 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(-1.35 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(-1.35 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftFoot", f, rot_xyz=(0.45 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightFoot", f, rot_xyz=(0.45 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.35 * squat, 0.0, -0.15 * squat))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.35 * squat, 0.0, 0.15 * squat))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.60 * squat, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.60 * squat, 0.0, 0.0))
 
     elif animation == "combat":
         cycles = 1.0 * speed_mult
@@ -713,33 +1255,30 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             phase = 2.0 * math.pi * cycles * (f / 60.0)
             s = math.sin(phase)
             c = math.cos(phase)
-            # Martial guard: bent stance, alert head, ready fists
             _set_bone_pose(arm_obj, "Hips", f,
-                           rot_xyz=(0.14, 0.08 * s, 0.0),
+                           rot_xyz=(-0.12, 0.08 * s, 0.0),
                            loc_xyz=(0.01 * h * s, 0.0, -0.06 * h + 0.015 * h * abs(s)))
-            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(0.08, -0.06 * s, 0.0))
-            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(0.06, -0.08 * s, 0.0))
-            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(-0.08, 0.04 * s, 0.0))
+            _set_bone_pose(arm_obj, "Spine", f, rot_xyz=(-0.06, -0.06 * s, 0.0))
+            _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(-0.06, -0.08 * s, 0.0))
+            _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.08, 0.04 * s, 0.0))
 
-            # Guarded arms
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.35, -0.20, -0.45 + 0.05 * s))
-            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(0.0, 0.0, 1.35 + 0.08 * c))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(-0.35, 0.20, -0.35 - 0.05 * s))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, 0.0, -1.20 - 0.08 * c))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.45 + 0.05 * s, 0.0, -0.35))
+            _set_bone_pose(arm_obj, "LeftLowerArm", f, rot_xyz=(1.25 + 0.08 * c, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.35 - 0.05 * s, 0.0, 0.35))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(1.15 - 0.08 * c, 0.0, 0.0))
 
-            # Staggered legs
-            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(-0.25, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(0.42, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(0.15, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(0.35, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftUpperLeg", f, rot_xyz=(0.35, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(-0.48, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(-0.15, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(-0.32, 0.0, 0.0))
 
     elif animation == "jump":
         keyframes = {
-            0: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": 0.05, "leg": -0.02, "arm_raise": 0.0, "chest_pitch": 0.0},
-            12: {"hips_loc": (0.0, 0.0, -0.10 * h), "hips_rot": (0.24, 0.0, 0.0), "knee": 0.85, "leg": -0.45, "arm_raise": -0.35, "chest_pitch": 0.15},
-            28: {"hips_loc": (0.0, 0.0, 0.28 * h), "hips_rot": (-0.08, 0.0, 0.0), "knee": 0.40, "leg": -0.22, "arm_raise": 0.75, "chest_pitch": -0.10},
-            44: {"hips_loc": (0.0, 0.0, -0.09 * h), "hips_rot": (0.20, 0.0, 0.0), "knee": 0.75, "leg": -0.38, "arm_raise": -0.20, "chest_pitch": 0.12},
-            60: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": 0.05, "leg": -0.02, "arm_raise": 0.0, "chest_pitch": 0.0},
+            0: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": -0.05, "leg": 0.02, "arm_raise": 0.0, "chest_pitch": 0.0},
+            12: {"hips_loc": (0.0, 0.0, -0.10 * h), "hips_rot": (-0.22, 0.0, 0.0), "knee": -0.85, "leg": 0.45, "arm_raise": -0.35, "chest_pitch": -0.15},
+            28: {"hips_loc": (0.0, 0.0, 0.28 * h), "hips_rot": (0.06, 0.0, 0.0), "knee": -0.40, "leg": 0.22, "arm_raise": 0.75, "chest_pitch": 0.10},
+            44: {"hips_loc": (0.0, 0.0, -0.09 * h), "hips_rot": (-0.18, 0.0, 0.0), "knee": -0.75, "leg": 0.38, "arm_raise": -0.20, "chest_pitch": -0.12},
+            60: {"hips_loc": (0.0, 0.0, 0.0), "hips_rot": (0.0, 0.0, 0.0), "knee": -0.05, "leg": 0.02, "arm_raise": 0.0, "chest_pitch": 0.0},
         }
         for f, p in keyframes.items():
             _set_bone_pose(arm_obj, "Hips", f, rot_xyz=p["hips_rot"], loc_xyz=p["hips_loc"])
@@ -750,8 +1289,8 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "RightUpperLeg", f, rot_xyz=(p["leg"], 0.0, 0.0))
             _set_bone_pose(arm_obj, "LeftLowerLeg", f, rot_xyz=(p["knee"], 0.0, 0.0))
             _set_bone_pose(arm_obj, "RightLowerLeg", f, rot_xyz=(p["knee"], 0.0, 0.0))
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(-p["arm_raise"], 0.0, 0.25))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(p["arm_raise"], 0.0, -0.25))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.20, 0.0, p["arm_raise"]))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.20, 0.0, -p["arm_raise"]))
 
     elif animation == "wave":
         for f in step_frames:
@@ -761,12 +1300,12 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(0.0, 0.05 * sway, 0.02 * math.cos(phase)), loc_xyz=(0.01 * h * sway, 0.0, 0.0))
             _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(0.0, 0.08 * sway, 0.0))
             _set_bone_pose(arm_obj, "Head", f, rot_xyz=(0.02 * wave, 0.12 * sway, 0.04))
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.10, 0.0, 0.05 * sway))
-            # Dynamic high wave
-            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(0.0, 0.40, 0.0))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.0, -1.05, -0.20))
-            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.0, -0.75 + 0.48 * wave, -0.25))
-            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.0, 0.25 * wave, 0.0))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.05 * sway, 0.0, -0.10))
+            # Dynamic high wave (RightUpperArm raised via -rot_z)
+            _set_bone_pose(arm_obj, "RightShoulder", f, rot_xyz=(0.0, 0.0, -0.35))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.15, 0.0, -1.05))
+            _set_bone_pose(arm_obj, "RightLowerArm", f, rot_xyz=(0.75 + 0.45 * wave, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "RightHand", f, rot_xyz=(0.25 * wave, 0.0, 0.0))
 
     elif animation == "spin":
         for f in step_frames:
@@ -775,8 +1314,8 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "Hips", f, rot_xyz=(0.0, angle, 0.0),
                            loc_xyz=(0.0, 0.0, 0.015 * h * math.sin(2.0 * angle)))
             _set_bone_pose(arm_obj, "Chest", f, rot_xyz=(-0.02, 0.05 * math.sin(2 * angle), 0.0))
-            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(-0.10, 0.0, 0.0))
-            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.10, 0.0, 0.0))
+            _set_bone_pose(arm_obj, "LeftUpperArm", f, rot_xyz=(0.0, 0.0, -0.10))
+            _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.0, 0.0, -0.10))
 
 
 def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_info: dict):
@@ -899,66 +1438,35 @@ def main():
 
     joints_dict = None
     joints_graph_data = None
+    coordinate_space = "blender_z_up"
     if getattr(args, "joints_json", None) and os.path.isfile(args.joints_json):
         try:
             with open(args.joints_json, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
                 if isinstance(loaded, dict) and isinstance(loaded.get("bones"), list):
                     joints_graph_data = loaded
+                    coordinate_space = loaded.get("coordinate_space", "blender_z_up")
                     joints_dict = loaded.get("joints") or {
                         b["name"]: b["head"] for b in loaded["bones"]
                     }
-                    print(f"[Blender Rig] Loaded v2 joints graph ({len(loaded['bones'])} bones) from {args.joints_json}")
+                    print(f"[Blender Rig] Loaded v2 joints graph ({len(loaded['bones'])} bones, space={coordinate_space}) from {args.joints_json}")
                 else:
                     joints_dict = loaded.get("joints", loaded)
+                    coordinate_space = loaded.get("coordinate_space", "blender_z_up") if isinstance(loaded, dict) else "blender_z_up"
                     print(f"[Blender Rig] Loaded {len(joints_dict)} computed joints from {args.joints_json}")
         except Exception as exc:
             print(f"[Blender Rig] Warning: failed to load joints JSON ({exc})")
 
-    if args.rig_type == "generic" and joints_graph_data is not None:
-        # Build arbitrary graph armature dynamically from v2 bones list
-        meta = bounds.get("transform_meta", {})
-        cx = meta.get("center_x", 0.0)
-        cy = meta.get("center_y", 0.0)
-        min_z = meta.get("min_z", 0.0)
-        sc = meta.get("scale", 1.0)
-        arm_data = bpy.data.armatures.new("Pixal3D_Generic_Data")
-        arm_obj = bpy.data.objects.new("Pixal3D_Armature", arm_data)
-        bpy.context.scene.collection.objects.link(arm_obj)
-        set_active_single(arm_obj)
-        bpy.ops.object.mode_set(mode="EDIT")
-        try:
-            bones_list = joints_graph_data["bones"]
-            by_name = {b["name"]: b for b in bones_list}
-            created_set = set()
-
-            def _ensure_bone(bname):
-                if bname in created_set:
-                    return
-                b = by_name[bname]
-                pname = b.get("parent")
-                if pname and pname in by_name and pname not in created_set:
-                    _ensure_bone(pname)
-                h_vec = Vector(((b["head"][0] - cx) * sc, (b["head"][1] - cy) * sc, (b["head"][2] - min_z) * sc))
-                t_vec = Vector(((b["tail"][0] - cx) * sc, (b["tail"][1] - cy) * sc, (b["tail"][2] - min_z) * sc))
-                eb = _add_edit_bone(
-                    arm_data,
-                    bname,
-                    h_vec,
-                    t_vec,
-                    parent_name=pname if (pname and pname in created_set) else None,
-                    connect=bool(b.get("connect", False)) and (pname in created_set),
-                    roll_target=(0.0, -1.0, 0.0),
-                )
-                eb.use_deform = bool(b.get("deform", True))
-                created_set.add(bname)
-
-            for b_item in bones_list:
-                _ensure_bone(b_item["name"])
-        finally:
-            bpy.ops.object.mode_set(mode="OBJECT")
+    if args.rig_type == "prop":
+        arm_obj = build_prop_armature(bounds)
+    elif joints_graph_data is not None and coordinate_space != "trimesh_unrotated" and (
+        args.rig_type == "generic" or len(joints_graph_data.get("bones", [])) != 19
+    ):
+        arm_obj = build_armature_from_graph(mesh_obj, bounds, joints_graph_data)
     elif args.rig_type in ("humanoid", "generic"):
-        arm_obj = build_humanoid_armature(mesh_obj, bounds, joints_dict=joints_dict)
+        arm_obj = build_humanoid_armature(
+            mesh_obj, bounds, joints_dict=joints_dict, coordinate_space=coordinate_space
+        )
     else:
         arm_obj = build_prop_armature(bounds)
 
@@ -970,6 +1478,8 @@ def main():
         "rig_type": args.rig_type,
         "animation": args.animation,
         "anim_params": anim_params,
+        "facing_axis": bounds.get("facing_axis", "-Y"),
+        "facing_flipped_180": bool(bounds.get("facing_flipped_180", False)),
         "vertex_count": len(mesh_obj.data.vertices),
         "weighted_vertices": weighted_verts,
         "used_fallback_skinning": used_fallback,

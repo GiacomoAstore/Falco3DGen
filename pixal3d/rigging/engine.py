@@ -34,7 +34,9 @@ class RiggingEngineV2:
         process = psutil.Process(os.getpid())
         mem_start = process.memory_info().rss / (1024 * 1024)
 
+        is_gltf_file = False
         if isinstance(mesh_or_path, str):
+            is_gltf_file = mesh_or_path.lower().endswith((".glb", ".gltf"))
             loaded = trimesh.load(mesh_or_path)
             if isinstance(loaded, trimesh.Scene):
                 mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
@@ -43,7 +45,7 @@ class RiggingEngineV2:
         else:
             mesh = mesh_or_path
 
-        # 1. Geodesic volumetric curve skeleton
+        # 1. Geodesic volumetric curve skeleton (preserve calibrated orientation rule)
         skeleton_data = self.skeleton_extractor.extract(mesh)
         if isinstance(mesh_or_path, str):
             skeleton_data["filename"] = os.path.basename(mesh_or_path)
@@ -105,6 +107,7 @@ class RiggingEngineV2:
                 facing_axis=facing_axis,
             )
             graph.template_type = suggested_template
+            graph.coordinate_space = "blender_z_up" if skeleton_data.get("rotated_y_to_z") else "trimesh_unrotated"
 
         t1 = time.perf_counter()
         mem_end = process.memory_info().rss / (1024 * 1024)

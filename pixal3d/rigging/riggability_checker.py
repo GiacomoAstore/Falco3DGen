@@ -89,10 +89,8 @@ class RiggabilityChecker:
                     (classified["right_arm"]["coord"][2] - z_min) > 0.65 * height and
                     np.linalg.norm(np.array(classified["left_arm"]["coord"]) - np.array(classified["right_arm"]["coord"])) > 0.45 * height
                 )
-                fname_low = skeleton_data.get("filename", "").lower()
                 is_furniture_prop = (not has_human_arms) and (
-                    any(k in fname_low for k in ("chair", "table", "stool", "desk", "sword")) or
-                    (y_span < 0.45 * height and extents[0] < 0.48 * height and extents[1] < 0.48 * height)
+                    y_span < 0.45 * height and extents[0] < 0.48 * height and extents[1] < 0.48 * height
                 )
                 if has_human_arms:
                     reason = "Rilevata topologia ibrida centauro/robot: tronco equino a 4 zampe con torso e braccia erette umanoidi."
@@ -174,26 +172,8 @@ class RiggabilityChecker:
                 confidence_val=0.70,
             )
 
-        # 4. Horizontal Prop check: aspect ratio depth along Y > 1.35 * height in Z
+        # 4. Horizontal / Winged / Radial Prop check (pure geometric aspect ratios)
         if extents[1] > 1.35 * extents[2]:
-            fname_low = skeleton_data.get("filename", "").lower()
-            is_organic_elongated = any(k in fname_low for k in ("animal", "dog", "cat", "dragon", "snake", "serpent", "fish", "shark", "horse", "wolf"))
-            if is_organic_elongated:
-                tpl = "serpent_fish" if any(k in fname_low for k in ("snake", "serpent", "fish", "shark")) else "quadruped"
-                reason = "Geometria allungata non umanoide rilevata come creatura."
-                return _finalize(
-                    "c",
-                    "non_humanoid_prop",
-                    reason,
-                    False,
-                    suggested_template=tpl,
-                    resolved_rig_type="generic",
-                    quality_gate_passed=False,
-                    requires_skeleton_editor=True,
-                    fallback_reason=reason,
-                    warnings_val=[f"Geometria organica orizzontale: proposto template {tpl}."],
-                    confidence_val=0.65,
-                )
             return _finalize(
                 "c",
                 "non_humanoid_prop",
@@ -208,19 +188,16 @@ class RiggabilityChecker:
                 confidence_val=0.80,
             )
 
-        # 5. Creature Check: bird with wings or non-humanoid creature
+        # 5. Creature Check: bird / winged creature (unidirectional arm projection + beak/wing appendage)
         has_opposing_arms = False
+        seed_x = skeleton_data.get("root_coord", [0, 0, 0])[0]
         if "left_arm" in classified and "right_arm" in classified:
-            seed_x = skeleton_data.get("root_coord", [0, 0, 0])[0]
             dx_l = classified["left_arm"]["x"] - seed_x
             dx_r = classified["right_arm"]["x"] - seed_x
             has_opposing_arms = (dx_l * dx_r < 0)
 
-        is_bird = ("bird" in skeleton_data.get("filename", "").lower()) or (
-            not has_opposing_arms and (
-                any(a.get("role") in ["beak", "wing"] for a in appendages) or
-                ("biped_bird" in skeleton_data.get("filename", "").lower())
-            )
+        is_bird = (
+            not has_opposing_arms and any(a.get("role") in ["beak", "wing"] for a in appendages)
         )
         if is_bird:
             reason = "Topologia animale/creatura alata: volatile bipede non umanoide."
@@ -238,27 +215,29 @@ class RiggabilityChecker:
                 confidence_val=0.80,
             )
 
-        # 6. Bilateral legs check: reject static objects lacking bilateral legs
+        # 5b. Multi-limbed radial crawler / quad-rotor check (pure geometry)
         has_two_legs = ("left_leg" in classified and "right_leg" in classified)
         has_two_arms = ("left_arm" in classified and "right_arm" in classified)
-        if not has_two_legs and not has_two_arms:
-            fname_low = skeleton_data.get("filename", "").lower()
-            is_animal_name = any(k in fname_low for k in ("animal", "creature", "monster", "dino", "quadruped"))
-            if is_animal_name:
-                reason = "Creatura non umanoide priva di arti bilaterali standard."
+        if has_two_legs:
+            leg_stance_x = abs(classified["left_leg"]["x"] - classified["right_leg"]["x"])
+            if leg_stance_x > 0.50 * height:
+                reason = f"Topologia non umanoide a zampe radiali divaricate (stance={leg_stance_x / max(height, 1e-4):.2f}H)."
                 return _finalize(
                     "c",
-                    "non_humanoid_prop",
+                    "non_humanoid_creature",
                     reason,
                     False,
-                    suggested_template="quadruped",
+                    suggested_template="generic_tree",
                     resolved_rig_type="generic",
                     quality_gate_passed=False,
                     requires_skeleton_editor=True,
                     fallback_reason=reason,
-                    warnings_val=["Creatura non umanoide: proposto editor scheletro."],
-                    confidence_val=0.60,
+                    warnings_val=["Creatura multi-arto non umana: proposto Editor Scheletro."],
+                    confidence_val=0.78,
                 )
+
+        # 6. Bilateral legs check: reject geometries lacking bilateral limbs
+        if not has_two_legs and not has_two_arms:
             return _finalize(
                 "c",
                 "non_humanoid_prop",

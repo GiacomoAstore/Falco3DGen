@@ -173,12 +173,20 @@ class JointEstimator:
                 if chord_len > 1e-4 and len(arm_path) >= 4:
                     vecs = arm_path - p_ua
                     proj = np.sum(vecs * chord_dir, axis=1, keepdims=True)
+                    proj_frac = proj[:, 0] / chord_len
+                    mid_mask = (proj_frac >= 0.20) & (proj_frac <= 0.85)
                     perp_dists = np.linalg.norm(vecs - proj * chord_dir, axis=1)
-                    max_idx = np.argmax(perp_dists)
-                    max_perp = perp_dists[max_idx]
+                    if np.any(mid_mask):
+                        valid_indices = np.where(mid_mask)[0]
+                        best_local = int(np.argmax(perp_dists[valid_indices]))
+                        max_idx = int(valid_indices[best_local])
+                        max_perp = perp_dists[max_idx]
+                    else:
+                        max_idx = 0
+                        max_perp = 0.0
 
                     if max_perp > 0.05 * height:
-                        # Bent arm: elbow apex
+                        # Bent arm: elbow apex strictly along arm chord (between shoulder and hand)
                         p_la_seed = arm_path[max_idx].copy()
                         p_ha_seed = hand_pt.copy()
                     else:

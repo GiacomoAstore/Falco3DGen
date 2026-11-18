@@ -3,14 +3,60 @@ import scipy.sparse as sp
 import scipy.sparse.csgraph as csgraph
 from scipy.spatial import cKDTree
 import trimesh
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 from .config import RiggingV2Config
+
+
+def detect_facing_direction_vertices(verts: np.ndarray) -> str:
+    """
+    Detects whether a Z-up mesh faces canonical '-Y' (front) or inverted '+Y'
+    using foot protrusion relative to the ankle/shin column and cranial tie-breaking.
+    """
+    if verts is None or len(verts) < 12:
+        return "-Y"
+    verts = np.asarray(verts, dtype=np.float64)
+    z_min = float(verts[:, 2].min())
+    z_max = float(verts[:, 2].max())
+    h = max(z_max - z_min, 1e-4)
+    x_center = 0.5 * float(verts[:, 0].min() + verts[:, 0].max())
+    z_rel = verts[:, 2] - z_min
+    in_core_x = np.abs(verts[:, 0] - x_center) <= 0.30 * h
+
+    sole_mask = in_core_x & (z_rel <= 0.065 * h)
+    leg_mask = in_core_x & (z_rel >= 0.075 * h) & (z_rel <= 0.42 * h)
+    foot_score = 0.0
+    if np.sum(sole_mask) >= 6 and np.sum(leg_mask) >= 6:
+        leg_y = float(np.median(verts[leg_mask, 1]))
+        sole_y = verts[sole_mask, 1]
+        y_p02 = float(np.percentile(sole_y, 2))
+        y_p98 = float(np.percentile(sole_y, 98))
+        foot_neg = leg_y - y_p02
+        foot_pos = y_p98 - leg_y
+        foot_score = foot_pos - foot_neg
+
+    if abs(foot_score) > 0.015 * h:
+        return "+Y" if foot_score > 0.0 else "-Y"
+
+    # Tie-breaker on cranial front feature (beak, visor, nose) inside central column
+    neck_mask = (np.abs(verts[:, 0] - x_center) <= 0.16 * h) & (z_rel >= 0.62 * h) & (z_rel <= 0.78 * h)
+    head_mask = (np.abs(verts[:, 0] - x_center) <= 0.16 * h) & (z_rel >= 0.78 * h) & (z_rel <= 0.95 * h)
+    if np.sum(neck_mask) >= 6 and np.sum(head_mask) >= 6:
+        neck_y = float(np.median(verts[neck_mask, 1]))
+        head_y = verts[head_mask, 1]
+        head_neg = neck_y - float(np.percentile(head_y, 2))
+        head_pos = float(np.percentile(head_y, 98)) - neck_y
+        head_score = head_pos - head_neg
+        if abs(head_score) > 0.025 * h:
+            return "+Y" if head_score > 0.0 else "-Y"
+
+    return "-Y"
+
 
 class CurveSkeletonExtractor:
     def __init__(self, config: RiggingV2Config = None):
         self.config = config or RiggingV2Config()
 
-    def extract(self, mesh: trimesh.Trimesh) -> Dict[str, Any]:
+    def extract(self, mesh: trimesh.Trimesh, assume_gltf_yup: Optional[bool] = None) -> Dict[str, Any]:
         """
         Extracts volumetric medial curve skeleton from 3D voxel occupancy grid.
         Robust to disconnected primitives, non-manifold surfaces, and UV seams.
@@ -18,9 +64,15 @@ class CurveSkeletonExtractor:
         mesh_work = mesh.copy()
 
         # 1. Coordinate normalization: align height to Z
+        # Preserve calibrated heuristic unless assume_gltf_yup is explicitly True.
         extents = mesh_work.bounds[1] - mesh_work.bounds[0]
+        should_rotate = (
+            bool(assume_gltf_yup)
+            if assume_gltf_yup is not None
+            else (extents[1] > extents[2] * 1.3 and extents[0] > extents[2] * 0.95)
+        )
         rotated_y_to_z = False
-        if extents[1] > extents[2] * 1.3 and extents[0] > extents[2] * 0.95:
+        if should_rotate:
             rot = np.array([
                 [1.0,  0.0,  0.0, 0.0],
                 [0.0,  0.0, -1.0, 0.0],
@@ -30,6 +82,17 @@ class CurveSkeletonExtractor:
             mesh_work.apply_transform(rot)
             extents = mesh_work.bounds[1] - mesh_work.bounds[0]
             rotated_y_to_z = True
+
+        # Detect front orientation (+Y vs -Y) in Blender Z-up equivalent space
+        verts_for_facing = np.asarray(mesh_work.vertices, dtype=np.float64)
+        if not rotated_y_to_z and mesh_work.bounds[0][2] < -0.05:
+            # Raw glTF Y-up loaded via trimesh -> temporarily map (x, y, z) to (x, -z, y) for facing test
+            verts_for_facing = np.column_stack([
+                verts_for_facing[:, 0],
+                -verts_for_facing[:, 2],
+                verts_for_facing[:, 1],
+            ])
+        facing_axis = detect_facing_direction_vertices(verts_for_facing)
 
         bounds = mesh_work.bounds
         height = float(extents[2])
@@ -148,5 +211,6 @@ class CurveSkeletonExtractor:
             "mesh_work": mesh_work,
             "height": height,
             "bounds": bounds.tolist(),
-            "rotated_y_to_z": rotated_y_to_z
+            "rotated_y_to_z": rotated_y_to_z,
+            "facing_axis": facing_axis,
         }
