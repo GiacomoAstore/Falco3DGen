@@ -139,14 +139,14 @@ async function runAcceptanceTest() {
         for (let i = 0; i < 40; i++) {
             const pillText = await client.eval(`document.getElementById('server-status-pill')?.textContent || ''`);
             console.log(`   - Server status pill: "${pillText}"`);
-            if (pillText.includes("AI Ready | Blender Ready")) {
+            if (pillText.includes("AI Pronto | Blender Pronto")) {
                 ready = true;
                 break;
             }
             await delay(1000);
         }
         if (!ready) {
-            throw new Error("Server status pill did not reach 'AI Ready | Blender Ready'");
+            throw new Error("Server status pill did not reach 'AI Pronto | Blender Pronto'");
         }
         console.log("   -> Server is READY!");
 
@@ -173,7 +173,7 @@ async function runAcceptanceTest() {
             const toast = await client.eval(`document.getElementById('toast')?.textContent || ''`);
             const hasFront = await client.eval(`Boolean(document.getElementById('slot-front')?.classList.contains('has-image'))`);
             const btnDisabled = await client.eval(`Boolean(document.getElementById('text-gen-btn')?.disabled)`);
-            if (hasFront || toast.includes("Reference image generated")) {
+            if (hasFront || toast.includes("Immagine di riferimento generata")) {
                 console.log(`   - Text-to-Image success confirmed! (toast: "${toast}", frontSlotLoaded: ${hasFront})`);
                 t2iSuccess = true;
                 break;
@@ -195,7 +195,7 @@ async function runAcceptanceTest() {
         const loadedModel = await client.eval(`(() => {
             const items = document.querySelectorAll('.example-item');
             for (let item of items) {
-                if (item.title && item.title.includes('3D Model')) {
+                if (item.title && item.title.includes('Modello 3D')) {
                     item.click();
                     return item.title;
                 }
@@ -217,7 +217,7 @@ async function runAcceptanceTest() {
         for (let i = 0; i < 60; i++) {
             const display = await client.eval(`document.getElementById('rig-export-actions')?.style.display`);
             const toast = await client.eval(`document.getElementById('toast')?.textContent || ''`);
-            if (display === 'flex' || toast.includes("ready") || toast.includes("Ready")) {
+            if (display === 'flex' || toast.toLowerCase().includes("pronto") || toast.toLowerCase().includes("montato") || toast.toLowerCase().includes("successo")) {
                 console.log(`   - Rigging & Export finished! Toast: "${toast}"`);
                 rigSuccess = true;
                 break;
@@ -257,7 +257,7 @@ async function runAcceptanceTest() {
         let propSuccess = false;
         for (let i = 0; i < 40; i++) {
             const toast = await client.eval(`document.getElementById('toast')?.textContent || ''`);
-            if (toast.includes("Rigid Object") || toast.includes("Prop")) {
+            if (toast.includes("Oggetto Rigido") || toast.includes("Prop")) {
                 console.log(`   - Rigid prop auto-detection confirmed! Toast: "${toast}"`);
                 propSuccess = true;
                 break;

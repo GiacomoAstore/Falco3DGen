@@ -6,6 +6,7 @@ supporting camera-aware 3D-to-2D feature mapping.
 """
 
 from typing import *
+import hashlib
 import os
 import torch
 import torch.nn as nn
@@ -184,7 +185,8 @@ class ProjGrid(nn.Module):
         distance: torch.Tensor,
         mesh_scale: torch.Tensor,
         transform_matrix: Optional[torch.Tensor] = None,
-        BHWC: bool = True
+        BHWC: bool = True,
+        sparse_coords: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """
         Project 3D grid points to image and sample features.
@@ -196,17 +198,27 @@ class ProjGrid(nn.Module):
             mesh_scale: Mesh scale factor, shape [B]
             transform_matrix: Optional camera transform matrix, shape [B, 4, 4]
             BHWC: Whether features_map is in BHWC format
+            sparse_coords: Optional occupied voxel coords [N, 4] (b, x, y, z) to sample sparsely
             
         Returns:
-            Projected features, shape [B, grid_resolution³, C]
+            Projected features, shape [B, K, C] (K=N if sparse_coords else grid_resolution³)
         """
         if BHWC:
             B, H, W, C = features_map.shape
         else:
             B, C, H, W = features_map.shape
-            
-        grid_points = self.grid_points
-        grid_points = grid_points.expand(B, -1, -1)
+
+        if sparse_coords is not None and B == 1:
+            R = self.grid_resolution
+            coords_dev = sparse_coords.to(self.grid_points.device)
+            flat_idx = (
+                coords_dev[:, 1].long().clamp(0, R - 1) * (R * R)
+                + coords_dev[:, 2].long().clamp(0, R - 1) * R
+                + coords_dev[:, 3].long().clamp(0, R - 1)
+            )
+            grid_points = self.grid_points[flat_idx].unsqueeze(0)
+        else:
+            grid_points = self.grid_points.expand(B, -1, -1)
         grid_points = grid_points / mesh_scale.unsqueeze(-1).unsqueeze(-1) / 2  # Scale alignment
         assert transform_matrix is None, "transform_matrix is not None"
         if transform_matrix is None:
@@ -359,14 +371,24 @@ class ProjGridMV(ProjGrid):
         mesh_scale: torch.Tensor,
         transform_matrix: Optional[torch.Tensor] = None,
         BHWC: bool = True,
+        sparse_coords: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         if BHWC:
             B, H, W, C = features_map.shape
         else:
             B, C, H, W = features_map.shape
 
-        grid_points = self.grid_points
-        grid_points = grid_points.expand(B, -1, -1)
+        if sparse_coords is not None and B == 1:
+            R = self.grid_resolution
+            coords_dev = sparse_coords.to(self.grid_points.device)
+            flat_idx = (
+                coords_dev[:, 1].long().clamp(0, R - 1) * (R * R)
+                + coords_dev[:, 2].long().clamp(0, R - 1) * R
+                + coords_dev[:, 3].long().clamp(0, R - 1)
+            )
+            grid_points = self.grid_points[flat_idx].unsqueeze(0)
+        else:
+            grid_points = self.grid_points.expand(B, -1, -1)
         grid_points = grid_points / mesh_scale.unsqueeze(-1).unsqueeze(-1) / 2  # Scale alignment
 
         if transform_matrix is None:
@@ -603,6 +625,7 @@ class DinoV3ProjFeatureExtractor(nn.Module):
         distance: Optional[torch.Tensor] = None,
         mesh_scale: Optional[torch.Tensor] = None,
         transform_matrix: Optional[torch.Tensor] = None,
+        sparse_coords: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Extract view-aligned features from the image.
@@ -625,10 +648,11 @@ class DinoV3ProjFeatureExtractor(nn.Module):
 
         target_device = camera_angle_x.device if isinstance(camera_angle_x, torch.Tensor) else next(self.model.parameters()).device
 
-        # Check single-entry feature cache for identical PIL input + resolution + model_name
+        # Check single-entry feature cache using content hash (never id(), which can recycle across GC)
         cache_key = None
         if isinstance(image, list) and len(image) == 1 and isinstance(image[0], Image.Image):
-            cache_key = ("sv", id(image[0]), image[0].size, self.image_size, self.model_name)
+            img_digest = hashlib.blake2b(image[0].tobytes(), digest_size=16).hexdigest()
+            cache_key = ("sv", img_digest, image[0].mode, image[0].size, self.image_size, self.model_name)
 
         cached = _LAST_DINO_EXTRACTION.get("entry") if (cache_key is not None and _LAST_DINO_EXTRACTION.get("key") == cache_key) else None
 
@@ -694,8 +718,9 @@ class DinoV3ProjFeatureExtractor(nn.Module):
                 camera_angle_x, 
                 distance, 
                 mesh_scale,
-                transform_matrix
-            )  # [B, grid_res³, D]
+                transform_matrix,
+                sparse_coords=sparse_coords,
+            )  # [B, K, D]
             
             # --- High-resolution branch (NAF): upsample then sample ---
             if self.use_naf_upsample:
@@ -723,8 +748,9 @@ class DinoV3ProjFeatureExtractor(nn.Module):
                     distance,
                     mesh_scale,
                     transform_matrix,
-                    BHWC=False  # hr_features is [B, C, H', W']
-                )  # [B, grid_res³, D]
+                    BHWC=False,  # hr_features is [B, C, H', W']
+                    sparse_coords=sparse_coords,
+                )  # [B, K, D]
                 del hr_features
                 
                 # Concatenate lr and hr: [B, grid_res³, D*2]
@@ -817,23 +843,31 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
         }
 
     def _project_single_view(self, z_patchtokens_spatial, image_for_naf,
-                             camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v):
-        """Project one view's DINOv3 features to the 3D grid. Returns [b, R^3, C]."""
+                             camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v,
+                             sparse_coords: Optional[torch.Tensor] = None):
+        """Project one view's DINOv3 features to the 3D grid. Returns [b, K, C]."""
         z_proj_lr = self.proj_grid(
-            z_patchtokens_spatial, camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v
+            z_patchtokens_spatial, camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v,
+            sparse_coords=sparse_coords,
         )
         if self.use_naf_upsample:
             self._load_naf()
             assert self.naf_model is not None
             if next(self.naf_model.parameters()).device != z_patchtokens_spatial.device:
                 self.naf_model.to(z_patchtokens_spatial.device)
-            lr_features_bchw = z_patchtokens_spatial.permute(0, 3, 1, 2)
-            hr_features = self.naf_model(image_for_naf, lr_features_bchw, self.naf_target_size)
-            z_proj_hr = self.proj_grid(
-                hr_features, camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v, BHWC=False
+            effective_naf_size = (
+                (min(self.naf_target_size[0], 512), min(self.naf_target_size[1], 512))
+                if os.environ.get("LOW_VRAM", "0") == "1"
+                else self.naf_target_size
             )
-            return torch.cat([z_proj_lr, z_proj_hr], dim=-1)  # [b, R^3, 2D]
-        return z_proj_lr  # [b, R^3, D]
+            lr_features_bchw = z_patchtokens_spatial.permute(0, 3, 1, 2)
+            hr_features = self.naf_model(image_for_naf, lr_features_bchw, effective_naf_size)
+            z_proj_hr = self.proj_grid(
+                hr_features, camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v,
+                BHWC=False, sparse_coords=sparse_coords,
+            )
+            return torch.cat([z_proj_lr, z_proj_hr], dim=-1)  # [b, K, 2D]
+        return z_proj_lr  # [b, K, D]
 
     def forward(
         self,
@@ -842,6 +876,7 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
         distance: Optional[torch.Tensor] = None,
         mesh_scale: Optional[torch.Tensor] = None,
         transform_matrix: Optional[torch.Tensor] = None,
+        sparse_coords: Optional[torch.Tensor] = None,
     ) -> Tuple[torch.Tensor, torch.Tensor]:
         """
         Args:
@@ -906,6 +941,7 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
                     distance_flat[idx],
                     mesh_scale_flat[idx],
                     calc_mat_flat[idx],
+                    sparse_coords=sparse_coords,
                 )
                 if fuse_by_average:
                     if z_proj_acc is None:

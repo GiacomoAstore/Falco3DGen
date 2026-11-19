@@ -1,9 +1,9 @@
 services:
-  pixal3d:
+  falco3d:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: pixal3d-pipeline
+    container_name: falco3d-pipeline
     ports:
       - "7860:7860"
     environment:

@@ -24,7 +24,7 @@ import threading
 init_lock = threading.Lock()
 
 os.environ['OPENCV_IO_ENABLE_OPENEXR'] = '1'
-os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "max_split_size_mb:256")
 os.environ.setdefault("ATTN_BACKEND", "flash_attn")
 os.environ["FLEX_GEMM_AUTOTUNE_CACHE_PATH"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autotune_cache.json')
 os.environ["FLEX_GEMM_AUTOTUNER_VERBOSE"] = '1'
@@ -65,19 +65,14 @@ import o_voxel
 # ============================================================================
 
 MAX_SEED = np.iinfo(np.int32).max
-TMP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'tmp')
-EXPORTS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'exports')
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+TMP_DIR = os.path.join(BASE_DIR, 'tmp')
+EXPORTS_DIR = os.path.join(BASE_DIR, 'exports')
+ASSETS_DIR = os.path.join(BASE_DIR, 'assets')
+MOCAP_DIR = os.path.join(ASSETS_DIR, 'mocap')
 os.makedirs(TMP_DIR, exist_ok=True)
 os.makedirs(EXPORTS_DIR, exist_ok=True)
 
-MODES = [
-    {"name": "Normal", "icon": "assets/app/normal.png", "render_key": "normal"},
-    {"name": "Clay render", "icon": "assets/app/clay.png", "render_key": "clay"},
-    {"name": "Base color", "icon": "assets/app/basecolor.png", "render_key": "base_color"},
-    {"name": "HDRI forest", "icon": "assets/app/hdri_forest.png", "render_key": "shaded_forest"},
-    {"name": "HDRI sunset", "icon": "assets/app/hdri_sunset.png", "render_key": "shaded_sunset"},
-    {"name": "HDRI courtyard", "icon": "assets/app/hdri_courtyard.png", "render_key": "shaded_courtyard"},
-]
 STEPS = 8
 
 # Cascade parameters
@@ -378,14 +373,24 @@ def build_views_bundle(views_list: List[Dict], pipe, device="cuda") -> dict:
         "view_names": [v.get("name", f"view_{i}") for i, v in enumerate(views_list)],
     }
 
-def get_cache_status() -> Dict[str, Any]:
-    """Calculate disk usage in TMP_DIR and GPU VRAM statistics."""
+def _is_mocap_runtime_file(fname: str) -> bool:
+    """Return True for auto-regenerated mocap runtime files (.bvh and index.json)."""
+    low = fname.lower()
+    return low.endswith(".bvh") or low == "index.json"
+
+
+def _dir_stats(directory: str, file_filter: Optional[Callable[[str], bool]] = None) -> Tuple[int, int]:
+    """Return (total_bytes, file_count) for files inside directory matching file_filter."""
     total_bytes = 0
     file_count = 0
+    if not os.path.isdir(directory):
+        return 0, 0
     try:
-        for root, dirs, files in os.walk(TMP_DIR):
-            for f in files:
-                fp = os.path.join(root, f)
+        for root, _dirs, files in os.walk(directory):
+            for fname in files:
+                if file_filter and not file_filter(fname):
+                    continue
+                fp = os.path.join(root, fname)
                 try:
                     total_bytes += os.path.getsize(fp)
                     file_count += 1
@@ -393,6 +398,56 @@ def get_cache_status() -> Dict[str, Any]:
                     pass
     except OSError:
         pass
+    return total_bytes, file_count
+
+
+def _purge_dir_contents(
+    target_dir: str,
+    max_age_sec: int = 0,
+    file_filter: Optional[Callable[[str], bool]] = None,
+) -> Tuple[int, int]:
+    """Delete files (and empty subdirectories when unfiltered) inside target_dir."""
+    freed_bytes = 0
+    deleted_count = 0
+    if not os.path.isdir(target_dir):
+        return 0, 0
+    now = time.time()
+    try:
+        for root, dirs, files in os.walk(target_dir, topdown=False):
+            for fname in files:
+                if file_filter and not file_filter(fname):
+                    continue
+                fp = os.path.join(root, fname)
+                try:
+                    st = os.stat(fp)
+                    if max_age_sec > 0 and (now - st.st_mtime) < max_age_sec:
+                        continue
+                    sz = st.st_size
+                    os.remove(fp)
+                    freed_bytes += sz
+                    deleted_count += 1
+                except OSError:
+                    pass
+            if file_filter is None:
+                for dname in dirs:
+                    dp = os.path.join(root, dname)
+                    try:
+                        if max_age_sec > 0 and (now - os.stat(dp).st_mtime) < max_age_sec:
+                            continue
+                        if not os.listdir(dp):
+                            os.rmdir(dp)
+                    except OSError:
+                        pass
+    except OSError:
+        pass
+    return freed_bytes, deleted_count
+
+
+def get_cache_status() -> Dict[str, Any]:
+    """Calculate disk usage across TMP_DIR, EXPORTS_DIR, runtime mocap clips, and GPU VRAM."""
+    tmp_bytes, tmp_count = _dir_stats(TMP_DIR)
+    exp_bytes, exp_count = _dir_stats(EXPORTS_DIR)
+    mocap_bytes, mocap_count = _dir_stats(MOCAP_DIR, file_filter=_is_mocap_runtime_file)
 
     vram_alloc_mb = 0.0
     vram_res_mb = 0.0
@@ -400,51 +455,47 @@ def get_cache_status() -> Dict[str, Any]:
         vram_alloc_mb = round(torch.cuda.memory_allocated() / (1024 * 1024), 2)
         vram_res_mb = round(torch.cuda.memory_reserved() / (1024 * 1024), 2)
 
+    total_bytes = tmp_bytes + exp_bytes + mocap_bytes
+    total_count = tmp_count + exp_count + mocap_count
     return {
-        "tmp_size_mb": round(total_bytes / (1024 * 1024), 2),
-        "tmp_files_count": file_count,
+        "tmp_size_mb": round(tmp_bytes / (1024 * 1024), 2),
+        "tmp_files_count": tmp_count,
+        "exports_size_mb": round(exp_bytes / (1024 * 1024), 2),
+        "exports_files_count": exp_count,
+        "mocap_size_mb": round(mocap_bytes / (1024 * 1024), 2),
+        "mocap_files_count": mocap_count,
+        "total_disk_mb": round(total_bytes / (1024 * 1024), 2),
+        "total_files_count": total_count,
         "vram_allocated_mb": vram_alloc_mb,
         "vram_reserved_mb": vram_res_mb,
     }
 
+
 def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, Any]:
-    """Purge temporary disk files recursively from TMP_DIR and flush GPU memory."""
-    freed_disk_bytes = 0
-    now = time.time()
-    if scope in ("all", "disk"):
-        try:
-            for item in os.listdir(TMP_DIR):
-                item_path = os.path.join(TMP_DIR, item)
-                try:
-                    st = os.stat(item_path)
-                    if max_age_sec > 0 and (now - st.st_mtime) < max_age_sec:
-                        continue
-                    if os.path.isfile(item_path) or os.path.islink(item_path):
-                        sz = st.st_size
-                        os.remove(item_path)
-                        freed_disk_bytes += sz
-                    elif os.path.isdir(item_path):
-                        for root, dirs, files in os.walk(item_path, topdown=False):
-                            for f in files:
-                                fp = os.path.join(root, f)
-                                try:
-                                    freed_disk_bytes += os.path.getsize(fp)
-                                    os.remove(fp)
-                                except OSError:
-                                    pass
-                            for d in dirs:
-                                try:
-                                    os.rmdir(os.path.join(root, d))
-                                except OSError:
-                                    pass
-                        try:
-                            os.rmdir(item_path)
-                        except OSError:
-                            pass
-                except OSError:
-                    pass
-        except OSError:
-            pass
+    """Purge generated/temporary files (tmp, exports, runtime mocap clips) and/or flush GPU VRAM."""
+    tmp_freed_bytes = 0
+    exports_freed_bytes = 0
+    mocap_freed_bytes = 0
+    files_deleted_count = 0
+
+    if scope in ("all", "tmp", "disk"):
+        b, c = _purge_dir_contents(TMP_DIR, max_age_sec=max_age_sec)
+        tmp_freed_bytes += b
+        files_deleted_count += c
+
+    if scope in ("all", "exports"):
+        b, c = _purge_dir_contents(EXPORTS_DIR, max_age_sec=max_age_sec)
+        exports_freed_bytes += b
+        files_deleted_count += c
+
+    if scope == "all":
+        b, c = _purge_dir_contents(MOCAP_DIR, max_age_sec=max_age_sec, file_filter=_is_mocap_runtime_file)
+        mocap_freed_bytes += b
+        files_deleted_count += c
+
+    os.makedirs(TMP_DIR, exist_ok=True)
+    os.makedirs(os.path.join(TMP_DIR, "_progress"), exist_ok=True)
+    os.makedirs(EXPORTS_DIR, exist_ok=True)
 
     vram_freed_mb = 0.0
     if scope in ("all", "vram") and torch.cuda.is_available():
@@ -455,17 +506,24 @@ def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, An
         mem_after = torch.cuda.memory_allocated()
         vram_freed_mb = round(max(0.0, (mem_before - mem_after) / (1024 * 1024)), 2)
 
+    freed_disk_bytes = tmp_freed_bytes + exports_freed_bytes + mocap_freed_bytes
     status = get_cache_status()
     return {
         "status": "ok",
+        "scope": scope,
         "disk_freed_mb": round(freed_disk_bytes / (1024 * 1024), 2),
+        "tmp_freed_mb": round(tmp_freed_bytes / (1024 * 1024), 2),
+        "exports_freed_mb": round(exports_freed_bytes / (1024 * 1024), 2),
+        "mocap_freed_mb": round(mocap_freed_bytes / (1024 * 1024), 2),
+        "files_deleted_count": files_deleted_count,
         "vram_freed_mb": vram_freed_mb,
         "cache_status": status,
     }
 
+
 def _cleanup_old_tmp_files(max_age_sec: int = 3600):
-    """Remove temporary files older than max_age_sec from TMP_DIR to prevent disk bloat."""
-    purge_system_cache(scope="disk", max_age_sec=max_age_sec)
+    """Remove temporary files older than max_age_sec from TMP_DIR without touching user exports."""
+    purge_system_cache(scope="tmp", max_age_sec=max_age_sec)
 
 def pack_state(shape_slat, tex_slat, res):
     state_data = {
@@ -506,7 +564,7 @@ def _progress_file(session_id: str) -> str:
 
 def _reset_progress(session_id: str):
     _thread_local.active_session = session_id
-    _write_progress_file(session_id, {"stage": "Initializing...", "step": 0, "total": 0, "done": False})
+    _write_progress_file(session_id, {"stage": "Inizializzazione...", "step": 0, "total": 0, "done": False})
 
 def _update_progress(stage: str, step: int, total: int):
     session_id = getattr(_thread_local, 'active_session', '')
@@ -537,11 +595,11 @@ _original_tqdm = _tqdm_module.tqdm
 class _TqdmProgressInterceptor(_original_tqdm):
     """Wraps tqdm to push progress updates to SSE."""
     def __init__(self, *args, **kwargs):
-        self._stage_desc = kwargs.get('desc', 'Processing')
+        self._stage_desc = kwargs.get('desc', 'Elaborazione...')
         super().__init__(*args, **kwargs)
     
     def set_description(self, desc=None, refresh=True):
-        self._stage_desc = desc or 'Processing'
+        self._stage_desc = desc or 'Elaborazione...'
         super().set_description(desc, refresh)
     
     def update(self, n=1):
@@ -609,20 +667,20 @@ def _resolve_glb_input(glb_ref: str) -> str:
         if any(cand.startswith(root + os.sep) for root in allowed_roots):
             if os.path.isfile(cand) and cand.lower().endswith(".glb"):
                 return cand
-    raise FileNotFoundError(f"GLB file not found in workspace tmp/exports: {glb_ref}")
+    raise FileNotFoundError(f"File GLB non trovato nella cartella di lavoro: {glb_ref}")
 
 @app.post("/api/text_to_image")
 async def api_text_to_image(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     prompt = (payload.get("prompt") or "").strip()
     character_tpose = bool(payload.get("character_tpose", True))
     seed = int(payload.get("seed", 42))
     if not prompt:
-        return JSONResponse({"error": "Prompt is required."}, status_code=400)
+        return JSONResponse({"error": "Inserisci una descrizione testuale."}, status_code=400)
 
     filename = f"t2i_{uuid.uuid4().hex[:10]}.png"
     out_path = os.path.abspath(os.path.join(TMP_DIR, filename))
@@ -664,7 +722,7 @@ async def api_rig_animate_export(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
     force_humanoid = payload.get("force_humanoid", None)
@@ -760,7 +818,7 @@ async def api_rebake_animation(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
     animation = payload.get("animation", "walk")
@@ -818,7 +876,7 @@ async def api_skeleton_propose(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
     template_type = payload.get("template_type", "auto")
@@ -845,14 +903,14 @@ async def api_skeleton_edit(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     graph_dict = payload.get("joints_graph")
     action = (payload.get("action") or "").strip()
     params = payload.get("params") or {}
     history = payload.get("history") or {}
     if not isinstance(graph_dict, dict):
-        return JSONResponse({"error": "Missing or invalid joints_graph object."}, status_code=400)
+        return JSONResponse({"error": "Oggetto joints_graph mancante o non valido."}, status_code=400)
 
     try:
         graph = SkeletonGraph.from_dict(graph_dict, default_rig_type=graph_dict.get("rig_type", "generic"))
@@ -928,7 +986,7 @@ async def api_skeleton_edit(request: Request):
         elif action == "validate":
             pass
         else:
-            return JSONResponse({"error": f"Unknown skeleton edit action '{action}'."}, status_code=400)
+            return JSONResponse({"error": f"Azione di modifica scheletro non riconosciuta: '{action}'."}, status_code=400)
 
         mesh_for_val = None
         if params.get("validate_sdf") and payload.get("glb_path"):
@@ -963,12 +1021,12 @@ async def api_skeleton_clamp_point(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
     point = payload.get("point")
     if not isinstance(point, list) or len(point) != 3:
-        return JSONResponse({"error": "Expected point [x, y, z]."}, status_code=400)
+        return JSONResponse({"error": "Atteso punto [x, y, z]."}, status_code=400)
 
     normal = payload.get("normal")
     coordinate_space = payload.get("coordinate_space", "gltf_yup")
@@ -1036,7 +1094,7 @@ async def progress_poll(request: Request):
             data = json.load(f)
         return JSONResponse(data)
     except (FileNotFoundError, json.JSONDecodeError):
-        return JSONResponse({"stage": "Waiting...", "step": 0, "total": 0, "done": False})
+        return JSONResponse({"stage": "In attesa...", "step": 0, "total": 0, "done": False})
 
 @app.api()
 @spaces.GPU(duration=30)
@@ -1048,6 +1106,28 @@ def preprocess(image: FileData) -> FileData:
     out_path = os.path.join(TMP_DIR, f"preprocessed_{int(time.time()*1000)}.png")
     processed.save(out_path)
     return FileData(path=out_path)
+
+def _needs_background_matting(pil_img: Image.Image) -> bool:
+    """Return True if an input image is not already matted onto a clean near-black studio canvas."""
+    arr = np.asarray(pil_img)
+    if arr.ndim < 3 or arr.shape[0] < 8 or arr.shape[1] < 8:
+        return True
+    if arr.shape[2] == 4:
+        alpha = arr[:, :, 3]
+        if not np.all(alpha == 255):
+            return True
+    rgb = arr[:, :, :3]
+    corners = np.concatenate([
+        rgb[:4, :4].reshape(-1, 3),
+        rgb[:4, -4:].reshape(-1, 3),
+        rgb[-4:, :4].reshape(-1, 3),
+        rgb[-4:, -4:].reshape(-1, 3),
+    ], axis=0)
+    # pipeline.preprocess_image(..., bg_color=(0, 0, 0)) always pads with 0,0,0 corners
+    if int(corners.max()) > 12:
+        return True
+    return False
+
 
 def _run_3d_generation(
     views_list: List[Dict],
@@ -1072,13 +1152,13 @@ def _run_3d_generation(
     init_models()
     _cleanup_old_tmp_files()
     _reset_progress(session_id)
-    _update_progress("Preprocessing & Camera Estimation", 0, 1)
+    _update_progress("Pre-elaborazione e stima fotocamera", 0, 1)
 
     torch.manual_seed(seed)
     hr_resolution = int(resolution)
 
     if not views_list:
-        raise ValueError("No input views provided for 3D generation.")
+        raise ValueError("Nessuna immagine di input fornita per la generazione 3D.")
 
     main_v = views_list[0]
     main_img = main_v["image"]
@@ -1091,6 +1171,9 @@ def _run_3d_generation(
         if len(views_list) == 1:
             # Standard single-image pipeline (canonical Pixal3D high-fidelity path)
             pil_img = main_img if isinstance(main_img, Image.Image) else Image.open(main_img)
+            if _needs_background_matting(pil_img):
+                print("[Preprocess] Auto-matting un-preprocessed single-view input before 3D synthesis...")
+                pil_img = pipeline.preprocess_image(pil_img)
             if manual_fov > 0:
                 if fov_unit == "rad":
                     camera_angle_x = float(manual_fov)
@@ -1112,7 +1195,7 @@ def _run_3d_generation(
                     mesh_scale=WILD_MESH_SCALE, extend_pixel=WILD_EXTEND_PIXEL,
                     image_resolution=WILD_IMAGE_RESOLUTION,
                 )
-            _update_progress("Preprocessing & Camera Estimation", 1, 1)
+            _update_progress("Pre-elaborazione e stima fotocamera", 1, 1)
 
             ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
                                    "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
@@ -1165,7 +1248,7 @@ def _run_3d_generation(
             main_v["mesh_scale"] = camera_params["mesh_scale"]
 
             views_bundle = build_views_bundle(views_list, pipeline)
-            _update_progress("Preprocessing & Camera Estimation", 1, 1)
+            _update_progress("Pre-elaborazione e stima fotocamera", 1, 1)
 
             ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
                                    "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
@@ -1191,7 +1274,7 @@ def _run_3d_generation(
         del shape_slat, tex_slat
         torch.cuda.empty_cache()
 
-        _update_progress("Rendering views", 0, 1)
+        _update_progress("Rendering anteprime multi-angolo", 0, 1)
         mesh.simplify(16777216)
         cam_dist = camera_params['distance']
         near = max(0.01, cam_dist - 2.0)
@@ -1210,7 +1293,7 @@ def _run_3d_generation(
         del mesh, mesh_list
         mesh = None
         mesh_list = None
-        _update_progress("Rendering views", 1, 1)
+        _update_progress("Rendering anteprime multi-angolo", 1, 1)
 
         # Save renders and return paths
         render_files = {}
@@ -1343,11 +1426,11 @@ async def api_generate_multiview(request: Request):
     try:
         payload = await request.json()
     except Exception:
-        return JSONResponse({"error": "Invalid JSON body."}, status_code=400)
+        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     views_in = payload.get("views", [])
     if not views_in:
-        return JSONResponse({"error": "views list is required."}, status_code=400)
+        return JSONResponse({"error": "È richiesta almeno una vista nella lista 'views'."}, status_code=400)
 
     views_list = []
     base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -1362,7 +1445,7 @@ async def api_generate_multiview(request: Request):
             if os.path.exists(candidate):
                 img_ref = candidate
         if not os.path.exists(img_ref):
-            return JSONResponse({"error": f"Image file not found: {img_ref}"}, status_code=400)
+            return JSONResponse({"error": f"File immagine non trovato: {img_ref}"}, status_code=400)
         
         views_list.append({
             "image": img_ref,
@@ -1412,7 +1495,7 @@ async def api_generate_multiview(request: Request):
 def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, session_id: str = "") -> FileData:
     init_models()
     _reset_progress(session_id)
-    _update_progress("Decoding latent", 0, 1)
+    _update_progress("Decodifica rappresentazione latente 3D", 0, 1)
 
     mesh = None
     try:
@@ -1420,7 +1503,7 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         mesh = pipeline.decode_latent(shape_slat, tex_slat, res)[0]
         del shape_slat, tex_slat
         torch.cuda.empty_cache()
-        _update_progress("Decoding latent", 1, 1)
+        _update_progress("Decodifica rappresentazione latente 3D", 1, 1)
 
         try:
             glb = o_voxel.postprocess.to_glb(
@@ -1455,7 +1538,8 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         glb.apply_transform(rot)
 
         out_glb = os.path.join(TMP_DIR, f"result_{int(time.time()*1000)}.glb")
-        glb.export(out_glb, extension_webp=True)
+        # Export lossless PNG PBR textures inside GLB so Web preview, Blender and Unity keep identical full quality
+        glb.export(out_glb, extension_webp=False)
         _finish_progress()
         return FileData(path=out_glb)
     finally:
@@ -1510,6 +1594,30 @@ async def api_list_models():
                     pass
 
     return JSONResponse({"models": models, "count": len(models)})
+
+
+@app.get("/api/samples")
+async def api_list_samples():
+    """List optional 2D reference samples and multi-view example presence on disk."""
+    img_dir = os.path.join(ASSETS_DIR, "images")
+    samples = []
+    if os.path.isdir(img_dir):
+        for fname in sorted(os.listdir(img_dir)):
+            if fname.lower().endswith((".png", ".jpg", ".jpeg", ".webp")):
+                samples.append(f"assets/images/{fname}")
+
+    mv_dir = os.path.join(ASSETS_DIR, "mv_images", "example")
+    mv_required = (
+        "view00_azim000.png",
+        "view01_azim090.png",
+        "view02_azim180.png",
+        "view03_azim270.png",
+    )
+    has_mv_example = os.path.isdir(mv_dir) and all(
+        os.path.isfile(os.path.join(mv_dir, name)) for name in mv_required
+    )
+    return JSONResponse({"samples": samples, "has_mv_example": has_mv_example})
+
 
 # Mount assets, tmp, and exports for direct access
 app.mount("/assets", StaticFiles(directory="assets"), name="assets")

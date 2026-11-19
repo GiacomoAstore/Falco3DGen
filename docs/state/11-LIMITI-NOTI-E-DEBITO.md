@@ -1,5 +1,5 @@
 # 11. Limiti Noti, Debito Tecnico e Rischi di Sistema
-**Data Snapshot**: 18 Novembre 2026 | **Branch**: `feat/skeleton-animation-studio-v2`
+**Data Snapshot**: 19 Novembre 2026 | **Branch**: `main`
 
 ---
 
@@ -11,24 +11,36 @@
 ### Bug 2: Cross-Bleeding dei Pesi, Vertici Non Pesati e Strappi su UV Seam
 - **Stato**: **RISOLTO (Fasi 2 & 4)** — Sostituito il fallback euclideo con `assign_defensive_geodesic_weights` agnostico ai nomi delle ossa, saldatura preventiva dei vertici coincidenti (`weld_inv`), barriere mediali/bilaterali e copertura garantita del `100%` dei vertici (`weighted_verts < len(verts)` in `skin_mesh_to_armature`).
 
-### Bug 3: Accumulo Incontrollato di Cache su Disco e Memoria VRAM
-- **Stato**: **RISOLTO** tramite `purge_system_cache()` in `app.py`, endpoint `POST /api/clean_cache` e `#btn-clear-cache`.
+### Bug 3: Accumulo Incontrollato di Cache su Disco, Export/Clip Residui e Repository Appesantito
+- **Stato**: **RISOLTO (Aggiornato 19 Novembre 2026)** tramite `purge_system_cache()` in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) (scope `"all"` per `tmp/`, `exports/`, clip runtime `.bvh`/`index.json` in `assets/mocap/` e VRAM GPU), pulsanti UI `#btn-clear-cache` (*Pulisci File*) e `#btn-clean-gallery` (*Pulisci Tutti i File*), endpoint `GET /api/samples` zero-404 e rimozione da Git (`.gitignore`) di tutti i PNG demo, screenshot, artefatti di test e clip `.bvh` autorigeneranti (nel repository restano tracciati esclusivamente codice, configurazioni, documenti e i 3 HDRI `.exr` richiesti a runtime).
 
 ### Bug 4: Roll L/R Asimmetrici e Gomiti A-Pose in Retargeting
 - **Stato**: **RISOLTO (Fasi 2 & 3)** — Roll deterministico specchiato in `_compute_stable_roll_target`, trasferimento rest-pose compensato in `mocap_retargeter.py` e propagazione gerarchica degli angoli relativi di gomito e polso.
 
+### Bug 5: OOM VRAM in `1536_cascade` & Collisione Chiave Cache DINOv3 (`id()`)
+- **Stato**: **RISOLTO (19 Novembre 2026)** — Proiezione sparsa diretta sulle sole coordinate attive (`sparse_coords` in `ProjGrid`/`ProjGridMV`/`DinoV3ProjFeatureExtractor` — calo picco da ~14.5 GB a ~0.4 GB), cache `_LAST_DINO_EXTRACTION` indicizzata via `hashlib.blake2b` dei byte immagine con pulizia garantita nel blocco `finally:` di `run()` e auto-matting preventivo (`_needs_background_matting`) su immagini non scontornate.
+
+### Bug 6: Perdita Qualità PBR e Colori in `.blend` / `.fbx` & Export Singola Clip
+- **Stato**: **RISOLTO (19 Novembre 2026)** — `extract_glb_api(..., extension_webp=False)` per PNG lossless; `prepare_pbr_materials_for_export` converte `Separate Color` / WEBP in PNG 4096×4096 (`_albedo`, `_metallic`, `_roughness`); `setup_studio_scene_for_blend` aggiunge `forest.exr` + luci 3 punti + Camera + `AgX` sul `.blend`; `all_standard` esporta tutte le **8 clip** umanoidi e **4 clip** generiche con `action=None` + `bake_anim_use_nla_strips=True`.
+
+### Bug 7: Fallback Silenzioso a `prop` (2 ossa) su Umanoide Forzato & Mapping `HumanTrait.BoneName` in Unity 6
+- **Stato**: **RISOLTO (19 Novembre 2026)** — Override esplicito `rig_type="humanoid"` ricostruisce sempre le 19 ossa Mecanim in `rig_and_animate.py` / `blender_rig_pipeline.py`; in `Pixal3DAssetPostprocessor.cs` la mappatura usa `UnityEngine.HumanTrait.BoneName` (senza spazi) + pulizia `"(Clone)"` tramite `SerializedObject`. Verificato in Unity `6000.5.4f1` URP (`allPassed=true`, `count=3`).
+
 ---
 
-## 1b. Elementi Fuori Perimetro & Sviluppi Futuri Segnalati (18 Novembre 2026)
+## 1b. Limiti Residui Osservati nei Test E2E & Sviluppi Futuri
 
-1. **Verifica Unity Editor (`NON VERIFICATO`)**:
-   - Unity Editor non è installato in questo ambiente. La verifica su Avatar `Humanoid`, `Generic` Root Bone, `crouch`/`all_standard` e `Pixal3DAssetPostprocessor.cs` è demandata alla checklist [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
-2. **UniRig (Proposta Post-Fase 4 — Fuori Perimetro)**:
-   - Può essere valutato in futuro esclusivamente come *suggeritore opzionale* di scheletri su GPU per creature atipiche in coda all'editor manuale; richiede VRAM dedicata e verifica preventiva delle licenze dei checkpoint prima di qualsiasi rilascio commerciale.
-3. **Licenze Modelli Neurali (DINOv3 & RMBG-2.0 — Invariati)**:
-   - La pipeline neurale di generazione mesh non è stata modificata: `DINOv3` e `RMBG-2.0` mantengono le rispettive licenze non commerciali originarie.
-4. **Ollama Clip Selector (Proposta Post-Fase 3 — Fuori Perimetro)**:
-   - Eventuale traduzione semantica da prompt utente alla scelta automatica della clip mocap/generica è lasciata fuori perimetro e attivabile in seguito senza modificare il core di rigging.
+1. **Influenza di Basamenti / Drappeggi sui Giunti e sul Router `auto`**:
+   - Su soggetti generati sopra un piedistallo o base solida (es. drappeggio blu sotto i piedi di Spider-Man `2536cc6f`, piedistallo Stormtrooper), il router automatico `auto` può classificare il modello come `prop` oppure accorciare la stima dei giunti gamba/bacino (`Hips` spostato verso il basso). La selezione manuale `Umanoide` (`#rig-type = humanoid`) costruisce regolarmente tutte e 19 le ossa Mecanim e supera l'importazione Unity (`avatarValid=true, avatarIsHuman=true`).
+   - Sugli arti aderenti al torace nella foto di partenza (es. Spider-Man `2536cc6f`), l'animazione `walk` mostra una lieve pinzatura locale sull'avambraccio destro vicino al busto; su personaggi cartoon con scarpe grandi sporgenti (es. Homer Simpson) la modalità `auto` dello Studio può suggerire `quadruped` finché l'utente non seleziona `humanoid`.
+2. **Verifica Unity Editor & Blender Studio**:
+   - **VERIFICATO (19 Novembre 2026)**: validazione completata in **Unity 6 (`6000.5.4f1` URP)** (`unity_verify_report.json` — `allPassed=true`, `count=3` su statico, umanoide 19 ossa/8 clip e `Generic` non-umanoide 17 ossa/4 clip) e **Blender 5.2.3 LTS** (`tmp/blender_pbr_verify_report.json`). Vedere [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
+3. **UniRig (Proposta Post-Fase 4 — Fuori Perimetro)**:
+   - Valutabile come suggeritore opzionale su GPU per creature atipiche in coda all'editor manuale (richiede VRAM dedicata e verifica licenze).
+4. **Licenze Modelli Neurali (`DINOv3` & `RMBG-2.0` — Invariati)**:
+   - La pipeline neurale mantiene le licenze non commerciali originarie dei pesi di terze parti.
+5. **Ollama Clip Selector (Proposta Post-Fase 3 — Fuori Perimetro)**:
+   - Traduzione semantica da prompt utente a clip mocap lasciata fuori perimetro.
 
 ---
 

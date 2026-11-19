@@ -627,7 +627,7 @@ def ensure_mocap_library(mocap_dir: Optional[str] = None) -> Dict:
         "schema_version": "1.0",
         "fps": BVH_FPS,
         "frames": BVH_FRAMES,
-        "standard_pack": ["idle", "walk", "run", "jump", "crouch"],
+        "standard_pack": ["idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin"],
         "license_audit": LICENSE_AUDIT,
         "clips": CLIP_METADATA,
     }
@@ -943,7 +943,11 @@ def retarget_mocap_to_armature(
         }
 
     if animation == "all_standard":
-        standard_ids = index_data.get("standard_pack", ["idle", "walk", "run", "jump", "crouch"])
+        standard_ids = list(dict.fromkeys([
+            *(index_data.get("standard_pack") or []),
+            "idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin",
+        ]))
+        standard_ids = [cid for cid in standard_ids if cid in clip_lookup]
         baked_actions = []
         mapped_max = 0
         for cid in standard_ids:

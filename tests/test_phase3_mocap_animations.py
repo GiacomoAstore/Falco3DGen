@@ -54,9 +54,10 @@ for fname in ("fixture_canonical_tpose.glb", "fixture_canonical_apose.glb"):
             assert meta["animation_source"] == "mocap_bvh", meta
 
         if anim == "all_standard":
-            assert set(meta.get("clips_baked", [])) == {"idle", "walk", "run", "jump", "crouch"}, meta
+            expected_pack = {"idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin"}
+            assert set(meta.get("clips_baked", [])) == expected_pack, meta
             nla_names = {t.name for t in arm_obj.animation_data.nla_tracks}
-            assert {"idle", "walk", "run", "jump", "crouch"}.issubset(nla_names), nla_names
+            assert expected_pack.issubset(nla_names), nla_names
             with tempfile.TemporaryDirectory() as tmpd:
                 manifest = {"rig_type": "humanoid", "animation": anim, "animation_source": meta["animation_source"]}
                 glb_o, fbx_o, blend_o, man_o = brp.export_outputs(arm_obj, mesh_obj, tmpd, "test_std", manifest)

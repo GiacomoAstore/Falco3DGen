@@ -8,7 +8,7 @@ const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe"
 const PORT = 9226;
 const TARGET_URL = "http://localhost:7860";
 const REPO_ROOT = path.resolve(__dirname, "..");
-const SHOTS_DIR = path.join(REPO_ROOT, "docs", "state", "screenshots");
+const SHOTS_DIR = path.join(REPO_ROOT, "tmp", "e2e_shots");
 
 function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -163,8 +163,8 @@ async function runChromeE2E() {
             mobile: false,
         });
 
-        // Step 1: Engine status & renewed UI layout (wait for init() + Gradio Client.connect + loadSamples)
-        console.log("[2/7] Checking #server-status-pill, branding, 2-mode tabs, and gallery...");
+        // Step 1: Engine status, Italian UI, cleanup buttons & clean zero-404 gallery
+        console.log("[2/7] Checking #server-status-pill, branding, 2-mode tabs, cleanup buttons, and gallery...");
         let pillInfo = null;
         let uiCheck = null;
         for (let i = 0; i < 40; i++) {
@@ -172,55 +172,75 @@ async function runChromeE2E() {
                 const p = document.getElementById('server-status-pill');
                 return p ? { text: p.textContent.trim(), color: getComputedStyle(p).color } : null;
             })()`);
-            uiCheck = await client.eval(`(() => ({
-                title: document.title,
-                logo: !!document.getElementById('falcon-logo'),
-                tabGen: !!document.getElementById('mode-tab-generate'),
-                tabStudio: !!document.getElementById('mode-tab-skeleton-studio'),
-                rigModeSel: [...(document.getElementById('rig-mode-selector')?.options || [])].map(o => o.value),
-                galleryCount: document.querySelectorAll('#examples-grid .example-item').length,
-            }))()`);
-            if (pillInfo && pillInfo.text.includes("AI Ready | Blender Ready") && uiCheck.galleryCount > 0) break;
+            uiCheck = await client.eval(`(() => {
+                const mvTop = document.getElementById('load-mv-example-btn-top');
+                return {
+                    title: document.title,
+                    logo: !!document.getElementById('falcon-logo'),
+                    tabGen: !!document.getElementById('mode-tab-generate'),
+                    tabStudio: !!document.getElementById('mode-tab-skeleton-studio'),
+                    rigModeSel: [...(document.getElementById('rig-mode-selector')?.options || [])].map(o => o.value),
+                    hasCleanHeaderBtn: !!document.getElementById('btn-clear-cache'),
+                    hasCleanGalleryBtn: !!document.getElementById('btn-clean-gallery'),
+                    galleryLoaded: (document.getElementById('examples-grid')?.innerHTML || '').trim().length > 0,
+                    galleryCount: document.querySelectorAll('#examples-grid .example-item').length,
+                    mvTopVisible: mvTop ? getComputedStyle(mvTop).display !== 'none' : false,
+                    skelDefaultOff: document.getElementById('enable-skeleton-check')?.checked === false,
+                    animDefaultOff: document.getElementById('enable-animation-check')?.checked === false,
+                };
+            })()`);
+            if (pillInfo && pillInfo.text.includes("AI Pronto | Blender Pronto") && uiCheck.galleryLoaded) break;
             if (client.exceptions.length > 0) {
                 throw new Error(`Early JS exception during page init: ${JSON.stringify(client.exceptions)}`);
             }
             await delay(500);
         }
-        assert(pillInfo && pillInfo.text.includes("AI Ready | Blender Ready"), `Unexpected status pill: ${JSON.stringify(pillInfo)}`);
+        const samplesStatus = await client.eval(`(async () => (await fetch('/api/samples')).json())()`);
+        assert(pillInfo && pillInfo.text.includes("AI Pronto | Blender Pronto"), `Unexpected status pill: ${JSON.stringify(pillInfo)}`);
         assert(uiCheck.logo && uiCheck.tabGen && uiCheck.tabStudio, `Missing header UI elements: ${JSON.stringify(uiCheck)}`);
+        assert(uiCheck.hasCleanHeaderBtn && uiCheck.hasCleanGalleryBtn, `Missing cleanup buttons: ${JSON.stringify(uiCheck)}`);
+        assert(uiCheck.skelDefaultOff && uiCheck.animDefaultOff, `Skeleton and animation must be OFF by default: ${JSON.stringify(uiCheck)}`);
         assert(uiCheck.rigModeSel.includes("humanoid") && uiCheck.rigModeSel.includes("manual") && uiCheck.rigModeSel.includes("prop"), `Missing rig modes: ${uiCheck.rigModeSel}`);
-        assert(uiCheck.galleryCount > 0, `Gallery is empty. Exceptions=${JSON.stringify(client.exceptions)} Console=${JSON.stringify(client.consoleErrors)}`);
-        console.log(`   PASS: ${pillInfo.text} | Gallery items: ${uiCheck.galleryCount}`);
+        if (!samplesStatus.has_mv_example) {
+            assert(!uiCheck.mvTopVisible, "#load-mv-example-btn-top should be hidden when no demo PNGs exist");
+        }
+        console.log(`   PASS: ${pillInfo.text} | Clean gallery items: ${uiCheck.galleryCount} | has_mv_example=${samplesStatus.has_mv_example}`);
 
         const fastStudio = process.argv.includes("--fast-studio");
 
-        // Step 2: 4-View Studio generation & extraction flow
-        console.log("[3/7] Testing 4-View Studio (Load 4-View -> Generate -> Extract GLB)...");
-        await client.eval(`document.getElementById('load-mv-example-btn-top').click()`);
-        let radar = null;
-        for (let i = 0; i < 60; i++) {
-            radar = await client.eval(`(() => {
-                const slots = ['front', 'right', 'back', 'left'];
-                const ok = slots.every(s => document.getElementById('slot-' + s)?.classList.contains('has-image'));
-                const txt = document.getElementById('radar-status-text')?.textContent.trim() || '';
-                const genOk = !document.getElementById('generate-btn').disabled;
-                return { ok, txt, genOk };
-            })()`);
-            if (radar.ok && radar.txt.includes("4 / 4 ANGLES") && radar.genOk) break;
-            await delay(1000);
+        // Step 2: 4-View Studio generation & extraction flow (skipped in clean repo --fast-studio if demo PNGs omitted)
+        if (samplesStatus.has_mv_example) {
+            console.log("[3/7] Testing 4-View Studio (Load 4-View -> Generate -> Extract GLB)...");
+            await client.eval(`document.getElementById('load-mv-example-btn-top').click()`);
+            let radar = null;
+            for (let i = 0; i < 60; i++) {
+                radar = await client.eval(`(() => {
+                    const slots = ['front', 'right', 'back', 'left'];
+                    const ok = slots.every(s => document.getElementById('slot-' + s)?.classList.contains('has-image'));
+                    const txt = document.getElementById('radar-status-text')?.textContent.trim() || '';
+                    const genOk = !document.getElementById('generate-btn').disabled;
+                    return { ok, txt, genOk };
+                })()`);
+                if (radar.ok && radar.txt.includes("4 / 4 ANGOLI") && radar.genOk) break;
+                await delay(1000);
+            }
+            assert(radar && radar.ok && radar.genOk, `4-View load timeout: ${JSON.stringify(radar)}`);
+            await client.screenshot("01_4view_studio_ready.png");
+        } else {
+            console.log("[3/7] Skipping 4-View demo button (clean repository without bundled demo PNGs)...");
         }
-        assert(radar && radar.ok && radar.genOk, `4-View load timeout: ${JSON.stringify(radar)}`);
-        await client.screenshot("01_4view_studio_ready.png");
 
         if (fastStudio) {
-            console.log("   [--fast-studio] Loading existing Cyclops 3D model from gallery instead of repeating 4-min diffusion...");
-            await client.eval(`(() => {
-                const cards = [...document.querySelectorAll('#examples-grid .example-item')];
-                const glbCard = cards.find(c => (c.title || '').includes('result_') && (c.title || '').includes('.glb')) || cards[0];
-                if (glbCard) glbCard.click();
-            })()`);
-            await delay(1500);
-            await client.screenshot("02_extracted_3d_model.png");
+            if (uiCheck.galleryCount > 0) {
+                console.log("   [--fast-studio] Loading existing 3D model from gallery...");
+                await client.eval(`(() => {
+                    const cards = [...document.querySelectorAll('#examples-grid .example-item')];
+                    const glbCard = cards.find(c => (c.title || '').includes('result_') && (c.title || '').includes('.glb')) || cards[0];
+                    if (glbCard) glbCard.click();
+                })()`);
+                await delay(1500);
+                await client.screenshot("02_extracted_3d_model.png");
+            }
         } else {
             await client.eval(`document.getElementById('generate-btn').click()`);
             let step2Ok = false;
@@ -260,16 +280,10 @@ async function runChromeE2E() {
             console.log(`   PASS: Generated & extracted ${step3Info.src}`);
         }
 
-        // Step 3: Skeleton & Animation Studio -> AI check on Cyclops -> Upload Humanoid GLB -> +Chain/Undo/Redo -> Crouch Mocap
-        console.log("[4/7] Testing Skeleton & Animation Studio (AI Cyclops check -> Humanoid overlay, +Chain/Undo/Redo, Crouch Mocap)...");
+        // Step 3: Skeleton & Animation Studio -> Upload Humanoid GLB -> +Chain/Undo/Redo -> Crouch Mocap
+        console.log("[4/7] Testing Skeleton & Animation Studio (Humanoid overlay, +Chain/Undo/Redo, Crouch Mocap)...");
         await client.eval(`document.getElementById('mode-tab-skeleton-studio').click()`);
-        let bustAutoBadge = '';
-        for (let i = 0; i < 30; i++) {
-            bustAutoBadge = await client.eval(`document.getElementById('skel-validation-badge')?.textContent || ''`);
-            if (bustAutoBadge && !bustAutoBadge.includes('non caricato')) break;
-            await delay(400);
-        }
-        console.log(`   Info: 4-View Cyclops Bust auto-proposal badge = "${bustAutoBadge}"`);
+        await delay(600);
 
         const humanPath = path.join(REPO_ROOT, "tests", "fixtures", "fixture_canonical_apose.glb");
         assert(fs.existsSync(humanPath), `Missing humanoid fixture: ${humanPath}`);
@@ -284,16 +298,23 @@ async function runChromeE2E() {
                 const badge = document.getElementById('skel-validation-badge')?.textContent || '';
                 const lines = document.querySelectorAll('#skeleton-canvas-overlay line').length;
                 const dots = document.querySelectorAll('#skeleton-canvas-overlay circle').length;
-                const src = document.getElementById('main-3d-viewer')?.src || '';
-                return { hud, bar, badge, lines, dots, src };
+                const mv = document.getElementById('main-3d-viewer');
+                const src = mv?.src || '';
+                const hasAutoRotateAttr = mv ? mv.hasAttribute('auto-rotate') : true;
+                const autoRotateProp = mv ? Boolean(mv.autoRotate) : true;
+                const theta = mv?.getCameraOrbit ? mv.getCameraOrbit().theta : null;
+                return { hud, bar, badge, lines, dots, src, hasAutoRotateAttr, autoRotateProp, theta };
             })()`);
-            if (skelReady.hud && skelReady.bar && skelReady.badge.includes("19 ossa") && skelReady.badge.includes("HUMANOID") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15 && skelReady.dots >= 15) break;
+            if (skelReady.hud && skelReady.bar && skelReady.badge.includes("19 ossa") && skelReady.badge.includes("UMANOIDE") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15 && skelReady.dots >= 15) break;
             await delay(500);
         }
         assert(skelReady && skelReady.badge.includes("19 ossa") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15, `Humanoid skeleton overlay not ready: ${JSON.stringify(skelReady)}`);
-        await delay(800);
+        assert(!skelReady.hasAutoRotateAttr && !skelReady.autoRotateProp, `Auto-rotate must be OFF in Skeleton Studio: ${JSON.stringify(skelReady)}`);
+        await delay(2000);
+        const thetaAfter = await client.eval(`document.getElementById('main-3d-viewer')?.getCameraOrbit?.().theta ?? null`);
+        assert(skelReady.theta !== null && Math.abs(thetaAfter - skelReady.theta) < 1e-4, `Model rotated unexpectedly in Skeleton Studio: before=${skelReady.theta}, after=${thetaAfter}`);
         await client.screenshot("03_studio_humanoid_skeleton_overlay.png");
-        console.log(`   PASS: Skeleton overlay drawn (${skelReady.lines} bones, badge: "${skelReady.badge}")`);
+        console.log(`   PASS: Skeleton overlay drawn & camera steady (${skelReady.lines} bones, badge: "${skelReady.badge}")`);
 
         // Structural edit test: +Catena -> Undo -> Redo -> Undo
         const beforeBadge = skelReady.badge;
@@ -317,8 +338,14 @@ async function runChromeE2E() {
         console.log(`   PASS: +Catena / Undo / Redo verified (${beforeBadge} -> ${afterAdd} -> ${afterUndo} -> ${afterRedo})`);
 
         // Run Humanoid Mocap Retargeting with Crouch animation
-        console.log("[5/7] Triggering Auto-Rig & Animate with Mocap 'crouch' via Web UI...");
+        console.log("[5/7] Checking opt-in defaults & triggering Humanoid Mocap 'crouch' via Web UI...");
         await client.eval(`(() => {
+            const animChk = document.getElementById('enable-animation-check');
+            animChk.checked = true;
+            animChk.onchange();
+            if (document.getElementById('anim-preset').value !== 'all_standard') {
+                throw new Error('Enabling animation did not default to all_standard');
+            }
             window.syncRigModeUI('humanoid');
             const sel = document.getElementById('anim-preset');
             sel.value = 'crouch';
@@ -365,10 +392,10 @@ async function runChromeE2E() {
                 crouchDisabled: [...document.getElementById('anim-preset').options].find(o => o.value === 'crouch')?.disabled,
                 walkDisabled: [...document.getElementById('anim-preset').options].find(o => o.value === 'walk')?.disabled,
             }))()`);
-            if (quadState.badge.includes("GENERIC") && quadState.lines >= 18) break;
+            if (quadState.badge.includes("GENERICO") && quadState.lines >= 18) break;
             await delay(500);
         }
-        assert(quadState && quadState.badge.includes("GENERIC") && quadState.lines >= 18, `Quadruped proposal failed: ${JSON.stringify(quadState)}`);
+        assert(quadState && quadState.badge.includes("GENERICO") && quadState.lines >= 18, `Quadruped proposal failed: ${JSON.stringify(quadState)}`);
         assert(quadState.crouchDisabled === true && quadState.walkDisabled === false, `Generic animation options wrong: ${JSON.stringify(quadState)}`);
         await delay(1000);
         await client.screenshot("05_quadruped_template_overlay.png");
@@ -381,6 +408,10 @@ async function runChromeE2E() {
         assert(quadEditedBadge.includes("24 ossa"), `Expected 24 ossa on quadruped after +Catena, got '${quadEditedBadge}'`);
 
         await client.eval(`(() => {
+            const skelChk = document.getElementById('enable-skeleton-check');
+            const animChk = document.getElementById('enable-animation-check');
+            if (skelChk && !skelChk.checked) { skelChk.checked = true; skelChk.onchange(); }
+            if (animChk && !animChk.checked) { animChk.checked = true; animChk.onchange(); }
             const sel = document.getElementById('anim-preset');
             sel.value = 'walk';
             sel.dispatchEvent(new Event('change'));
@@ -405,11 +436,37 @@ async function runChromeE2E() {
         await client.screenshot("06_quadruped_walk_animated.png");
         console.log(`   PASS: Edited Quadruped Generic 'walk' exported (${quadRigOk.mvSrc})`);
 
-        // Console error verification
-        console.log("[7/7] Checking browser console for uncaught JS exceptions...");
+        // Full workspace cleanup verification via Web UI button (#btn-clear-cache)
+        console.log("[6.5/7] Verifying Pulisci File button purges tmp, exports, mocap clips, and refreshes gallery...");
+        const preCleanStatus = await client.eval(`(async () => (await fetch('/api/cache_status')).json())()`);
+        assert(preCleanStatus && preCleanStatus.total_disk_mb > 0, `Expected non-zero disk usage before cleanup, got ${JSON.stringify(preCleanStatus)}`);
+        await client.eval(`document.getElementById('btn-clear-cache').click()`);
+
+        let cleanDone = null;
+        for (let i = 0; i < 40; i++) {
+            cleanDone = await client.eval(`(() => ({
+                toast: document.getElementById('toast')?.textContent || '',
+                cacheText: document.getElementById('cache-size-text')?.textContent || '',
+                galleryCards: document.querySelectorAll('#examples-grid .example-item').length,
+                btnDisabled: Boolean(document.getElementById('btn-clear-cache')?.disabled),
+            }))()`);
+            if (!cleanDone.btnDisabled && cleanDone.toast.includes("Pulizia completata") && cleanDone.cacheText.includes("(0 MB)") && cleanDone.galleryCards === 0) {
+                break;
+            }
+            await delay(500);
+        }
+        const postModels = await client.eval(`(async () => (await fetch('/api/models')).json())()`);
+        assert(cleanDone && cleanDone.toast.includes("Pulizia completata") && cleanDone.cacheText.includes("(0 MB)"), `Cleanup UI state check failed: ${JSON.stringify(cleanDone)}`);
+        assert(postModels.count === 0 && cleanDone.galleryCards === 0, `Expected 0 models/cards after cleanup: models=${JSON.stringify(postModels)}, ui=${JSON.stringify(cleanDone)}`);
+        console.log(`   PASS: Full cleanup verified (${cleanDone.toast} | ${cleanDone.cacheText} | models=0)`);
+
+        // Console error & 404 verification
+        console.log("[7/7] Checking browser console for uncaught JS exceptions and HTTP/console errors...");
         const fatalEx = client.exceptions.filter((e) => !JSON.stringify(e).toLowerCase().includes("favicon"));
+        const fatalConsole = client.consoleErrors.filter((e) => !JSON.stringify(e).toLowerCase().includes("favicon"));
         assert(fatalEx.length === 0, `Uncaught JS exceptions detected: ${JSON.stringify(fatalEx)}`);
-        console.log(`   PASS: 0 uncaught JS runtime exceptions (console errors non-fatal: ${client.consoleErrors.length})`);
+        assert(fatalConsole.length === 0, `Browser console errors / 404s detected: ${JSON.stringify(fatalConsole)}`);
+        console.log(`   PASS: 0 uncaught JS exceptions, 0 console/404 errors`);
         console.log("\n=== ALL REAL GOOGLE CHROME UI E2E CHECKS PASSED! ===");
     } finally {
         if (client) client.close();

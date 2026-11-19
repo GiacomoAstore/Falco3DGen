@@ -5,6 +5,40 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - UI 100% Italiana, Opt-In Scheletro/Animazioni, Parità PBR, Fix `1536` & Verifica Unity 6 / Blender 5.2.3 - 2026-11-19
+### Aggiunto
+- **Localizzazione Integrale Web UI in Italiano & Opzioni Opt-In (Default OFF)** (`index.html`, `pixal3d/utils/rig_and_animate.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+  - Tradotta l'intera interfaccia (`1. Crea Modello 3D`, `2. Studio Scheletro e Animazioni`, badge, controlli e dialoghi) in italiano.
+  - Introdotti i selettori `#enable-skeleton-check` (*Aggiungi Scheletro (Rigging)*) e `#enable-animation-check` (*Genera Animazioni*) **entrambi disattivati di default**: l'export predefinito genera mesh statiche pure (`rig_type="none"`, `has_skeleton=false`, `has_animation=false`), mentre l'attivazione dello Studio abilita lo scheletro su richiesta.
+  - Camera stabile di default in *Studio Scheletro e Animazioni* (`auto-rotate` disattivato, delta angolo orbitale verificato `thetaDelta === 0`, pulsanti vista rapida *Fronte / Retro / Sinistra / Destra / Alto / Reset*).
+- **Tutte le 8 Clip Umanoidi & Pacchetto Multi-Clip `all_standard`** (`assets/mocap/index.json`, `pixal3d/utils/mocap_retargeter.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+  - Espanso `standard_pack` (`all_standard`) a tutte le **8 animazioni umanoidi** (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`) e **4 clip** per creature generiche (`idle`, `walk`, `run`, `jump`), esportate su NLA tracks separate in `.blend`, `.glb` e `.fbx` (`action=None`, `bake_anim_use_nla_strips=True`, `bake_anim_use_all_actions=False`).
+- **Parità PBR Lossless `.glb` / `.fbx` / `.blend` Studio HDRI** (`app.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+  - `extract_glb_api` esporta GLB con texture PNG lossless (`extension_webp=False`) ed è stata rimossa la decimazione silenziosa a `250000` in `setTargetEngine('unity')`.
+  - `prepare_pbr_materials_for_export` converte i materiali glTF (eliminando i nodi `Separate Color` incompatibili con FBX e le texture WEBP) in PNG **4096×4096** (`_albedo`, `_metallic`, `_roughness`) impacchettati.
+  - `setup_studio_scene_for_blend` configura nei file `.blend` la scena HDRI (`assets/hdri/forest.exr`), 3 luci studio, Camera centrata e profilo `AgX` senza inquinare gli export `.fbx`.
+- **Pulsante Unificato di Pulizia Workspace & Repository Essenziale su `main`** (`app.py`, `index.html`, `.gitignore`, `tests/test_chrome_studio_e2e.js`):
+  - Esteso `purge_system_cache` (`POST /api/clean_cache`) e `get_cache_status` (`GET /api/cache_status`) per eliminare con un click (`#btn-clear-cache` *Pulisci File* e `#btn-clean-gallery` *Pulisci Tutti i File*) tutti i file generati in `tmp/`, `exports/` (PNG, GLB, FBX, BLEND) e le clip runtime autorigeneranti in `assets/mocap/` (`*.bvh`, `index.json`), liberando la VRAM e aggiornando dinamicamente la galleria tramite il nuovo endpoint `GET /api/samples` (zero richieste HTTP 404 su repository pulito).
+  - Rimossi da Git e aggiunti a `.gitignore` tutti i PNG dimostrativi, screenshot, artefatti di test, HDRI non utilizzati e clip `.bvh` autogenerate (su `main` restano solo i 3 HDRI `.exr` necessari a runtime: `forest.exr`, `sunset.exr`, `courtyard.exr`).
+- **Consolidamento Repository su `main`**:
+  - Unito `feat/skeleton-animation-studio-v2` su `main` (`git merge --ff-only`, commit `a3d0a78`) ed eliminati tutti i branch locali secondari.
+
+### Corretto
+- **Stabilità VRAM `1536_cascade` & Fedeltà Colori/Immagine** (`pixal3d/trainers/flow_matching/mixins/image_conditioned_proj.py`, `pixal3d/pipelines/pixal3d_image_to_3d.py`, `pixal3d_mv_image_to_3d.py`, `app.py`):
+  - Campionamento sparso della proiezione 3D sulle sole coordinate attive (`sparse_coords`), riducendo la VRAM della griglia di proiezione `96³` da ~14.5 GB a ~0.4 GB.
+  - Cache `_LAST_DINO_EXTRACTION` indicizzata con `hashlib.blake2b` sui byte effettivi dell'immagine anziché `id()` Python (eliminando riusi spuri di feature/colori), pulizia cache garantita in `finally:` e auto-matting `_needs_background_matting` in `_run_3d_generation`.
+- **Override Esplicito Umanoide 19 Ossa & Mapping Unity 6** (`rig_and_animate.py`, `blender_rig_pipeline.py`, `docs/state/UNITY-CHECKLIST.md`):
+  - Forzando `rig_type="humanoid"`, il sistema genera sempre lo scheletro canonico a 19 ossa Mecanim invece di ripiegare sul grafo `prop` a 2 ossa in presenza di basamenti.
+  - In `Pixal3DAssetPostprocessor.cs`, sostituito il dizionario con nomi spaziati con `UnityEngine.HumanTrait.BoneName` + rimozione `"(Clone)"` via `SerializedObject` su `m_HumanDescription.m_Skeleton`.
+
+### Verificato (Chrome Web UI, Blender 5.2.3 LTS & Unity 6 `6000.5.4f1` URP)
+- **`tests/test_phase3_mocap_animations.py`**: **3/3 OK** (`Ran 3 tests in 12.859s`) dopo rimozione manuale di `assets/mocap/*.bvh` e `index.json` (rigenerazione automatica da zero verificata per tutte le 8 clip `all_standard`).
+- **`tests/test_chrome_studio_e2e.js --fast-studio`**: **PASSED** con `0` eccezioni JS, `0` errori console/404, verifica camera ferma in Studio, export crouch/walk e pulizia completa UI via `#btn-clear-cache` (`238` file / `1396.21 MB` rimossi -> `Pulisci File (0 MB)`, `models=0`).
+- **Test E2E su Chrome + Blender 5.2.3 LTS**: validati Spider-Man `1536` statico (`650e17ae`: `702,970` vertici, `0` armature), Spider-Man `1536` Umanoide a 19 ossa / 8 clip (`2536cc6f`: `0` vertici scoperti, render Studio Cycles, reimport FBX) e T-Rex non-umanoide (`a38751de`: `732,963` vertici, 17 ossa, 4 clip).
+- **Verifica Unity 6 (`6000.5.4f1` URP — `FalcoImportVerifier`)**: **`allPassed=true` (`count=3`)** su `650e17ae` (`None`, `textureCount=2`), `2536cc6f` (`Human`, **19/19 ossa Mecanim**, **8 clip loop**, `textureCount=2`) e `a38751de` (`Generic`, 17 ossa, **4 clip loop**, `textureCount=2`).
+
+---
+
 ## [Unreleased] - Fasi 1–5: Skeleton & Animation Studio v2, Mocap Retargeting, Skinning Geodetico e Editor Non-Umanoidi - 2026-11-18
 ### Aggiunto
 - **Contratto `SkeletonGraph` v2.0 & Manifest Arricchito (`pixal3d/rigging/skeleton_graph.py`)**:

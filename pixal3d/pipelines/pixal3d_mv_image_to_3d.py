@@ -51,7 +51,7 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
         return views['images'][size]
 
     def _run_extractor(self, image_cond_model: nn.Module, views: dict,
-                       camera_angle_x, distance, mesh_scale):
+                       camera_angle_x, distance, mesh_scale, sparse_coords: torch.Tensor = None):
         device = self.device
         image = self._image_for(views, image_cond_model).to(device)
         cam_angle = torch.as_tensor(camera_angle_x, dtype=torch.float32, device=device)
@@ -65,6 +65,7 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
             distance=dist,
             mesh_scale=scale,
             transform_matrix=transform_matrix,
+            sparse_coords=sparse_coords,
         )
 
     @torch.no_grad()
@@ -123,16 +124,19 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
                 ).to(device)
 
         z_global, z_proj = self._run_extractor(
-            image_cond_model, views, camera_angle_x, distance, mesh_scale)
+            image_cond_model, views, camera_angle_x, distance, mesh_scale, sparse_coords=coords)
 
         B = z_global.shape[0]
         grid_res = image_cond_model.grid_resolution
-        b_idx = coords[:, 0].long()
-        x_idx = coords[:, 1].long()
-        y_idx = coords[:, 2].long()
-        z_idx = coords[:, 3].long()
-        z_proj_grid = z_proj.reshape(B, grid_res, grid_res, grid_res, -1)
-        z_proj_sparse = z_proj_grid[b_idx, x_idx, y_idx, z_idx]
+        if z_proj.shape[1] == coords.shape[0]:
+            z_proj_sparse = z_proj[0] if z_proj.ndim == 3 else z_proj[coords[:, 0].long(), torch.arange(coords.shape[0], device=z_proj.device)]
+        else:
+            b_idx = coords[:, 0].long()
+            x_idx = coords[:, 1].long()
+            y_idx = coords[:, 2].long()
+            z_idx = coords[:, 3].long()
+            z_proj_grid = z_proj.reshape(B, grid_res, grid_res, grid_res, -1)
+            z_proj_sparse = z_proj_grid[b_idx, x_idx, y_idx, z_idx]
         z_proj_st = SparseTensor(feats=z_proj_sparse, coords=coords)
 
         if override:

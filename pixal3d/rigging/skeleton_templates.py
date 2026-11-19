@@ -526,7 +526,7 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
         joints_origin="auto",
         confidence=round(float(confidence), 4),
         quality_gate_passed=False,
-        fallback_reason=fallback_reason or f"Template morfologico '{resolved_template}' proposto dal router AI (rig Generic personalizzabile).",
+        fallback_reason=fallback_reason or f"Modello morfologico '{resolved_template}' proposto dal motore AI (scheletro Generico personalizzabile).",
         facing_axis=facing_axis,
         coordinate_space="blender_z_up",
     )

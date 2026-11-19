@@ -35,7 +35,7 @@ from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices
 
 
 ANIMATION_PRESETS = ("idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin", "all_standard", "none")
-RIG_TYPES = ("humanoid", "generic", "prop")
+RIG_TYPES = ("none", "humanoid", "generic", "prop")
 
 
 def parse_args():
@@ -83,6 +83,276 @@ def pack_all_images():
         bpy.ops.file.pack_all()
     except Exception:
         pass
+
+
+def _trace_image_from_socket(socket, visited=None):
+    """Walk shader links backwards to find an upstream TEX_IMAGE node and optional channel splitter."""
+    if socket is None or not socket.is_linked:
+        return None, None
+    if visited is None:
+        visited = set()
+    link = socket.links[0]
+    from_node = link.from_node
+    if from_node in visited:
+        return None, None
+    visited.add(from_node)
+    if from_node.type == "TEX_IMAGE":
+        return from_node.image, None
+    if from_node.type in ("SEPARATE_COLOR", "SEPRGB", "SEPXYZ"):
+        channel_map = {"Red": 0, "Green": 1, "Blue": 2, "R": 0, "G": 1, "B": 2, "X": 0, "Y": 1, "Z": 2}
+        ch_idx = channel_map.get(link.from_socket.name)
+        in_sock = from_node.inputs[0] if from_node.inputs else None
+        img, _ = _trace_image_from_socket(in_sock, visited)
+        return img, ch_idx
+    if from_node.type == "NORMAL_MAP":
+        in_sock = from_node.inputs.get("Color") or (from_node.inputs[1] if len(from_node.inputs) > 1 else None)
+        return _trace_image_from_socket(in_sock, visited)
+    for inp in from_node.inputs:
+        if inp.is_linked:
+            img, ch = _trace_image_from_socket(inp, visited)
+            if img is not None:
+                return img, ch
+    return None, None
+
+
+def _save_np_rgba_png(arr_rgba: np.ndarray, tex_path: str, name: str, colorspace: str = "sRGB"):
+    h, w, _ = arr_rgba.shape
+    os.makedirs(os.path.dirname(tex_path), exist_ok=True)
+    tmp_img = bpy.data.images.new(name=f"__tmp_{name}", width=w, height=h, alpha=False)
+    tmp_img.colorspace_settings.name = colorspace
+    tmp_img.pixels.foreach_set(np.ascontiguousarray(arr_rgba, dtype=np.float32).ravel())
+    tmp_img.filepath_raw = tex_path
+    tmp_img.file_format = "PNG"
+    tmp_img.save()
+    bpy.data.images.remove(tmp_img, do_unlink=True)
+    loaded = bpy.data.images.load(tex_path, check_existing=True)
+    loaded.name = name
+    loaded.colorspace_settings.name = colorspace
+    return loaded
+
+
+def _export_bpy_image_as_png(img, tex_path: str, name: str, colorspace: str = "sRGB"):
+    w, h = img.size[0], img.size[1]
+    if w <= 0 or h <= 0:
+        return None
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    arr = buf.reshape((h, w, 4))
+    arr[:, :, 3] = 1.0
+    return _save_np_rgba_png(arr, tex_path, name, colorspace=colorspace)
+
+
+def _export_channel_as_png(img, channel_idx: int, tex_path: str, name: str):
+    w, h = img.size[0], img.size[1]
+    if w <= 0 or h <= 0:
+        return None
+    buf = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    arr = buf.reshape((h, w, 4))
+    ch = arr[:, :, int(channel_idx)]
+    out = np.empty((h, w, 4), dtype=np.float32)
+    out[:, :, 0] = ch
+    out[:, :, 1] = ch
+    out[:, :, 2] = ch
+    out[:, :, 3] = 1.0
+    return _save_np_rgba_png(out, tex_path, name, colorspace="Non-Color")
+
+
+def prepare_pbr_materials_for_export(mesh_obj, tex_dir: str):
+    """
+    Convert glTF WEBP/packed Separate-Color materials into clean, standard Principled BSDF
+    node graphs backed by real PNG files on disk so Blender (.blend) and Unity FBX
+    (`path_mode='COPY', embed_textures=True`) preserve full PBR albedo/metallic/roughness fidelity.
+    """
+    os.makedirs(tex_dir, exist_ok=True)
+    if not mesh_obj or mesh_obj.type != "MESH" or not mesh_obj.data.materials:
+        return
+
+    for mat_idx, mat in enumerate(mesh_obj.data.materials):
+        if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
+            continue
+
+        if hasattr(mat, "blend_method"):
+            try:
+                mat.blend_method = "OPAQUE"
+            except Exception:
+                pass
+
+        nt = mat.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        out_node = next((n for n in nt.nodes if n.type == "OUTPUT_MATERIAL"), None)
+        if bsdf is None or out_node is None:
+            continue
+
+        safe_mat = re.sub(r"[^A-Za-z0-9_]+", "_", mat.name).strip("_") or f"Material_{mat_idx}"
+
+        base_img, _ = _trace_image_from_socket(bsdf.inputs.get("Base Color"))
+        met_img, met_ch = _trace_image_from_socket(bsdf.inputs.get("Metallic"))
+        rgh_img, rgh_ch = _trace_image_from_socket(bsdf.inputs.get("Roughness"))
+        nrm_img, _ = _trace_image_from_socket(bsdf.inputs.get("Normal"))
+
+        # Only export normal map if it is genuinely distinct from ORM MetallicRoughness texture
+        has_distinct_normal = nrm_img is not None and nrm_img is not met_img and nrm_img is not rgh_img
+
+        albedo_loaded = None
+        if base_img is not None and base_img.size[0] > 0:
+            albedo_path = os.path.abspath(os.path.join(tex_dir, f"{safe_mat}_albedo.png"))
+            albedo_loaded = _export_bpy_image_as_png(base_img, albedo_path, f"{safe_mat}_albedo.png", colorspace="sRGB")
+
+        metallic_loaded = None
+        metallic_scalar = bsdf.inputs["Metallic"].default_value if "Metallic" in bsdf.inputs else 0.0
+        if met_img is not None and met_img.size[0] > 0:
+            met_path = os.path.abspath(os.path.join(tex_dir, f"{safe_mat}_metallic.png"))
+            if met_ch is not None:
+                metallic_loaded = _export_channel_as_png(met_img, met_ch, met_path, f"{safe_mat}_metallic.png")
+            else:
+                metallic_loaded = _export_bpy_image_as_png(met_img, met_path, f"{safe_mat}_metallic.png", colorspace="Non-Color")
+
+        roughness_loaded = None
+        roughness_scalar = bsdf.inputs["Roughness"].default_value if "Roughness" in bsdf.inputs else 0.5
+        if rgh_img is not None and rgh_img.size[0] > 0:
+            rgh_path = os.path.abspath(os.path.join(tex_dir, f"{safe_mat}_roughness.png"))
+            if rgh_ch is not None:
+                roughness_loaded = _export_channel_as_png(rgh_img, rgh_ch, rgh_path, f"{safe_mat}_roughness.png")
+            else:
+                roughness_loaded = _export_bpy_image_as_png(rgh_img, rgh_path, f"{safe_mat}_roughness.png", colorspace="Non-Color")
+
+        normal_loaded = None
+        if has_distinct_normal and nrm_img.size[0] > 0:
+            nrm_path = os.path.abspath(os.path.join(tex_dir, f"{safe_mat}_normal.png"))
+            normal_loaded = _export_bpy_image_as_png(nrm_img, nrm_path, f"{safe_mat}_normal.png", colorspace="Non-Color")
+
+        # Rebuild clean FBX & Blender compatible node graph (no Separate Color / rogue Alpha links)
+        nt.nodes.clear()
+        new_out = nt.nodes.new("ShaderNodeOutputMaterial")
+        new_out.location = (350, 0)
+        new_bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        new_bsdf.location = (0, 0)
+        if "Alpha" in new_bsdf.inputs:
+            new_bsdf.inputs["Alpha"].default_value = 1.0
+        if "Specular IOR Level" in new_bsdf.inputs:
+            new_bsdf.inputs["Specular IOR Level"].default_value = 0.5
+        nt.links.new(new_bsdf.outputs["BSDF"], new_out.inputs["Surface"])
+
+        if albedo_loaded is not None:
+            tex_alb = nt.nodes.new("ShaderNodeTexImage")
+            tex_alb.location = (-350, 250)
+            tex_alb.image = albedo_loaded
+            nt.links.new(tex_alb.outputs["Color"], new_bsdf.inputs["Base Color"])
+
+        if metallic_loaded is not None and "Metallic" in new_bsdf.inputs:
+            tex_met = nt.nodes.new("ShaderNodeTexImage")
+            tex_met.location = (-350, -30)
+            tex_met.image = metallic_loaded
+            nt.links.new(tex_met.outputs["Color"], new_bsdf.inputs["Metallic"])
+        elif "Metallic" in new_bsdf.inputs:
+            new_bsdf.inputs["Metallic"].default_value = float(metallic_scalar)
+
+        if roughness_loaded is not None and "Roughness" in new_bsdf.inputs:
+            tex_rgh = nt.nodes.new("ShaderNodeTexImage")
+            tex_rgh.location = (-350, -300)
+            tex_rgh.image = roughness_loaded
+            nt.links.new(tex_rgh.outputs["Color"], new_bsdf.inputs["Roughness"])
+        elif "Roughness" in new_bsdf.inputs:
+            new_bsdf.inputs["Roughness"].default_value = float(roughness_scalar)
+
+        if normal_loaded is not None and "Normal" in new_bsdf.inputs:
+            tex_nrm = nt.nodes.new("ShaderNodeTexImage")
+            tex_nrm.location = (-600, -560)
+            tex_nrm.image = normal_loaded
+            nrm_map = nt.nodes.new("ShaderNodeNormalMap")
+            nrm_map.location = (-300, -560)
+            nt.links.new(tex_nrm.outputs["Color"], nrm_map.inputs["Color"])
+            nt.links.new(nrm_map.outputs["Normal"], new_bsdf.inputs["Normal"])
+
+    # Remove orphaned raw glTF/WEBP images so only clean PNGs are packed/embedded
+    used_imgs = set()
+    for m in mesh_obj.data.materials:
+        if m and getattr(m, "use_nodes", True) and m.node_tree:
+            for n in m.node_tree.nodes:
+                if n.type == "TEX_IMAGE" and n.image is not None:
+                    used_imgs.add(n.image)
+    for img in list(bpy.data.images):
+        if img not in used_imgs and img.users == 0:
+            try:
+                bpy.data.images.remove(img)
+            except Exception:
+                pass
+
+
+def setup_studio_scene_for_blend(mesh_obj, bounds):
+    """Add studio HDRI world environment, 3-point lighting, camera and AgX view transform for .blend."""
+    scene = bpy.context.scene
+    h = max(float(bounds.get("height_z", 1.5)), 0.25)
+
+    world = scene.world or bpy.data.worlds.new("Pixal3D_StudioWorld")
+    scene.world = world
+    world.use_nodes = True
+    w_nt = world.node_tree
+    w_nt.nodes.clear()
+    w_out = w_nt.nodes.new("ShaderNodeOutputWorld")
+    w_out.location = (300, 0)
+    w_bg = w_nt.nodes.new("ShaderNodeBackground")
+    w_bg.location = (80, 0)
+    w_nt.links.new(w_bg.outputs["Background"], w_out.inputs["Surface"])
+
+    hdri_path = None
+    for candidate in ("forest.exr", "courtyard.exr", "sunset.exr"):
+        p = os.path.join(REPO_ROOT, "assets", "hdri", candidate)
+        if os.path.isfile(p):
+            hdri_path = p
+            break
+    if hdri_path:
+        try:
+            env_img = bpy.data.images.load(hdri_path, check_existing=True)
+            env_node = w_nt.nodes.new("ShaderNodeTexEnvironment")
+            env_node.location = (-220, 0)
+            env_node.image = env_img
+            w_nt.links.new(env_node.outputs["Color"], w_bg.inputs["Color"])
+            w_bg.inputs["Strength"].default_value = 0.9
+        except Exception:
+            w_bg.inputs["Color"].default_value = (0.18, 0.20, 0.24, 1.0)
+            w_bg.inputs["Strength"].default_value = 1.0
+    else:
+        w_bg.inputs["Color"].default_value = (0.18, 0.20, 0.24, 1.0)
+        w_bg.inputs["Strength"].default_value = 1.0
+
+    # Add 3-point studio area lights around the model
+    center_z = 0.5 * h
+    light_specs = [
+        ("Pixal3D_KeyLight", (1.6 * h, -2.0 * h, 1.5 * h), 140.0 * (h / 1.8) ** 2, 1.2 * h),
+        ("Pixal3D_FillLight", (-1.8 * h, -1.5 * h, 0.9 * h), 55.0 * (h / 1.8) ** 2, 1.5 * h),
+        ("Pixal3D_RimLight", (0.2 * h, 2.0 * h, 1.6 * h), 110.0 * (h / 1.8) ** 2, 1.2 * h),
+    ]
+    target = Vector((0.0, 0.0, center_z))
+    for l_name, loc, energy, size in light_specs:
+        if l_name in bpy.data.objects:
+            continue
+        ld = bpy.data.lights.new(l_name, type="AREA")
+        ld.energy = float(energy)
+        ld.size = float(size)
+        lo = bpy.data.objects.new(l_name, ld)
+        bpy.context.scene.collection.objects.link(lo)
+        lo.location = Vector(loc)
+        lo.rotation_euler = (target - lo.location).to_track_quat("-Z", "Y").to_euler()
+
+    # Add front-facing camera for clean studio opening view
+    if "Pixal3D_Camera" not in bpy.data.objects:
+        cd = bpy.data.cameras.new("Pixal3D_Camera")
+        cd.lens = 45.0
+        co = bpy.data.objects.new("Pixal3D_Camera", cd)
+        bpy.context.scene.collection.objects.link(co)
+        co.location = Vector((0.0, -2.35 * h, center_z + 0.05 * h))
+        co.rotation_euler = (target - co.location).to_track_quat("-Z", "Y").to_euler()
+        scene.camera = co
+
+    for vt in ("AgX", "Filmic", "Standard"):
+        try:
+            scene.view_settings.view_transform = vt
+            break
+        except Exception:
+            continue
+    scene.view_settings.exposure = 0.0
 
 
 def import_and_prepare_mesh(input_glb: str, target_height: float):
@@ -1381,6 +1651,10 @@ def generate_animation(
     anim_params = anim_params or {}
     anim_meta = {"animation_source": "procedural_fallback", "clips_baked": [animation]}
 
+    if arm_obj is None or rig_type == "none":
+        scene.frame_end = 1
+        return {"animation_source": "none", "clips_baked": []}
+
     set_active_single(arm_obj)
     bpy.ops.object.mode_set(mode="POSE")
     try:
@@ -1409,11 +1683,45 @@ def generate_animation(
             _animate_prop(arm_obj, animation, h)
             anim_meta = {"animation_source": f"prop_{animation}", "clips_baked": [animation]}
         elif rig_type == "generic":
-            action = bpy.data.actions.new(name=f"{animation}_action")
-            arm_obj.animation_data.action = action
-            anim_meta = _animate_generic_skeleton(
-                arm_obj, animation, h, joints_graph_data=joints_graph_data, anim_params=anim_params
-            )
+            if animation == "all_standard":
+                generic_pack = ["idle", "walk", "run", "jump"]
+                baked_actions = []
+                while arm_obj.animation_data.nla_tracks:
+                    arm_obj.animation_data.nla_tracks.remove(arm_obj.animation_data.nla_tracks[0])
+                for cid in generic_pack:
+                    for pb in arm_obj.pose.bones:
+                        pb.rotation_mode = "XYZ"
+                        pb.rotation_euler = (0.0, 0.0, 0.0)
+                        pb.location = (0.0, 0.0, 0.0)
+                    act = bpy.data.actions.new(name=f"{cid}_action")
+                    arm_obj.animation_data.action = act
+                    _animate_generic_skeleton(
+                        arm_obj, cid, h, joints_graph_data=joints_graph_data, anim_params=anim_params
+                    )
+                    for fc in act.fcurves:
+                        for pt in fc.keyframe_points:
+                            pt.interpolation = "BEZIER"
+                            pt.handle_left_type = "AUTO"
+                            pt.handle_right_type = "AUTO"
+                    act.use_fake_user = True
+                    track = arm_obj.animation_data.nla_tracks.new()
+                    track.name = cid
+                    strip = track.strips.new(cid, 0, act)
+                    strip.name = cid
+                    baked_actions.append((cid, act))
+                preview_act = next((a for cid, a in baked_actions if cid == "walk"), baked_actions[0][1])
+                arm_obj.animation_data.action = preview_act
+                anim_meta = {
+                    "animation_source": "generic_all_standard",
+                    "clips_baked": [cid for cid, _ in baked_actions],
+                    "nla_tracks": [t.name for t in arm_obj.animation_data.nla_tracks],
+                }
+            else:
+                action = bpy.data.actions.new(name=f"{animation}_action")
+                arm_obj.animation_data.action = action
+                anim_meta = _animate_generic_skeleton(
+                    arm_obj, animation, h, joints_graph_data=joints_graph_data, anim_params=anim_params
+                )
         elif rig_type == "humanoid" and not use_procedural_fallback:
             try:
                 from pixal3d.utils.mocap_retargeter import retarget_mocap_to_armature
@@ -1767,32 +2075,45 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.0, 0.0, -0.10))
 
 
-def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_info: dict):
+def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_info: dict, bounds: dict = None):
     os.makedirs(output_dir, exist_ok=True)
     glb_out = os.path.abspath(os.path.join(output_dir, f"{prefix}_animated.glb"))
     fbx_out = os.path.abspath(os.path.join(output_dir, f"{prefix}_unity.fbx"))
     blend_out = os.path.abspath(os.path.join(output_dir, f"{prefix}_blender.blend"))
     manifest_out = os.path.abspath(os.path.join(output_dir, f"{prefix}_manifest.json"))
 
+    # Convert glTF materials (SeparateColor/WEBP) into clean PNG-backed PBR materials
+    tex_dir = os.path.abspath(os.path.join(output_dir, "textures_png"))
+    prepare_pbr_materials_for_export(mesh_obj, tex_dir)
+
     bpy.ops.object.select_all(action="DESELECT")
-    arm_obj.select_set(True)
     mesh_obj.select_set(True)
-    bpy.context.view_layer.objects.active = arm_obj
+    if arm_obj is not None:
+        arm_obj.select_set(True)
+        bpy.context.view_layer.objects.active = arm_obj
+    else:
+        bpy.context.view_layer.objects.active = mesh_obj
 
-    multi_clip = manifest_info.get("animation") == "all_standard"
-    has_anim = manifest_info.get("animation") != "none"
+    multi_clip = (arm_obj is not None) and (manifest_info.get("animation") == "all_standard")
+    has_anim = (arm_obj is not None) and (manifest_info.get("animation") != "none")
 
-    # 1. Animated GLB (playable in browser <model-viewer autoplay>)
+    # 1. Animated or static GLB (playable in browser <model-viewer>)
     bpy.ops.export_scene.gltf(
         filepath=glb_out,
         export_format="GLB",
         export_animations=has_anim,
         export_nla_strips=multi_clip,
-        export_skins=True,
+        export_skins=(arm_obj is not None),
         export_yup=True,
     )
 
-    # 2. Unity 3D FBX (-Z forward, Y up, no extra leaf bones, embedded PBR textures)
+    # 2. Unity 3D FBX (-Z forward, Y up, no extra leaf bones, embedded PNG textures)
+    saved_active_action = None
+    if multi_clip and arm_obj is not None and arm_obj.animation_data:
+        saved_active_action = arm_obj.animation_data.action
+        arm_obj.animation_data.action = None
+
+    fbx_object_types = {"ARMATURE", "MESH"} if arm_obj is not None else {"MESH"}
     bpy.ops.export_scene.fbx(
         filepath=fbx_out,
         use_selection=False,
@@ -1800,20 +2121,28 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         apply_scale_options="FBX_SCALE_UNITS",
         axis_forward="-Z",
         axis_up="Y",
-        object_types={"ARMATURE", "MESH"},
-        use_armature_deform_only=True,
+        object_types=fbx_object_types,
+        use_armature_deform_only=(arm_obj is not None),
         add_leaf_bones=False,
         bake_anim=has_anim,
-        bake_anim_use_all_bones=True,
+        bake_anim_use_all_bones=has_anim,
         bake_anim_use_nla_strips=multi_clip,
-        bake_anim_use_all_actions=multi_clip,
+        bake_anim_use_all_actions=False,
         bake_anim_step=1.0,
-        bake_anim_simplify_factor=0.0,
+        bake_anim_simplify_factor=0.05 if multi_clip else 0.0,
         path_mode="COPY",
         embed_textures=True,
     )
 
-    # 3. Native Blender .blend file with packed textures
+    if multi_clip and arm_obj is not None and arm_obj.animation_data and saved_active_action is not None:
+        arm_obj.animation_data.action = saved_active_action
+
+    # 3. Studio lights, HDRI World & AgX view transform + packed PNGs for native Blender .blend
+    if bounds is None:
+        bbox_corners = [mesh_obj.matrix_world @ mathutils.Vector(c) for c in mesh_obj.bound_box]
+        zs = [v.z for v in bbox_corners]
+        bounds = {"height_z": max(max(zs) - min(zs), 0.25)}
+    setup_studio_scene_for_blend(mesh_obj, bounds)
     pack_all_images()
     bpy.ops.wm.save_as_mainfile(filepath=blend_out)
 
@@ -1930,13 +2259,13 @@ def main():
             print(f"[Blender Rig] Fast rebake fallback due to error: {exc}")
             reset_scene()
 
-    target_height = 1.80 if args.rig_type == "humanoid" else (1.40 if args.rig_type == "generic" else 1.00)
+    target_height = 1.80 if args.rig_type == "humanoid" else (1.40 if args.rig_type == "generic" else 1.50)
     mesh_obj, bounds = import_and_prepare_mesh(args.input_glb, target_height=target_height)
 
     joints_dict = None
     joints_graph_data = None
     coordinate_space = "blender_z_up"
-    if getattr(args, "joints_json", None) and os.path.isfile(args.joints_json):
+    if args.rig_type != "none" and getattr(args, "joints_json", None) and os.path.isfile(args.joints_json):
         try:
             with open(args.joints_json, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
@@ -1954,37 +2283,45 @@ def main():
         except Exception as exc:
             print(f"[Blender Rig] Warning: failed to load joints JSON ({exc})")
 
-    if args.rig_type == "prop":
-        arm_obj = build_prop_armature(bounds)
-    elif joints_graph_data is not None and coordinate_space != "trimesh_unrotated" and (
-        args.rig_type == "generic" or len(joints_graph_data.get("bones", [])) != 19
-    ):
-        arm_obj = build_armature_from_graph(mesh_obj, bounds, joints_graph_data)
-    elif args.rig_type in ("humanoid", "generic"):
-        arm_obj = build_humanoid_armature(
-            mesh_obj, bounds, joints_dict=joints_dict, coordinate_space=coordinate_space
-        )
+    if args.rig_type == "none":
+        arm_obj = None
+        weighted_verts, used_fallback = 0, False
+        anim_meta = {"animation_source": "none", "clips_baked": []}
     else:
-        arm_obj = build_prop_armature(bounds)
+        if args.rig_type == "prop":
+            arm_obj = build_prop_armature(bounds)
+        elif joints_graph_data is not None and coordinate_space != "trimesh_unrotated" and (
+            args.rig_type == "generic"
+            or (args.rig_type != "humanoid" and len(joints_graph_data.get("bones", [])) != 19)
+        ):
+            arm_obj = build_armature_from_graph(mesh_obj, bounds, joints_graph_data)
+        elif args.rig_type in ("humanoid", "generic"):
+            arm_obj = build_humanoid_armature(
+                mesh_obj, bounds, joints_dict=joints_dict, coordinate_space=coordinate_space
+            )
+        else:
+            arm_obj = build_prop_armature(bounds)
 
-    weighted_verts, used_fallback = skin_mesh_to_armature(mesh_obj, arm_obj, bounds, args.rig_type)
-    use_proc_fb = bool(getattr(args, "use_procedural_fallback", False))
-    anim_meta = generate_animation(
-        arm_obj,
-        args.rig_type,
-        args.animation,
-        bounds,
-        anim_params=anim_params,
-        use_procedural_fallback=use_proc_fb,
-        joints_graph_data=joints_graph_data,
-    )
+        weighted_verts, used_fallback = skin_mesh_to_armature(mesh_obj, arm_obj, bounds, args.rig_type)
+        use_proc_fb = bool(getattr(args, "use_procedural_fallback", False))
+        anim_meta = generate_animation(
+            arm_obj,
+            args.rig_type,
+            args.animation,
+            bounds,
+            anim_params=anim_params,
+            use_procedural_fallback=use_proc_fb,
+            joints_graph_data=joints_graph_data,
+        )
 
     manifest = {
         "blender_version": bpy.app.version_string,
         "rig_type": args.rig_type,
-        "animation": args.animation,
+        "has_skeleton": arm_obj is not None,
+        "has_animation": (arm_obj is not None) and (args.animation != "none"),
+        "animation": "none" if arm_obj is None else args.animation,
         "animation_source": anim_meta.get("animation_source", "mocap_bvh"),
-        "clips_baked": anim_meta.get("clips_baked", [args.animation]),
+        "clips_baked": anim_meta.get("clips_baked", [] if arm_obj is None else [args.animation]),
         "mocap_license": anim_meta.get("license"),
         "anim_params": anim_params,
         "facing_axis": bounds.get("facing_axis", "-Y"),
@@ -1992,11 +2329,11 @@ def main():
         "vertex_count": len(mesh_obj.data.vertices),
         "weighted_vertices": weighted_verts,
         "used_fallback_skinning": used_fallback,
-        "bones": [b.name for b in arm_obj.data.bones],
+        "bones": [b.name for b in arm_obj.data.bones] if arm_obj is not None else [],
         "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
     }
     glb_out, fbx_out, blend_out, manifest_out = export_outputs(
-        arm_obj, mesh_obj, args.output_dir, args.prefix, manifest
+        arm_obj, mesh_obj, args.output_dir, args.prefix, manifest, bounds=bounds
     )
     print(f"[Pixal3D Blender] Exported GLB: {glb_out}")
     print(f"[Pixal3D Blender] Exported Unity FBX: {fbx_out}")

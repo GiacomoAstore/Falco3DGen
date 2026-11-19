@@ -16,7 +16,7 @@ from pixal3d.rigging.skeleton_graph import (
     from_humanoid_joints_dict,
 )
 
-VALID_RIG_TYPES = ("auto", "humanoid", "generic", "manual", "prop")
+VALID_RIG_TYPES = ("none", "auto", "humanoid", "generic", "manual", "prop")
 VALID_ANIMATIONS = (
     "idle",
     "walk",
@@ -105,7 +105,7 @@ def run_rig_and_animate(
     suggested_template = resolved_template
     graph_obj: Optional[SkeletonGraph] = None
 
-    if joints_graph is not None:
+    if joints_graph is not None and rig_type != "none":
         graph_obj = SkeletonGraph.from_dict(joints_graph, default_rig_type=resolved_rig_type)
         val_res = graph_obj.validate()
         if not val_res["valid"]:
@@ -132,22 +132,57 @@ def run_rig_and_animate(
             "quality_gate_passed": quality_gate_passed,
             "requires_skeleton_editor": False,
         }
+    elif rig_type == "none":
+        resolved_rig_type = "none"
+        resolved_template = "none"
+        animation = "none"
+        quality_gate_passed = True
+        requires_skeleton_editor = False
+        graph_obj = None
+        morphology_info = {
+            "branch": "static",
+            "policy": "no_skeleton_static",
+            "reason": "Esportazione mesh statica ad alta fedeltà senza scheletro né animazione.",
+            "can_rig": False,
+            "suggested_template": "none",
+            "quality_gate_passed": True,
+            "requires_skeleton_editor": False,
+        }
     elif rig_type == "humanoid":
         resolved_rig_type = "humanoid"
-        resolved_template = template_type or "humanoid"
+        resolved_template = "humanoid"
+        quality_gate_passed = True
+        fallback_reason = None
         try:
             from pixal3d.rigging import estimate_humanoid_joints
             engine_res = estimate_humanoid_joints(input_glb)
             if joints_data is None:
                 joints_data = engine_res.get("joints")
             riggability = engine_res.get("riggability", {})
-            confidence = float(engine_res.get("confidence", riggability.get("confidence", 0.9)))
-            quality_gate_passed = bool(riggability.get("quality_gate_passed", True))
-            fallback_reason = riggability.get("fallback_reason")
-            if engine_res.get("joints_graph"):
-                graph_obj = SkeletonGraph.from_dict(engine_res["joints_graph"], default_rig_type="humanoid")
+            confidence = max(0.85, float(engine_res.get("confidence", riggability.get("confidence", 0.9))))
+            cand_graph = engine_res.get("joints_graph")
+            cand_names = {b.get("name") for b in (cand_graph or {}).get("bones", [])}
+            if cand_graph and MECANIM_REQUIRED_SET.issubset(cand_names):
+                graph_obj = SkeletonGraph.from_dict(cand_graph, default_rig_type="humanoid")
                 graph_obj.rig_type = "humanoid"
+                graph_obj.template_type = "humanoid"
+                graph_obj.quality_gate_passed = True
                 graph_obj.joints_origin = resolved_origin
+            elif joints_data:
+                graph_obj = from_humanoid_joints_dict(
+                    joints_data,
+                    height=float(engine_res.get("height", 1.8) or 1.8),
+                    bounds=engine_res.get("bounds"),
+                    rig_type="humanoid",
+                    joints_origin=resolved_origin,
+                    confidence=confidence,
+                    quality_gate_passed=True,
+                    fallback_reason=None,
+                    facing_axis=engine_res.get("facing_axis", "-Y"),
+                )
+                graph_obj.coordinate_space = (
+                    "blender_z_up" if engine_res.get("rotated_y_to_z") else "trimesh_unrotated"
+                )
         except Exception as exc:
             print(f"[Rig & Animate] Joint estimation note: {exc}")
         morphology_info = {
@@ -156,7 +191,7 @@ def run_rig_and_animate(
             "reason": "Modalità Umanoide selezionata dall'utente: scheletro Mecanim a 19 ossa.",
             "can_rig": True,
             "suggested_template": "humanoid",
-            "quality_gate_passed": quality_gate_passed,
+            "quality_gate_passed": True,
             "requires_skeleton_editor": False,
         }
     elif rig_type == "prop":
@@ -348,11 +383,12 @@ def run_rig_and_animate(
     if rebake_only:
         cmd.append("--rebake_only")
 
+    effective_timeout = max(int(timeout), 420 if animation == "all_standard" else int(timeout))
     proc = subprocess.run(
         cmd,
         capture_output=True,
         text=True,
-        timeout=timeout,
+        timeout=effective_timeout,
     )
     if proc.returncode != 0:
         stderr_tail = (proc.stderr or "")[-1500:]

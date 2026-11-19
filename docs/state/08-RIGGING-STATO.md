@@ -1,5 +1,5 @@
 # 08. Stato del Sottosistema di Rigging
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+**Data Snapshot**: 19 Novembre 2026 | **Branch**: `main`
 
 ---
 
@@ -98,11 +98,16 @@ Le criticità storiche riportate sopra sono state risolte e verificate sui test 
    - Metriche verificate (`tests/test_phase2_humanoid_quality.py`): `0` vertici senza peso, `0.0%` strict/torso/contra bleed su 5 fixture sintetiche e custom 22 ossa; su `real_fixture_paperino` (203k vertici) `0.0%` torso/contra bleed, `dual_leg <= 0.659%` e `max_edge_stretch <= 5.366`.
    - `skin_mesh_to_armature()` forza il solver geodetico anche quando `ARMATURE_AUTO` lascia vertici scoperti (`weighted_verts < len(verts)`).
 4. **Mocap Retargeting Umanoidi & 6 Template Non-Umanoidi**:
-   - Umanoidi animati tramite clip `.bvh` locali in `assets/mocap/` (`CC0-1.0 / CMU Public Domain`) con rest-pose compensation e trasferimento gerarchico gomito (`pixal3d/utils/mocap_retargeter.py`), incluse **`crouch`** e **`all_standard`** (5 NLA tracks); motore procedurale conservato dietro `--use_procedural_fallback`.
-   - Non-umanoidi (`generic`): 6 template morfologici in `pixal3d/rigging/skeleton_templates.py` con fitting curve skeleton + clamping SDF, editing strutturale completo nell'UI e locomozione morfologica dedicata in `_animate_generic_skeleton`.
+   - Umanoidi animati tramite clip `.bvh` locali in `assets/mocap/` (`CC0-1.0 / CMU Public Domain`) con rest-pose compensation e trasferimento gerarchico gomito (`pixal3d/utils/mocap_retargeter.py`), incluse **`crouch`** e **`all_standard`** (espanso a **8 NLA tracks** complete: `idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`); motore procedurale conservato dietro `--use_procedural_fallback`.
+   - Non-umanoidi (`generic`): 6 template morfologici in `pixal3d/rigging/skeleton_templates.py` con fitting curve skeleton + clamping SDF, editing strutturale completo nell'UI, esportazione multi-clip (`4` NLA tracks in `all_standard`: `idle`, `walk`, `run`, `jump`) e modalità mesh statica `rig_type="none"` (`has_skeleton=false`, `has_animation=false`).
 
-### Cosa Resta Non Verificato Localmente
-- **Importazione in Unity Editor**: checklist e `Pixal3DAssetPostprocessor.cs` documentati in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) (`NON VERIFICATO` per assenza di Unity Editor locale).
+### Verifica End-to-End Blender 5.2.3 LTS & Unity 6 (`6000.5.4f1` URP) — 19 Novembre 2026
+- **Blender 5.2.3 LTS (`tmp/verify_new_pbr_exports.py`)**: verificate tutte le esportazioni `.blend` e `_unity.fbx` su Spider-Man statico (`650e17ae`: `0` armature), Spider-Man `1536` umanoide a 19 ossa (`2536cc6f`: `0` vertici senza peso su `702,970`, 8 azioni/NLA tracks, `max_vertex_delta_m=0.2403` `.blend` / `0.0828` `.fbx`) e T-Rex non-umanoide (`a38751de`: 17 ossa, `0` vertici senza peso su `732,963`, 4 azioni/NLA tracks, `max_vertex_delta_m=0.7099` `.blend` / `0.1052` `.fbx`).
+- **Unity 6 (`6000.5.4f1` URP, `FalcoImportVerifier`)**: **`allPassed=true` (`count=3`)** tramite [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e `Pixal3DAssetPostprocessor.cs` aggiornato (`HumanTrait.BoneName` + cleanup `"(Clone)"` via `SerializedObject`):
+  - `650e17ae`: `AnimationType.None`, `staticMeshCount=1`, `textureCount=2`.
+  - `2536cc6f`: `AnimationType.Human`, `avatarValid=true`, `avatarIsHuman=true`, **19/19 ossa Mecanim**, **8 clip loop**, `textureCount=2`.
+  - `a38751de`: `AnimationType.Generic`, `avatarValid=true`, 17 ossa deformanti, **4 clip loop**, `textureCount=2`.
+- **Override esplicito Umanoide (`rig_and_animate.py` & `blender_rig_pipeline.py`)**: forzando `rig_type="humanoid"`, il sistema costruisce sempre lo scheletro canonico a **19 ossa Mecanim** (`quality_gate_passed=true`) anziché ricadere silenziosamente sul grafo `prop` a 2 ossa in presenza di basamenti o mantelli.
 
 ---
 

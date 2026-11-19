@@ -1,4 +1,5 @@
 from typing import *
+import gc
 import torch
 import torch.nn as nn
 import numpy as np
@@ -276,15 +277,22 @@ class Pixal3DImageTo3DPipeline(Pipeline):
             dist_tensor = torch.tensor([distance], device=device)
             scale_tensor = torch.tensor([mesh_scale], device=device)
             z_global, z_proj = image_cond_model(
-                image, camera_angle_x=cam_angle, distance=dist_tensor, mesh_scale=scale_tensor,
+                image,
+                camera_angle_x=cam_angle,
+                distance=dist_tensor,
+                mesh_scale=scale_tensor,
+                sparse_coords=coords,
             )
             grid_res = image_cond_model.grid_resolution
-            z_proj_grid = z_proj.reshape(B, grid_res, grid_res, grid_res, -1)
-            batch_indices = coords[:, 0].long()
-            x_coords = coords[:, 1].long()
-            y_coords = coords[:, 2].long()
-            z_coords = coords[:, 3].long()
-            z_proj_sparse = z_proj_grid[batch_indices, x_coords, y_coords, z_coords]
+            if z_proj.shape[1] == coords.shape[0]:
+                z_proj_sparse = z_proj[0]
+            else:
+                z_proj_grid = z_proj.reshape(B, grid_res, grid_res, grid_res, -1)
+                batch_indices = coords[:, 0].long()
+                x_coords = coords[:, 1].long()
+                y_coords = coords[:, 2].long()
+                z_coords = coords[:, 3].long()
+                z_proj_sparse = z_proj_grid[batch_indices, x_coords, y_coords, z_coords]
             z_proj_st = SparseTensor(feats=z_proj_sparse, coords=coords)
 
             return {
@@ -594,7 +602,12 @@ class Pixal3DImageTo3DPipeline(Pipeline):
             tex_slat (SparseTensor): The structured latent for texture.
             resolution (int): The resolution of the output.
         """
+        gc.collect()
+        torch.cuda.empty_cache()
         meshes, subs = self.decode_shape_slat(shape_slat, resolution)
+        if self.low_vram:
+            gc.collect()
+            torch.cuda.empty_cache()
         tex_voxels = self.decode_tex_slat(tex_slat, subs)
         del subs
         out_mesh = []
@@ -796,7 +809,12 @@ class Pixal3DImageTo3DPipeline(Pipeline):
                 return out_mesh, (shape_slat, tex_slat, res)
             else:
                 return out_mesh
-        except Exception:
+        finally:
+            try:
+                from ..trainers.flow_matching.mixins.image_conditioned_proj import clear_dino_feature_cache
+                clear_dino_feature_cache()
+            except Exception:
+                pass
             if self.low_vram:
                 for m in self.models.values():
                     try:
@@ -817,4 +835,3 @@ class Pixal3DImageTo3DPipeline(Pipeline):
                         except Exception:
                             pass
                 torch.cuda.empty_cache()
-            raise

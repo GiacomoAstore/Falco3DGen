@@ -36,3 +36,14 @@ exports/
 *.bin
 *.onnx
 
+# Generated screenshots, test artifacts, demo media & runtime-generated mocap clips
+docs/state/screenshots/
+tests/artifacts/
+assets/images/
+assets/mv_images/
+assets/internet_samples/
+assets/villa/
+assets/mocap/*.bvh
+assets/mocap/index.json
+*.bvh
+
