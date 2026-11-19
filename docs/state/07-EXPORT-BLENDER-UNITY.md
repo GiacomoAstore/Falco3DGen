@@ -5,7 +5,7 @@
 
 ## 1. Formati di File Esportati
 
-Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py):
+Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py):
 1. **glTF 2.0 Binary (`.glb`)**: Anteprima Web PBR, visualizzatore `<model-viewer>` e motori glTF nativi; l'estrazione base in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L1437) forza `extension_webp=False` per garantire texture PNG lossless.
 2. **Autodesk FBX (`.fbx`)**: Formato di interscambio primario per **Unity 6 URP / Standard** e motori game.
 3. **Blender Project (`.blend`)**: File nativo con mesh, materiali PBR PNG 4096×4096, eventuale armatura/NLA e **scena studio HDRI completa**.
@@ -17,15 +17,17 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
 ## 2. Dettaglio Tecnico per Formato
 
 ### A. Pipeline Materiali PBR Lossless (`prepare_pbr_materials_for_export`)
-- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L161) converte gli shader importati dal `.glb`:
+- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L161) converte gli shader importati dal `.glb`:
   - Sostituisce il nodo glTF `Separate Color` (non supportato dall'exporter FBX di Blender, che altrimenti corrompeva i collegamenti su `Alpha`/`Normal` causando modelli grigi o opachi errati) e le immagini WEBP embedded con file PNG reali ad alta risoluzione (**4096×4096**).
-  - Esporta ed impacchetta separatamente:
+  - Esporta ed impacchetta separatamente (4096×4096 lossless PNG):
     - `Material_0_albedo.png` (`sRGB`, collegato a `Principled BSDF -> Base Color`)
+    - `Material_0_normal.png` (`Non-Color`, Tangent-Space Normal Map High-Poly→Low-Poly + RNM da `to_glb_aaa`, collegato via `Normal Map` a `Principled BSDF -> Normal`)
     - `Material_0_metallic.png` (`Non-Color`, dal canale Blu ORM, collegato a `Metallic`)
     - `Material_0_roughness.png` (`Non-Color`, dal canale Verde ORM, collegato a `Roughness`)
+  - Nel `.glb` nativo è inoltre integrata la mappa `occlusionTexture` (Geometric Cavity + Multi-Scale DoG AO 4096×4096).
 
 ### B. Formato Autodesk FBX (`.fbx`)
-- **Generatore**: `bpy.ops.export_scene.fbx()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py).
+- **Generatore**: `bpy.ops.export_scene.fbx()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py).
 - **Parametri Reali di Export**:
   - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`
   - `axis_forward="-Z"`, `axis_up="Y"` (convenzione Y-up Unity, con normalizzazione modello a `-Y` forward in Blender)
@@ -36,17 +38,17 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
     - Non-umanoidi `generic` `all_standard`: **4 clip** morfologiche (`idle`, `walk`, `run`, `jump`).
 - **Compatibilità Verificata**:
   - **Blender 5.2.3 LTS**: **VERIFICATO (`FUNZIONA`)** — reimportazione FBX testata su `650e17ae` (statico), `2536cc6f` (8 clip humanoid, `max_vertex_delta_m=0.0828`, 0 vertici senza peso) e `a38751de` (T-Rex 4 clip generic, `max_vertex_delta_m=0.1052`, 0 vertici senza peso).
-  - **Unity 6 (`6000.5.4f1` URP)**: **VERIFICATO (`FUNZIONA`, `allPassed=true`, `count=3`)** tramite [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e `Pixal3DAssetPostprocessor.cs`:
+  - **Unity 6 (`6000.5.4f1` URP)**: **VERIFICATO (`FUNZIONA`, `allPassed=true`, `count=3`)** tramite [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e `Falco3DGenAssetPostprocessor.cs`:
     - Estrazione automatica PNG + sintesi `Material_0_metallic_smoothness.png` (R=Metallic, Alpha=`255 - Roughness`).
     - `650e17ae`: `AnimationType.None`, `staticMeshCount=1`, `textureCount=2`.
     - `2536cc6f`: `AnimationType.Human`, `avatarValid=true`, `avatarIsHuman=true`, **19/19 ossa Mecanim**, `8` clip `isLooping=true` (`30 FPS`, `130` curve), `textureCount=2`.
     - `a38751de`: `AnimationType.Generic`, `avatarValid=true`, `17` ossa deformanti, `4` clip `isLooping=true` (`30 FPS`, `180` curve), `textureCount=2`.
 
 ### C. Formato Progetto Blender (`.blend`) & Studio Lighting (`setup_studio_scene_for_blend`)
-- Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L283) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:
+- Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L283) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:
   - **HDRI World**: impacchettamento di `assets/hdri/forest.exr` nel World shader.
-  - **Illuminazione a 3 punti**: `Pixal3D_KeyLight`, `Pixal3D_FillLight`, `Pixal3D_RimLight` calibrate sui bounds della mesh.
-  - **Camera & Color Management**: camera `Pixal3D_Camera` centrata sull'oggetto e trasformazione colore `AgX`.
+  - **Illuminazione a 3 punti**: `Falco3DGen_KeyLight`, `Falco3DGen_FillLight`, `Falco3DGen_RimLight` calibrate sui bounds della mesh.
+  - **Camera & Color Management**: camera `Falco3DGen_Camera` centrata sull'oggetto e trasformazione colore `AgX`.
 - **Compatibilità Verificata (Blender 5.2.3 LTS)**:
   - Render Cycles/EEVEE diretto dei file `.blend` (`24_blender_spiderman_pbr.png`) coerente con l'anteprima Web `<model-viewer>`, tutte le immagini 4096×4096 PNG impacchettate, NLA tracks complete (`0.2403m` su Spider-Man humanoid, `0.7099m` su T-Rex).
 
@@ -57,5 +59,16 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
 1. **Inversione Asse Frontale (`+Y` vs `-Y`)**: **RISOLTO** (`ADR-002` + `detect_facing_direction_vertices`).
 2. **Perdita Materiali/Colori in FBX e `.blend` (`Separate Color` + WEBP)**: **RISOLTO** con `prepare_pbr_materials_for_export` (PNG PBR 4096×4096 + rimozione nodi `Separate Color`) e `setup_studio_scene_for_blend` (HDRI + `AgX`).
 3. **Export di Una Sola Animazione su FBX**: **RISOLTO** con azzeramento temporaneo di `action` prima dell'export `bake_anim_use_nla_strips=True` (`8` clip su Umanoidi `all_standard`, `4` clip su Generici `all_standard`).
-4. **Mapping Mecanim Humanoid in Unity 6 (`Required human bone not found`)**: **RISOLTO** in `Pixal3DAssetPostprocessor.cs` usando `UnityEngine.HumanTrait.BoneName` (senza spazi) e normalizzazione `SerializedObject` dei suffissi `"(Clone)"`.
-5. **Vincolo Pose Flesse / Basamenti**: resta opportuno usare `Pose -> Enforce T-Pose` in casi con arti adiacenti al torso o generazioni su piedistallo (es. `2536cc6f` con leggera pinzatura sull'avambraccio destro durante `walk`).
+4. **Mapping Mecanim Humanoid in Unity 6 (`Required human bone not found`)**: **RISOLTO** in `Falco3DGenAssetPostprocessor.cs` usando `UnityEngine.HumanTrait.BoneName` (senza spazi) e normalizzazione `SerializedObject` dei suffissi `"(Clone)"`.
+5. **Vincolo Pose Flesse / Basamenti**: resta opportuno usare `Pose -> Enforce T-Pose` in casi con arti adiacenti al torso o generazioni su piedistallo (es. `2536cc6f` con leggera pinzatura sull'avambraccio destro durante `walk`). È ora disponibile anche `--normalize_bind_pose` (opt-in) supportato dall'analisi `pose_analysis`.
+6. **Fase D — Ossa Extra Umanoidi, Prop Meccanici Rigidi & Prova Clip Unity 6 (`6000.5.4f1`)**:
+   - Gli export Humanoid preservano tutte le ossa extra del `joints_graph` (verificato via Web UI + Unity 6 su rig 23 ossa con `Jaw`, `LeftEye`, `RightEye`, `ExtraTail` -> `mappedHumanBones=22`, `totalTransforms=26`, twist max `15.29°`, anca `47.98°`, braccia `43.82°`/`43.69°`).
+   - I prop meccanici (`prop_mechanical` / `mechanical_prop`) esportano verso Unity come `Generic` con pesi rigidi 100% (verificato `nonRigidVertices=0 / 1200` su `falco3dgen_manual_walk_16c04da3_unity.fbx`).
+
+---
+
+## 4. Destinazione Unica degli Export: `exports/`
+
+Tutti i file esportati dalla pipeline (FBX, GLB, BLEND, manifest JSON e relative cartelle texture PNG) risiedono rigorosamente ed **esclusivamente nella cartella `exports/` del progetto** (`C:\Users\Utente\Downloads\Falco3DGen\exports`). 
+È tassativamente vietato da regola di progetto copiare, trasferire o disperdere automaticamente file in cartelle esterne (quali cartelle di progetti Unity esterni, Desktop o cartella Downloads di sistema). Il prelievo dei file è a gestione esclusiva dell'utente.
+

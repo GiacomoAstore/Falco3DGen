@@ -32,6 +32,19 @@ Suite automatizzata eseguita con `unity run` (`FalcoImportVerifier.RunVerificati
 | **`falco3dgen_none_none_650e17ae_unity.fbx`** | Spider-Man `1536` Statico (`none`) | `None` (`NoAvatar`) | `staticMeshCount=1`, `0` ossa (`706,165` vtx) | `Material_0`, `2` (`Material_0_albedo`, `Material_0_metallic_smoothness`) | `0` (`None`) | **PASS** |
 | **`falco3dgen_humanoid_all_standard_2536cc6f_unity.fbx`** | Spider-Man `1536` Umanoide forzato | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **19/19 ossa Mecanim**, `0` mancanti (`706,164` vtx) | `Material_0`, `2` (`Material_0_albedo`, `Material_0_metallic_smoothness`) | **8 clip loop** (`combat`, `crouch`, `idle`, `jump`, `run`, `spin`, `walk`, `wave` — `2.0s`, `30 FPS`, `130` curve) | **PASS** |
 | **`falco3dgen_manual_all_standard_a38751de_unity.fbx`** | T-Rex `biped_nonhuman` (Studio manuale) | `Generic` (`CreateFromThisModel`) | `avatarValid=true`, `17` ossa deformanti (`735,797` vtx) | `Material_0`, `2` (`Material_0_albedo`, `Material_0_metallic_smoothness`) | **4 clip loop** (`idle`, `walk`, `jump`, `run` — `2.0s`, `30 FPS`, `180` curve) | **PASS** |
+| **`falco3dgen_humanoid_walk_131b7e24_unity.fbx`** | Fase D: Umanoide Web UI 23 ossa (19 + `Jaw`, `LeftEye`, `RightEye`, `ExtraTail`) | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **`22` Mecanim mappate** (`19 + Jaw + LeftEye + RightEye`), `26` Transform totali (`ExtraTail` preservato) | PBR fixture sintetica | **`walk`** (sub-asset `Scene`): campionata 17 step via `HumanPoseHandler` (twist/spalle/anche OK) | **PASS** |
+| **`falco3dgen_manual_walk_16c04da3_unity.fbx`** | Fase D: `mechanical_prop` Web UI (`asset_track=prop_mechanical`) | `Generic` (`CreateFromThisModel`) | `avatarValid=true`, `4` ossa (`RootBase`, `MainBody`, `MovablePart1`, `MovablePart2`), `nonRigidVertices=0 / 1200` | PBR fixture sintetica | **`walk`** (`generic_walk`, parti rigide oscillanti, radice statica) | **PASS** |
+
+### Prova Clip Humanoid Applicata in Unity 6 (`6000.5.4f1`) — Twist, Spalle, Anche (Fase D)
+
+Eseguita con `unity run` (`FalcoPhaseDVerifier.RunVerification` su `6000.5.4f1` isolato in `tmp/Falco3DGenVerify`, report completo `allPassed=true`, `count=2`, `errors=[]`) campionando la clip `walk` esportata dalla Web UI Chrome (`falco3dgen_humanoid_walk_131b7e24_unity.fbx`, sub-asset clip `Scene`) tramite `AnimationMode.SampleAnimationClip` + `HumanPoseHandler`:
+
+| Distretto / Metrica Humanoid (`HumanTrait.MuscleName`) | Valore Misurato Unity 6 | Esito / Soglia |
+| :--- | :--- | :--- |
+| **Ossa Avatar & Gerarchia** | `mappedHumanBones=22` (19 corpo + `Jaw`, `LeftEye`, `RightEye`), `totalTransforms=26` (`ExtraTail` preservato) | **PASS** (`>= 19`) |
+| **Anche (`Hips`)** | Rimbalzo verticale `0.0324 m`, Yaw `1.3294°`, UpperLeg `Front-Back` L/R `47.9751°` / `47.9758°` | **PASS** (`>= 5°`, nessuna inversione) |
+| **Spalle & Braccia (`Shoulder`/`UpperArm`)** | `Shoulder Down-Up` L/R `0.0001°` / `0.0001°`, `Arm Front-Back` L/R `43.8158°` / `43.6877°`, `Arm Down-Up` `9.2138°` / `9.1931°` | **PASS** (`>= 3°`, clavicole stabili) |
+| **Twist Massimi (`|Twist In-Out|`)** | UpperArm `15.2858°`, Forearm `10.1595°`, UpperLeg `0.2517°`, LowerLeg `0.1437°` (`0` NaN/Inf) | **PASS** (`< 75°`, zero collassi) |
 
 ---
 
@@ -43,32 +56,33 @@ Suite automatizzata eseguita con `unity run` (`FalcoImportVerifier.RunVerificati
 
 ### B. Modelli Umanoidi (`resolved_rig_type == "humanoid"`)
 - [x] **Rig Tab -> Animation Type**: impostato su **`Humanoid`** con `Avatar Definition = Create From This Model`.
-- [x] **Avatar Configuration (19 Ossa Mecanim)**: tutte e **19 le ossa** mappate automaticamente via `HumanTrait.BoneName` (`2536cc6f`, `missingRequiredMecanimBones: []`):
-  - Centro: `Hips`, `Spine`, `Chest`, `Neck`, `Head`
+- [x] **Avatar Configuration (19 Ossa Mecanim + Ossa Extra Face/Tail)**: tutte e **19 le ossa** mappate automaticamente via `HumanTrait.BoneName` (`2536cc6f`, `missingRequiredMecanimBones: []`), più supporto alle ossa faciali (`Jaw`, `LeftEye`, `RightEye` -> `22` trait) ed extra gerarchici (`ExtraTail`) senza scarto (`131b7e24`):
+  - Centro: `Hips`, `Spine`, `Chest`, `Neck`, `Head` (+ opzionali `Jaw`, `LeftEye`, `RightEye`)
   - Braccio Sx/Dx: `LeftShoulder`/`RightShoulder`, `LeftUpperArm`/`RightUpperArm`, `LeftLowerArm`/`RightLowerArm`, `LeftHand`/`RightHand`
   - Gamba Sx/Dx: `LeftUpperLeg`/`RightUpperLeg`, `LeftLowerLeg`/`RightLowerLeg`, `LeftFoot`/`RightFoot`
-- [x] **Pacchetto Clip Completo (`all_standard`)**: importate tutte e **8 le clip Mecanim** in loop (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`).
+- [x] **Pacchetto Clip Completo (`all_standard`) & Prova Muscolare**: importate tutte e **8 le clip Mecanim** in loop (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`) e verificati muscoli `walk` su `HumanPoseHandler` (`131b7e24`).
 - [ ] *Nota visiva su pose con braccia chiuse al busto*: su `2536cc6f` in Web UI/animazione `walk`, l'avambraccio destro adiacente al busto mostra una leggera pinzatura di skinning locale (nota qualitativa; nessuna rottura in importazione Blender/Unity).
 
 ### C. Modelli Non-Umanoidi / Creature (`resolved_rig_type == "generic"`)
 - [x] **Rig Tab -> Animation Type**: **`Generic`** (`a38751de`, `biped_nonhuman`, 17 ossa).
 - [x] **Animazioni Morfologiche**: tutte e **4 le clip** (`idle`, `walk`, `run`, `jump`) importate con `isLooping=true` e `180` curve ciascuna.
 
-### D. Oggetti Rigidi (`resolved_rig_type == "prop"`)
-- [ ] **Rig Tab -> Animation Type**: impostato su **`Generic`** (con `Root`/`Pivot` alla base `Z=0`) o **`None`** se esportato come mesh statica.
+### D. Oggetti Rigidi & Prop Meccanici (`prop_static`, `prop_mechanical`, `prop`)
+- [x] **Prop Statici (`prop_static` / `none`)**: `AnimationType.None`, esportazione mesh pura senza ossa.
+- [x] **Prop Meccanici (`prop_mechanical` / `mechanical_prop`)**: **`Generic`** con skinning rigido 100% (1 influenza per vertice, `nonRigidVertices=0 / 1200` su `16c04da3`, `4` ossa `RootBase`, `MainBody`, `MovablePart1`, `MovablePart2`).
 
 ---
 
-## 4. Script Editor Unity Automatico Verificato (`Pixal3DAssetPostprocessor.cs`)
+## 4. Script Editor Unity Automatico Verificato (`Falco3DGenAssetPostprocessor.cs`)
 
-Copiare questo script in `Assets/Editor/Pixal3DAssetPostprocessor.cs` nel proprio progetto Unity (URP / Standard). Lo script:
+Copiare questo script in `Assets/Editor/Falco3DGenAssetPostprocessor.cs` nel proprio progetto Unity (URP / Standard). Lo script:
 1. Legge `*_manifest.json` adiacente a `*_unity.fbx` e imposta `None`, `Human` o `Generic`.
 2. Estrae le texture PNG embeddate, costruisce `Material_0_metallic_smoothness.png` (`Metallic` in R/G/B, `1 - Roughness` in Alpha) e collega Albedo/Metallic/Normal al materiale.
 3. Applica esplicitamente tutte le ossa Mecanim usando **`UnityEngine.HumanTrait.BoneName`** (senza spazi: `"LeftUpperLeg"`, `"LeftShoulder"`, ecc.) e rimuove eventuali suffissi spuri `"(Clone)"` da `m_HumanDescription.m_Skeleton` tramite `SerializedObject`.
 4. Imposta `loopTime = true` sulle clip di animazione non statiche.
 
 ```csharp
-// Assets/Editor/Pixal3DAssetPostprocessor.cs
+// Assets/Editor/Falco3DGenAssetPostprocessor.cs
 // Verificato in Unity 6 (6000.5.4f1 URP) - allPassed=true su static, humanoid (19 ossa, 8 clip) e generic (17 ossa, 4 clip).
 
 using System;
@@ -81,7 +95,7 @@ using UnityEngine;
 
 namespace Falco3DGen.Editor
 {
-    public class Pixal3DAssetPostprocessor : AssetPostprocessor
+    public class Falco3DGenAssetPostprocessor : AssetPostprocessor
     {
         private static readonly HashSet<string> _reimportedThisPass = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -92,6 +106,7 @@ namespace Falco3DGen.Editor
         {
             public string rig_type;
             public string resolved_rig_type;
+            public string asset_track;
             public string template_type;
             public string animation;
             public string animation_source;
@@ -99,6 +114,7 @@ namespace Falco3DGen.Editor
             public bool has_skeleton = true;
             public bool has_animation = true;
             public string[] bones;
+            public string[] extra_bones;
         }
 
         private static FalcoManifest LoadSiblingManifest(string fbxPath)
@@ -156,7 +172,7 @@ namespace Falco3DGen.Editor
             importer.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
             importer.materialLocation = ModelImporterMaterialLocation.InPrefab;
 
-            if (resolved == "none" || !manifest.has_skeleton)
+            if (resolved == "none" || resolved == "prop_static" || (string.Equals(manifest.asset_track, "prop_static", StringComparison.OrdinalIgnoreCase) && !manifest.has_skeleton) || !manifest.has_skeleton)
             {
                 importer.animationType = ModelImporterAnimationType.None;
                 importer.importAnimation = false;
@@ -592,3 +608,4 @@ namespace Falco3DGen.Editor
     }
 }
 ```
+

@@ -61,6 +61,23 @@ TEMPLATE_CATALOG = [
     },
 ]
 
+PROP_TEMPLATE_CATALOG = [
+    {
+        "id": "prop",
+        "label": "Prop Statico / Oggetto Rigido (Nessuna deformazione)",
+        "rig_type": "prop",
+        "description": "Armi fisse, arredi, rocce ed edifici senza parti mobili (solo Root/Pivot o mesh statica).",
+    },
+    {
+        "id": "mechanical_prop",
+        "label": "Prop Meccanico / Parti Mobili (4 ossa rigide)",
+        "rig_type": "generic",
+        "description": "Armi, porte, meccanismi e prop con parti rigide mobili (skinning rigido 100% senza deformazione organica).",
+    },
+]
+
+EXTENDED_TEMPLATE_CATALOG = TEMPLATE_CATALOG + PROP_TEMPLATE_CATALOG
+
 # Bone specifications for each non-humanoid template in normalized bbox coordinates:
 # nx in [-1 (Right), +1 (Left)] relative to half-width,
 # ny in [-1 (-Y Front), +1 (+Y Back)] relative to half-depth,
@@ -151,6 +168,12 @@ NON_HUMANOID_TEMPLATE_SPECS: Dict[str, List[Tuple[str, Optional[str], Tuple[floa
         ("RightBranch2", "RightBranch1", (-0.50, 0.0, 0.66), (-0.82, 0.0, 0.46), "lower_leg", "right", True, "head_only"),
         ("FrontLimb", "RootCore", (0.0, -0.22, 0.40), (0.0, -0.64, 0.16), "upper_leg", "center", False, "head_only"),
         ("BackLimb", "RootCore", (0.0, 0.22, 0.40), (0.0, 0.64, 0.16), "upper_leg", "center", False, "head_only"),
+    ],
+    "mechanical_prop": [
+        ("RootBase", None, (0.0, 0.0, 0.0), (0.0, 0.0, 0.22), "root", "center", False, "none"),
+        ("MainBody", "RootBase", (0.0, 0.0, 0.22), (0.0, 0.0, 0.58), "trunk", "center", True, "both"),
+        ("MovablePart1", "MainBody", (0.0, -0.15, 0.58), (0.0, -0.62, 0.62), "mechanical", "center", False, "head_only"),
+        ("MovablePart2", "MainBody", (0.0, 0.12, 0.58), (0.0, 0.45, 0.85), "mechanical", "center", False, "head_only"),
     ],
 }
 
@@ -327,7 +350,7 @@ def _build_template_bones_fitted(
                             clamp_targets[f"{bn.name}::tail"] = list(bn.tail)
 
     # Pull terminal leaf limbs smoothly toward prominent curve-skeleton extremities for irregular/custom morphologies
-    tips = _extract_prominent_tips(skeleton_data, max(float(np.max(extents)), 1e-4)) if (skeleton_data and template_type not in ("bird", "quadruped")) else []
+    tips = _extract_prominent_tips(skeleton_data, max(float(np.max(extents)), 1e-4)) if (skeleton_data and template_type not in ("bird", "quadruped", "mechanical_prop")) else []
     if tips:
         parent_set = {b.parent for b in bones if b.parent}
         leaf_bones = [b for b in bones if b.name not in parent_set]
@@ -441,7 +464,7 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
                 "template_catalog": TEMPLATE_CATALOG,
             }
 
-    if resolved_template == "prop":
+    if resolved_template in ("prop", "prop_static"):
         graph = build_prop_graph(
             np.array([bounds_dict["min"], bounds_dict["max"]]),
             joints_origin="auto",
@@ -454,6 +477,7 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
             "rig_type": "prop",
             "template_type": "prop",
             "suggested_template": "prop",
+            "asset_track": "prop_static",
             "joints_origin": "auto",
             "confidence": 1.0,
             "quality_gate_passed": True,
@@ -462,6 +486,7 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
             "validation": graph.validate(),
             "bounds_zup": bounds_dict,
             "template_catalog": TEMPLATE_CATALOG,
+            "extended_template_catalog": EXTENDED_TEMPLATE_CATALOG,
         }
 
     if resolved_template == "humanoid":
@@ -502,7 +527,10 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
             "template_catalog": TEMPLATE_CATALOG,
         }
 
-    # Non-humanoid morphological templates: quadruped, bird, biped_nonhuman, serpent_fish, generic_tree
+    if resolved_template == "prop_mechanical":
+        resolved_template = "mechanical_prop"
+
+    # Non-humanoid morphological templates: quadruped, bird, biped_nonhuman, serpent_fish, generic_tree, mechanical_prop
     if resolved_template not in NON_HUMANOID_TEMPLATE_SPECS:
         resolved_template = "generic_tree"
 
@@ -519,14 +547,20 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
         skeleton_data=skel_data,
     )
 
+    asset_track = "prop_mechanical" if resolved_template == "mechanical_prop" else "creature_generic"
+    default_fb = (
+        "Prop meccanico (4 ossa rigide): skinning rigido 100% per parti mobili senza deformazione organica."
+        if resolved_template == "mechanical_prop"
+        else f"Modello morfologico '{resolved_template}' proposto dal motore AI (scheletro Generico personalizzabile)."
+    )
     graph = SkeletonGraph(
         bones=bones,
         rig_type="generic",
         template_type=resolved_template,
         joints_origin="auto",
         confidence=round(float(confidence), 4),
-        quality_gate_passed=False,
-        fallback_reason=fallback_reason or f"Modello morfologico '{resolved_template}' proposto dal motore AI (scheletro Generico personalizzabile).",
+        quality_gate_passed=(resolved_template == "mechanical_prop"),
+        fallback_reason=fallback_reason or default_fb,
         facing_axis=facing_axis,
         coordinate_space="blender_z_up",
     )
@@ -535,14 +569,16 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
         "rig_type": "generic",
         "template_type": resolved_template,
         "suggested_template": resolved_template,
+        "asset_track": asset_track,
         "joints_origin": "auto",
         "confidence": round(float(confidence), 4),
-        "quality_gate_passed": False,
+        "quality_gate_passed": graph.quality_gate_passed,
         "fallback_reason": graph.fallback_reason,
         "joints_graph": graph.to_dict(),
         "validation": validation,
         "bounds_zup": bounds_dict,
         "template_catalog": TEMPLATE_CATALOG,
+        "extended_template_catalog": EXTENDED_TEMPLATE_CATALOG,
     }
 
 

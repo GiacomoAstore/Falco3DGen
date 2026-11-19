@@ -1455,11 +1455,19 @@
                             <input type="range" id="shape_gs" min="1" max="10" step="0.1" value="7.5"
                                 oninput="updateVal('shape_gs')">
                         </div>
+                        <div class="input-wrapper">
+                            <label>Solutore Flow Matching</label>
+                            <select id="solver-mode">
+                                <option value="ab2" selected>2° Ordine AB2 (AAA Nitido, 12 step)</option>
+                                <option value="ab2_fast">2° Ordine AB2 Rapido (8 step)</option>
+                                <option value="euler">Eulero 1° Ordine (Classico)</option>
+                            </select>
+                        </div>
                         <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.5rem 0;">
                         <div class="input-wrapper">
                             <label>Decimazione Poligoni <span><span id="decim_val"><span
-                                            id="decimation_val">1M</span></span></span></label>
-                            <input type="range" id="decimation" min="100000" max="1000000" step="10000" value="1000000"
+                                            id="decimation_val">100k (AAA Real-Time)</span></span></span></label>
+                            <input type="range" id="decimation" min="50000" max="1000000" step="10000" value="100000"
                                 oninput="updateVal('decimation')">
                         </div>
                     </div>
@@ -1523,8 +1531,17 @@
                             <option value="auto" selected>Automatica (Motore AI + Controllo Qualità)</option>
                             <option value="humanoid">Umanoide (Unity Mecanim 19 ossa)</option>
                             <option value="manual">Manuale / Non-Umanoide (Generico)</option>
+                            <option value="prop_mechanical">Prop Meccanico (Parti Mobili Rigide)</option>
                             <option value="prop">Oggetto Rigido / Prop (Solo Pivot)</option>
                         </select>
+                    </div>
+
+                    <div class="input-wrapper" id="refine-hands-wrapper" style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(0, 235, 199, 0.2);">
+                        <div style="display: flex; flex-direction: column;">
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Mani HD (5 Dita Separate)</span>
+                            <span style="font-size: 0.65rem; color: var(--text-dim);">Rifinisce e separa le dita anatomiche per umanoidi</span>
+                        </div>
+                        <input type="checkbox" id="refine-hands-check" style="width: 16px; height: 16px; accent-color: #00ebc7; cursor: pointer;">
                     </div>
                 </div>
 
@@ -1806,6 +1823,14 @@
                                             <span class="radar-status" id="radar-status-text">0 / 4 CARICATE</span>
                                         </div>
                                     </div>
+                                    <!-- Sintesi Automatica 360° AI (Zero123++) -->
+                                    <button class="btn btn-outline" id="btn-auto-mv-synth" type="button" disabled
+                                        title="Genera automaticamente le viste Destra, Retro e Sinistra (360°) dalla vista frontale tramite AI Zero123++"
+                                        style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(16,185,129,0.55); color: #34d399; opacity: 0.55; cursor: not-allowed;">
+                                        <i data-lucide="orbit"
+                                            style="width: 14px; height: 14px; color: #34d399;"></i>
+                                        ✨ Sintetizza Viste 360° AI
+                                    </button>
                                     <!-- Carica Esempio 4 Viste -->
                                     <button class="btn btn-outline" id="load-mv-example-btn-top" type="button"
                                         style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(99,102,241,0.5);">
@@ -2009,6 +2034,7 @@
                                         <option value="biped_nonhuman">Bipede Non-Umano (17 ossa)</option>
                                         <option value="serpent_fish">Serpente / Pesce (10 ossa)</option>
                                         <option value="generic_tree">Albero Generico Multi-Ramo (10 ossa)</option>
+                                        <option value="mechanical_prop">Prop Meccanico / Parti Mobili (4 ossa rigide)</option>
                                     </select>
                                     <button type="button" class="skel-tool-btn" id="propose-skeleton-btn"
                                         style="border-color: rgba(16,185,129,0.5); color: #34d399;">
@@ -2244,12 +2270,20 @@
                 file: file,
                 preprocessed: null,
                 preprocessPromise: null,
+                path: null,
+                serverPath: null,
                 azimuth: angles[slotKey] || 0.0,
                 elevation: 0.0,
+                camera_angle_x: null,
                 url: localUrl
             };
 
             if (slotKey === 'front') {
+                for (const otherKey of ['right', 'back', 'left']) {
+                    if (multiViews[otherKey] && multiViews[otherKey].source === 'zero123plus') {
+                        removeSlot(otherKey);
+                    }
+                }
                 currentFile = file;
                 preprocessedFile = null;
                 const srcPrev = document.getElementById('source-preview');
@@ -2257,6 +2291,12 @@
                 if (srcPrev) { srcPrev.src = localUrl; srcPrev.style.display = 'block'; }
                 if (upHint) upHint.style.display = 'none';
                 document.getElementById('generate-btn').disabled = false;
+                const synthBtn = document.getElementById('btn-auto-mv-synth');
+                if (synthBtn) {
+                    synthBtn.disabled = false;
+                    synthBtn.style.opacity = '1';
+                    synthBtn.style.cursor = 'pointer';
+                }
                 document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = false);
             }
 
@@ -2266,11 +2306,13 @@
                 try {
                     const res = await client.predict("/preprocess", { image: handle_file(file) });
                     const pUrl = res.data[0].url;
+                    const pPath = res.data[0].path || null;
                     if (pUrl && multiViews[slotKey]) {
                         const pResp = await fetch(pUrl);
                         const pBlob = await pResp.blob();
                         const pFile = new File([pBlob], `matted_${slotKey}.png`, { type: pBlob.type || 'image/png' });
                         multiViews[slotKey].preprocessed = pFile;
+                        if (pPath) multiViews[slotKey].serverPath = pPath;
                         previewEl.src = pUrl;
                         if (slotKey === 'front') {
                             preprocessedFile = pFile;
@@ -2309,10 +2351,91 @@
                 if (srcPrev) { srcPrev.src = ''; srcPrev.style.display = 'none'; }
                 if (upHint) upHint.style.display = 'flex';
                 document.getElementById('generate-btn').disabled = true;
+                const synthBtn = document.getElementById('btn-auto-mv-synth');
+                if (synthBtn) {
+                    synthBtn.disabled = true;
+                    synthBtn.style.opacity = '0.55';
+                    synthBtn.style.cursor = 'not-allowed';
+                }
                 document.querySelectorAll('.btn-oneclick-unity, .btn-oneclick-blender, .oneclick-fast-btn').forEach(b => b.disabled = true);
             }
 
             updateAngleRadar();
+        }
+
+        async function synthesizeAutoMultiview() {
+            const frontObj = multiViews.front || (currentFile ? { file: currentFile, preprocessed: preprocessedFile } : null);
+            if (!frontObj || (!frontObj.file && !frontObj.preprocessed && !frontObj.serverPath)) {
+                showToast("Carica prima la vista frontale.");
+                return;
+            }
+            const synthBtn = document.getElementById('btn-auto-mv-synth');
+            if (synthBtn) synthBtn.disabled = true;
+            showLoading();
+            const pt = document.getElementById('progress-text');
+            if (pt) pt.textContent = "Sintesi AI 360° (Zero123++) in corso...";
+            const ps = document.getElementById('progress-stages');
+            if (ps) ps.style.display = 'block';
+
+            try {
+                const seed = parseInt(document.getElementById('seed')?.value || '42', 10) || 42;
+                let resp;
+                const uploadSource = frontObj.file || frontObj.preprocessed;
+                if (uploadSource instanceof Blob) {
+                    const fd = new FormData();
+                    fd.append('file', uploadSource, uploadSource.name || 'front.png');
+                    fd.append('seed', String(seed));
+                    fd.append('steps', '28');
+                    resp = await fetch('/api/synthesize_multiview', { method: 'POST', body: fd });
+                } else {
+                    resp = await fetch('/api/synthesize_multiview', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image_path: frontObj.serverPath || frontObj.url, seed, steps: 28 }),
+                    });
+                }
+
+                const data = await resp.json();
+                if (!resp.ok || data.error) {
+                    throw new Error(data.error || `HTTP ${resp.status}`);
+                }
+
+                for (const v of (data.views || [])) {
+                    const slotKey = v.slot;
+                    if (!slotKey || !['right', 'back', 'left'].includes(slotKey)) continue;
+                    const slotEl = document.getElementById(`slot-${slotKey}`);
+                    const previewEl = document.getElementById(`preview-${slotKey}`);
+                    const statusEl = document.getElementById(`status-${slotKey}`);
+                    const cacheBustUrl = `${v.url}?t=${Date.now()}`;
+                    if (previewEl) previewEl.src = cacheBustUrl;
+                    if (slotEl) slotEl.classList.add('has-image');
+                    if (statusEl) {
+                        const elevStr = v.elevation >= 0 ? `+${Math.round(v.elevation)}°` : `${Math.round(v.elevation)}°`;
+                        statusEl.textContent = `✓ ${Math.round(v.azimuth)}° / ${elevStr}`;
+                        statusEl.style.display = "block";
+                    }
+                    multiViews[slotKey] = {
+                        file: null,
+                        preprocessed: null,
+                        preprocessPromise: null,
+                        path: v.path,
+                        serverPath: v.path,
+                        azimuth: Number(v.azimuth),
+                        elevation: Number(v.elevation),
+                        camera_angle_x: Number(v.camera_angle_x),
+                        source: 'zero123plus',
+                        url: v.url,
+                    };
+                }
+                updateAngleRadar();
+                showToast(`✨ Viste 360° AI pronte in ${data.duration_sec}s!`);
+            } catch (err) {
+                console.error("Auto 360° MV synth error:", err);
+                showToast(err.message || "Errore durante la sintesi 360°.");
+            } finally {
+                hideLoading();
+                if (synthBtn && (multiViews.front || currentFile)) synthBtn.disabled = false;
+            }
         }
 
         async function load4ViewExample() {
@@ -2475,6 +2598,10 @@
                 };
             });
 
+            // Auto 360° Multi-View AI Synthesis button
+            const autoMvSynthBtn = document.getElementById('btn-auto-mv-synth');
+            if (autoMvSynthBtn) autoMvSynthBtn.onclick = synthesizeAutoMultiview;
+
             // Load 4-view buttons
             const loadMvBtnTop = document.getElementById('load-mv-example-btn-top');
             if (loadMvBtnTop) loadMvBtnTop.onclick = load4ViewExample;
@@ -2576,7 +2703,7 @@
             }
 
             window.syncRigModeUI = (mode) => {
-                const validMode = ['auto', 'humanoid', 'manual', 'prop'].includes(mode) ? mode : 'auto';
+                const validMode = ['auto', 'humanoid', 'manual', 'prop', 'prop_mechanical'].includes(mode) ? mode : 'auto';
                 if (rigTypeEl) rigTypeEl.value = validMode;
                 if (sidebarRigModeEl) sidebarRigModeEl.value = validMode;
                 if (forceHumEl) forceHumEl.checked = (validMode === 'humanoid');
@@ -2584,6 +2711,11 @@
                     if (humHintEl) {
                         humHintEl.innerHTML = "○ <strong>Prop / Oggetto Rigido</strong>: Nessuno scheletro deformante, pivot calibrato alla base per Unity e Blender.";
                         humHintEl.style.color = "#94a3b8";
+                    }
+                } else if (validMode === 'prop_mechanical') {
+                    if (humHintEl) {
+                        humHintEl.innerHTML = "⚙️ <strong>Prop Meccanico (Parti Mobili Rigide)</strong>: Skinning rigido 100% per parti separate con articolazioni meccaniche (Unity Generic).";
+                        humHintEl.style.color = "#fbbf24";
                     }
                 } else if (validMode === 'humanoid') {
                     if (humHintEl) {
@@ -3077,7 +3209,7 @@
         }
 
         window.syncAnimationOptionsForRig = (modeOrRigType) => {
-            const resolvedGeneric = (modeOrRigType === 'manual' || modeOrRigType === 'generic') || (activeSkeletonGraph && activeSkeletonGraph.rig_type === 'generic');
+            const resolvedGeneric = (modeOrRigType === 'manual' || modeOrRigType === 'generic' || modeOrRigType === 'prop_mechanical') || (activeSkeletonGraph && activeSkeletonGraph.rig_type === 'generic');
             const humanoidOnly = new Set(['crouch', 'combat', 'wave', 'spin']);
             ['anim-preset', 'studio-anim-preset'].forEach((selId) => {
                 const sel = document.getElementById(selId);
@@ -3146,20 +3278,34 @@
                 const frontObj = multiViews.front || { file: currentFile, preprocessed: preprocessedFile };
                 const extra_images = [];
                 const framesMeta = [{ name: "front", azimuth: 0.0, elevation: 0.0 }];
+                const extraSlotDefaults = [
+                    { key: "right", az: 90.0 },
+                    { key: "back",  az: 180.0 },
+                    { key: "left",  az: 270.0 },
+                ];
 
-                if (multiViews.right) {
-                    extra_images.push(handle_file(multiViews.right.preprocessed || multiViews.right.file));
-                    framesMeta.push({ name: "right", azimuth: 90.0, elevation: 0.0 });
-                }
-                if (multiViews.back) {
-                    extra_images.push(handle_file(multiViews.back.preprocessed || multiViews.back.file));
-                    framesMeta.push({ name: "back", azimuth: 180.0, elevation: 0.0 });
-                }
-                if (multiViews.left) {
-                    extra_images.push(handle_file(multiViews.left.preprocessed || multiViews.left.file));
-                    framesMeta.push({ name: "left", azimuth: 270.0, elevation: 0.0 });
+                for (const def of extraSlotDefaults) {
+                    const slotData = multiViews[def.key];
+                    if (!slotData) continue;
+                    const frameMeta = {
+                        name: def.key,
+                        azimuth: (slotData.azimuth != null) ? Number(slotData.azimuth) : def.az,
+                        elevation: (slotData.elevation != null) ? Number(slotData.elevation) : 0.0,
+                    };
+                    if (slotData.camera_angle_x != null) {
+                        frameMeta.camera_angle_x = Number(slotData.camera_angle_x);
+                    }
+                    if (slotData.path) {
+                        frameMeta.path = slotData.path;
+                    } else if (slotData.preprocessed || slotData.file) {
+                        extra_images.push(handle_file(slotData.preprocessed || slotData.file));
+                    } else {
+                        continue;
+                    }
+                    framesMeta.push(frameMeta);
                 }
 
+                const solverMode = document.getElementById('solver-mode')?.value || 'ab2';
                 const params = {
                     image: frontObj.preprocessed ? handle_file(frontObj.preprocessed) : handle_file(frontObj.file),
                     seed: parseInt(document.getElementById('seed').value),
@@ -3176,7 +3322,8 @@
                     })(),
                     session_id: sessionId,
                     extra_images: extra_images.length > 0 ? extra_images : null,
-                    views_metadata: extra_images.length > 0 ? JSON.stringify({ frames: framesMeta }) : ""
+                    views_metadata: framesMeta.length > 1 ? JSON.stringify({ frames: framesMeta }) : "",
+                    solver_mode: solverMode,
                 };
 
                 const result = await client.predict("/generate_3d", params);
@@ -3689,7 +3836,7 @@
                 const ovChk = document.getElementById('skel-overlay-toggle-check');
                 if (ovChk) ovChk.checked = true;
                 if (data.rig_type === 'generic') {
-                    window.syncRigModeUI('manual');
+                    window.syncRigModeUI(data.template_type === 'mechanical_prop' ? 'prop_mechanical' : 'manual');
                 } else if (data.rig_type === 'humanoid') {
                     window.syncRigModeUI('humanoid');
                 }
@@ -3700,7 +3847,7 @@
                 refreshSkeletonUI(data.validation, data.fallback_reason);
                 const tplLblMap = {
                     humanoid: 'Umanoide Mecanim', quadruped: 'Quadrupede', bird: 'Uccello / Creatura Alata',
-                    biped_nonhuman: 'Bipede Non-Umano', serpent_fish: 'Serpente / Pesce', generic_tree: 'Albero Generico', prop: 'Oggetto Rigido',
+                    biped_nonhuman: 'Bipede Non-Umano', serpent_fish: 'Serpente / Pesce', generic_tree: 'Albero Generico', mechanical_prop: 'Prop Meccanico', prop: 'Oggetto Rigido',
                 };
                 const tplIt = tplLblMap[data.template_type] || data.template_type;
                 showToast(`Modello '${tplIt}' applicato (${activeSkeletonGraph.bones.length} ossa).`);
@@ -3738,7 +3885,7 @@
                     if (newRigType === 'humanoid') {
                         window.syncRigModeUI('humanoid');
                     } else if (newRigType === 'generic') {
-                        window.syncRigModeUI('manual');
+                        window.syncRigModeUI(activeSkeletonGraph?.template_type === 'mechanical_prop' ? 'prop_mechanical' : 'manual');
                     }
                 }
                 refreshSkeletonUI(data.validation, data.fallback_reason);
@@ -3967,6 +4114,7 @@
                     animation: animation,
                     anim_params: animParams,
                     use_procedural_fallback: useProcFallback,
+                    refine_hands: Boolean(document.getElementById('refine-hands-check')?.checked ?? false),
                     stop_on_editor_required: Boolean(options.stopOnEditorRequired) && skelEnabled
                 };
                 if (skelEnabled) {
@@ -4024,9 +4172,10 @@
                     rigMsg = `Scheletro Generico (${data.template_type || 'personalizzato'}, ${clipInfo}) esportato!`;
                 } else {
                     const clipsN = (data.manifest?.clips_baked || []).length;
+                    const bonesN = (data.manifest?.bones || []).length || 19;
                     rigMsg = animation === 'none'
-                        ? "Umanoide Confermato: Scheletro Mecanim 19 ossa (Posa Base, senza animazioni)!"
-                        : `Umanoide Confermato: Scheletro Mecanim 19 ossa + ${clipsN || 1} animazioni NLA esportate!`;
+                        ? `Umanoide Confermato: Scheletro Mecanim ${bonesN} ossa (Posa Base, senza animazioni)!`
+                        : `Umanoide Confermato: Scheletro Mecanim ${bonesN} ossa + ${clipsN || 1} animazioni NLA esportate!`;
                 }
                 showToast(rigMsg);
                 return data;
@@ -4333,9 +4482,17 @@
         window.updateVal = (id) => {
             const elInput = document.getElementById(id);
             if (!elInput) return;
-            const val = elInput.value;
+            const val = parseFloat(elInput.value);
             let label = val;
-            if (id === 'decimation') label = (val / 1000000).toFixed(1) + 'M';
+            if (id === 'decimation') {
+                if (val >= 1000000) {
+                    label = (val / 1000000).toFixed(1) + 'M (Cinematic)';
+                } else if (val >= 250000) {
+                    label = Math.round(val / 1000) + 'k (AAA High)';
+                } else {
+                    label = Math.round(val / 1000) + 'k (AAA Real-Time)';
+                }
+            }
             const displayEl = document.getElementById(id + '_val') || document.getElementById('decim_val');
             if (displayEl) displayEl.textContent = label;
         };

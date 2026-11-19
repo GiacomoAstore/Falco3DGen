@@ -1,6 +1,79 @@
 import numpy as np
-from typing import Dict, Any
+from typing import Any, Dict, List, Optional
 from .config import RiggingV2Config
+
+
+def analyze_humanoid_pose_severity(
+    joints: Dict[str, Any],
+    height: float,
+    pinned_limbs: List[str],
+    missing_roles: List[str],
+    has_two_legs: bool,
+    z_min: Optional[float] = None,
+) -> Dict[str, Any]:
+    """
+    Classify humanoid rest pose severity for Unity Humanoid vs Generic routing:
+    - canonical: clean T/A-pose safe for direct Mecanim Avatar mapping
+    - moderate_dynamic: mild/moderate asymmetry or single pinned limb (bind-pose normalization recommended)
+    - extreme_pose: missing leg, >=2 pinned limbs, deep squat/seated hips, or severe >95 deg arm split
+      where Unity Humanoid Avatar tends to crush or distort the skeleton (recommend Generic fallback).
+    """
+    h = max(float(height or 1.0), 1e-4)
+    joints = joints or {}
+    pinned_limbs = list(pinned_limbs or [])
+    missing_roles = list(missing_roles or [])
+
+    if z_min is None:
+        all_zs = [float(v[2]) for v in joints.values() if isinstance(v, (list, tuple, np.ndarray)) and len(v) >= 3]
+        z_min_val = min(all_zs) - 0.04 * h if all_zs else 0.0
+    else:
+        z_min_val = float(z_min)
+
+    hips = joints.get("Hips")
+    hips_height_ratio = ((float(hips[2]) - z_min_val) / h) if hips is not None else 0.50
+
+    arm_asymmetry_deg = 0.0
+    max_arm_forward_ratio = 0.0
+    if all(k in joints for k in ("LeftUpperArm", "LeftHand", "RightUpperArm", "RightHand")):
+        l_vec = np.array(joints["LeftHand"], dtype=np.float64) - np.array(joints["LeftUpperArm"], dtype=np.float64)
+        r_vec = np.array(joints["RightHand"], dtype=np.float64) - np.array(joints["RightUpperArm"], dtype=np.float64)
+        l_len = float(np.linalg.norm(l_vec))
+        r_len = float(np.linalg.norm(r_vec))
+        if l_len > 1e-4 and r_len > 1e-4:
+            l_depth = abs(float(l_vec[1])) / l_len
+            r_depth = abs(float(r_vec[1])) / r_len
+            max_arm_forward_ratio = max(l_depth, r_depth)
+            l_ang = float(np.degrees(np.arcsin(np.clip(-l_vec[2] / l_len, -1.0, 1.0))))
+            r_ang = float(np.degrees(np.arcsin(np.clip(-r_vec[2] / r_len, -1.0, 1.0))))
+            arm_asymmetry_deg = abs(l_ang - r_ang)
+
+    extreme_reasons = []
+    if not has_two_legs:
+        extreme_reasons.append("arti inferiori bilaterali incompleti")
+    if len(pinned_limbs) >= 2:
+        extreme_reasons.append("entrambi gli arti superiori adesi al torso")
+    if hips_height_ratio < 0.30:
+        extreme_reasons.append(f"bacino troppo basso/seduto (hips_ratio={hips_height_ratio:.2f})")
+    if arm_asymmetry_deg > 95.0 or (arm_asymmetry_deg > 80.0 and max_arm_forward_ratio > 0.85):
+        extreme_reasons.append(f"posa estrema asimmetrica braccia ({arm_asymmetry_deg:.1f} deg)")
+
+    if extreme_reasons:
+        severity = "extreme_pose"
+    elif len(pinned_limbs) == 1 or arm_asymmetry_deg > 22.0 or max_arm_forward_ratio > 0.20 or len(missing_roles) >= 1:
+        severity = "moderate_dynamic"
+    else:
+        severity = "canonical"
+
+    return {
+        "pose_severity": severity,
+        "arm_asymmetry_deg": round(float(arm_asymmetry_deg), 2),
+        "max_arm_forward_ratio": round(float(max_arm_forward_ratio), 4),
+        "hips_height_ratio": round(float(hips_height_ratio), 4),
+        "bind_pose_normalization_recommended": severity == "moderate_dynamic",
+        "recommend_generic_fallback": severity == "extreme_pose",
+        "extreme_reasons": extreme_reasons,
+    }
+
 
 class RiggabilityChecker:
     def __init__(self, config: RiggingV2Config = None):
@@ -45,8 +118,19 @@ class RiggabilityChecker:
             pinned_limbs_val=None,
             warnings_val=None,
             confidence_val: float = None,
+            asset_track: str = None,
+            pose_analysis: Dict[str, Any] = None,
         ) -> Dict[str, Any]:
             conf = avg_conf if confidence_val is None else float(confidence_val)
+            if asset_track is None:
+                if resolved_rig_type == "prop":
+                    asset_track = "prop_static"
+                elif suggested_template == "mechanical_prop":
+                    asset_track = "prop_mechanical"
+                elif resolved_rig_type == "generic" and suggested_template != "humanoid":
+                    asset_track = "creature_generic"
+                else:
+                    asset_track = "humanoid"
             return {
                 "branch": branch_val,
                 "policy": policy_val,
@@ -57,6 +141,8 @@ class RiggabilityChecker:
                 "num_primary_limbs": num_limbs,
                 "suggested_template": suggested_template,
                 "resolved_rig_type": resolved_rig_type,
+                "asset_track": asset_track,
+                "pose_analysis": pose_analysis or {"pose_severity": "not_applicable"},
                 "quality_gate_passed": bool(quality_gate_passed),
                 "requires_skeleton_editor": bool(requires_skeleton_editor),
                 "fallback_reason": fallback_reason,
@@ -318,8 +404,17 @@ class RiggabilityChecker:
             branch = "a"
             policy = "canonical_direct_rig"
 
-        # Quality Gate: Humanoid is safe for 1-Click auto-export when canonical or softly dynamic with all limbs detected & high confidence.
-        # Severe asymmetry, missing bilateral legs/head, >=2 pinned limbs, or low joint confidence triggers manual editor review instead of exporting a broken Humanoid.
+        # Quality Gate & Pose Severity Analysis:
+        # Humanoid is safe for 1-Click auto-export when canonical or moderately dynamic with all limbs detected.
+        # Extreme poses (missing bilateral legs, >=2 pinned limbs, deep squat/seated, >95 deg arm split) trigger Generic fallback.
+        pose_analysis = analyze_humanoid_pose_severity(
+            joints=joints,
+            height=height,
+            pinned_limbs=pinned_limbs,
+            missing_roles=missing_roles,
+            has_two_legs=has_two_legs,
+            z_min=z_min,
+        )
         conf_penalty = 0.08 * len(pinned_limbs) + 0.12 * len(missing_roles)
         effective_conf = max(0.0, min(1.0, avg_conf - conf_penalty))
         quality_ok = (
@@ -328,6 +423,7 @@ class RiggabilityChecker:
             and len(pinned_limbs) <= 1
             and len(missing_roles) <= 1
             and effective_conf >= 0.70
+            and not pose_analysis["recommend_generic_fallback"]
         )
         # Strict check: if hands are pinned inside the torso/hips AND missing limbs, require manual editor
         if not has_two_legs or len(pinned_limbs) >= 2:
@@ -335,6 +431,10 @@ class RiggabilityChecker:
 
         fallback_reason = None
         if not quality_ok:
+            if pose_analysis["extreme_reasons"]:
+                extra_msg = "Posa estrema rilevata (" + ", ".join(pose_analysis["extreme_reasons"]) + "): consigliato rig Unity Generic."
+                if extra_msg not in warnings:
+                    warnings.append(extra_msg)
             fallback_reason = (
                 "; ".join(warnings)
                 if warnings
@@ -354,4 +454,6 @@ class RiggabilityChecker:
             pinned_limbs_val=pinned_limbs,
             warnings_val=warnings,
             confidence_val=effective_conf,
+            asset_track="humanoid" if quality_ok else "creature_generic",
+            pose_analysis=pose_analysis,
         )

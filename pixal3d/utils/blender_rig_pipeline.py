@@ -1,5 +1,5 @@
 """
-Headless Blender pipeline for Pixal3D:
+Headless Blender pipeline for Falco3DGen:
 1. Imports a generated PBR .glb mesh and normalizes scale, origin, and orientation.
 2. Builds either a Unity Mecanim-compatible Humanoid armature or a Prop pivot rig.
 3. Computes skinning weights (ARMATURE_AUTO with analytical distance-to-bone fallback).
@@ -16,7 +16,22 @@ import json
 import math
 import os
 import re
+import site
 import sys
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+# Ensure user site-packages for Blender Python is accessible
+for user_site in [
+    os.path.expanduser(r"~\AppData\Roaming\Python\Python313\site-packages"),
+    os.path.expanduser(r"~\AppData\Roaming\Python\Python312\site-packages"),
+    os.path.expanduser(r"~\AppData\Roaming\Python\Python311\site-packages"),
+    site.getusersitepackages(),
+]:
+    if os.path.isdir(user_site) and user_site not in sys.path:
+        sys.path.insert(0, user_site)
 
 import bpy
 import mathutils
@@ -27,11 +42,8 @@ from scipy.spatial import cKDTree
 from mathutils import Euler, Matrix, Vector
 from mathutils.geometry import intersect_point_line
 
-REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-if REPO_ROOT not in sys.path:
-    sys.path.insert(0, REPO_ROOT)
-
 from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices
+from pixal3d.rigging.skeleton_graph import MECANIM_REQUIRED_SET
 
 
 ANIMATION_PRESETS = ("idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin", "all_standard", "none")
@@ -45,11 +57,12 @@ def parse_args():
     else:
         argv = []
 
-    parser = argparse.ArgumentParser(description="Pixal3D Headless Blender Auto-Rig & Animation Exporter")
+    parser = argparse.ArgumentParser(description="Falco3DGen Headless Blender Auto-Rig & Animation Exporter")
     parser.add_argument("--input_glb", required=True, help="Path to input .glb file")
     parser.add_argument("--output_dir", required=True, help="Directory for exported files")
-    parser.add_argument("--prefix", default="pixal3d_asset", help="Output filename prefix")
+    parser.add_argument("--prefix", default="falco3dgen_asset", help="Output filename prefix")
     parser.add_argument("--rig_type", choices=RIG_TYPES, default="humanoid", help="Armature preset")
+    parser.add_argument("--template_type", default=None, help="Optional skeleton template type (e.g. mechanical_prop, quadruped)")
     parser.add_argument("--animation", choices=ANIMATION_PRESETS, default="walk", help="Animation preset")
     parser.add_argument("--joints_json", default=None, help="Optional path to computed 3D joints/graph JSON")
     parser.add_argument("--anim_speed", type=float, default=1.0, help="Animation speed multiplier")
@@ -59,6 +72,9 @@ def parse_args():
     parser.add_argument("--arm_amplitude", type=float, default=1.0, help="Arm swing arc amplitude multiplier")
     parser.add_argument("--rebake_only", action="store_true", help="Only re-bake animation on an existing rigged GLB")
     parser.add_argument("--use_procedural_fallback", action="store_true", help="Use legacy procedural animator fallback")
+    parser.add_argument("--normalize_bind_pose", action="store_true", default=False, help="Normalize asymmetric humanoid arms toward relaxed A-pose before animation")
+    parser.add_argument("--refine_hands", action="store_true", default=False, help="Procedurally refine and graft clean 5-finger hands for humanoid models")
+    parser.add_argument("--no_refine_hands", dest="refine_hands", action="store_false", help="Disable procedural 5-finger hand refinement")
     return parser.parse_args(argv)
 
 
@@ -285,7 +301,7 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
     scene = bpy.context.scene
     h = max(float(bounds.get("height_z", 1.5)), 0.25)
 
-    world = scene.world or bpy.data.worlds.new("Pixal3D_StudioWorld")
+    world = scene.world or bpy.data.worlds.new("Falco3DGen_StudioWorld")
     scene.world = world
     world.use_nodes = True
     w_nt = world.node_tree
@@ -320,9 +336,9 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
     # Add 3-point studio area lights around the model
     center_z = 0.5 * h
     light_specs = [
-        ("Pixal3D_KeyLight", (1.6 * h, -2.0 * h, 1.5 * h), 140.0 * (h / 1.8) ** 2, 1.2 * h),
-        ("Pixal3D_FillLight", (-1.8 * h, -1.5 * h, 0.9 * h), 55.0 * (h / 1.8) ** 2, 1.5 * h),
-        ("Pixal3D_RimLight", (0.2 * h, 2.0 * h, 1.6 * h), 110.0 * (h / 1.8) ** 2, 1.2 * h),
+        ("Falco3DGen_KeyLight", (1.6 * h, -2.0 * h, 1.5 * h), 140.0 * (h / 1.8) ** 2, 1.2 * h),
+        ("Falco3DGen_FillLight", (-1.8 * h, -1.5 * h, 0.9 * h), 55.0 * (h / 1.8) ** 2, 1.5 * h),
+        ("Falco3DGen_RimLight", (0.2 * h, 2.0 * h, 1.6 * h), 110.0 * (h / 1.8) ** 2, 1.2 * h),
     ]
     target = Vector((0.0, 0.0, center_z))
     for l_name, loc, energy, size in light_specs:
@@ -337,10 +353,10 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
         lo.rotation_euler = (target - lo.location).to_track_quat("-Z", "Y").to_euler()
 
     # Add front-facing camera for clean studio opening view
-    if "Pixal3D_Camera" not in bpy.data.objects:
-        cd = bpy.data.cameras.new("Pixal3D_Camera")
+    if "Falco3DGen_Camera" not in bpy.data.objects:
+        cd = bpy.data.cameras.new("Falco3DGen_Camera")
         cd.lens = 45.0
-        co = bpy.data.objects.new("Pixal3D_Camera", cd)
+        co = bpy.data.objects.new("Falco3DGen_Camera", cd)
         bpy.context.scene.collection.objects.link(co)
         co.location = Vector((0.0, -2.35 * h, center_z + 0.05 * h))
         co.rotation_euler = (target - co.location).to_track_quat("-Z", "Y").to_euler()
@@ -386,7 +402,7 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
         bpy.ops.object.join()
 
     mesh_obj = bpy.context.view_layer.objects.active
-    mesh_obj.name = "Pixal3D_Mesh"
+    mesh_obj.name = "Falco3DGen_Mesh"
 
     set_active_single(mesh_obj)
     bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
@@ -577,6 +593,14 @@ def _flip_joint_name_lr(name: str) -> str:
         return "Right" + name[4:]
     if name.startswith("Right"):
         return "Left" + name[5:]
+    if name.endswith("_L"):
+        return name[:-2] + "_R"
+    if name.endswith("_R"):
+        return name[:-2] + "_L"
+    if "_L_" in name:
+        return name.replace("_L_", "_R_", 1)
+    if "_R_" in name:
+        return name.replace("_R_", "_L_", 1)
     return name
 
 
@@ -611,8 +635,8 @@ def build_humanoid_armature(mesh_obj, bounds, joints_dict=None, coordinate_space
     hip_x = max(0.065 * h, min(0.13 * h, 0.16 * bounds["width_x"]))
     shoulder_x, shoulder_z, elbow_x, elbow_y, elbow_z, hand_x, hand_y, hand_z = _estimate_arm_pose(mesh_obj, bounds)
 
-    arm_data = bpy.data.armatures.new("Pixal3D_Humanoid_Data")
-    arm_obj = bpy.data.objects.new("Pixal3D_Armature", arm_data)
+    arm_data = bpy.data.armatures.new("Falco3DGen_Humanoid_Data")
+    arm_obj = bpy.data.objects.new("Falco3DGen_Armature", arm_data)
     bpy.context.scene.collection.objects.link(arm_obj)
     set_active_single(arm_obj)
 
@@ -671,7 +695,7 @@ def build_humanoid_armature(mesh_obj, bounds, joints_dict=None, coordinate_space
     return arm_obj
 
 
-def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict):
+def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict, rig_type: str = None):
     """Builds an arbitrary variable-bone-count armature dynamically from SkeletonGraph v2 data."""
     meta = bounds.get("transform_meta", {})
     cx = meta.get("center_x", 0.0)
@@ -692,8 +716,10 @@ def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict):
             vx, vy = -vx, -vy
         return Vector((vx, vy, vz))
 
-    arm_data = bpy.data.armatures.new("Pixal3D_Generic_Data")
-    arm_obj = bpy.data.objects.new("Pixal3D_Armature", arm_data)
+    resolved_rig = str(rig_type or joints_graph_data.get("rig_type") or "generic").lower()
+    arm_data_name = "Falco3DGen_Humanoid_Data" if resolved_rig == "humanoid" else "Falco3DGen_Generic_Data"
+    arm_data = bpy.data.armatures.new(arm_data_name)
+    arm_obj = bpy.data.objects.new("Falco3DGen_Armature", arm_data)
     bpy.context.scene.collection.objects.link(arm_obj)
     set_active_single(arm_obj)
 
@@ -729,6 +755,9 @@ def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict):
                 connect=bool(b.get("connect", False)) and (pname in created_set),
                 role=str(b.get("role", "")),
             )
+            roll_deg = float(b.get("roll_deg", 0.0) or 0.0)
+            if abs(roll_deg) > 1e-4:
+                eb.roll += math.radians(roll_deg)
             eb.use_deform = bool(b.get("deform", True))
             created_set.add(bname)
 
@@ -742,8 +771,8 @@ def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict):
 
 def build_prop_armature(bounds):
     h = bounds["height_z"]
-    arm_data = bpy.data.armatures.new("Pixal3D_Prop_Data")
-    arm_obj = bpy.data.objects.new("Pixal3D_Armature", arm_data)
+    arm_data = bpy.data.armatures.new("Falco3DGen_Prop_Data")
+    arm_obj = bpy.data.objects.new("Falco3DGen_Armature", arm_data)
     bpy.context.scene.collection.objects.link(arm_obj)
     set_active_single(arm_obj)
 
@@ -772,6 +801,114 @@ def assign_prop_weights(mesh_obj, arm_obj):
     all_indices = [v.index for v in mesh_obj.data.vertices]
     pivot_vg.add(all_indices, 1.0, "REPLACE")
     return len(all_indices), False
+
+
+def assign_mechanical_rigid_weights(mesh_obj, arm_obj, bounds):
+    """
+    100% rigid per-component / hard-partition skinning for mechanical props and articulated weapons.
+    Every vertex receives exactly 1 bone influence with weight 1.0 (zero soft organic blending).
+    """
+    mesh_obj.parent = arm_obj
+    has_arm_mod = any(m.type == "ARMATURE" and m.object == arm_obj for m in mesh_obj.modifiers)
+    if not has_arm_mod:
+        mod = mesh_obj.modifiers.new(name="Armature", type="ARMATURE")
+        mod.object = arm_obj
+
+    mesh_obj.vertex_groups.clear()
+    bones = [b for b in arm_obj.data.bones if b.use_deform]
+    if not bones:
+        return 0, False
+    vgroups = [mesh_obj.vertex_groups.new(name=b.name) for b in bones]
+
+    verts = mesh_obj.data.vertices
+    n_orig_verts = len(verts)
+    if n_orig_verts == 0:
+        return 0, False
+
+    h = max(float(bounds.get("height_z", 1.5)), 1e-4)
+    raw_co = np.empty(n_orig_verts * 3, dtype=np.float64)
+    verts.foreach_get("co", raw_co)
+    co_local = raw_co.reshape((-1, 3))
+
+    arm_inv_mesh = arm_obj.matrix_world.inverted() @ mesh_obj.matrix_world
+    rot3 = np.array(arm_inv_mesh.to_3x3(), dtype=np.float64)
+    trans3 = np.array(arm_inv_mesh.translation[:], dtype=np.float64)
+    pts_raw = co_local @ rot3.T + trans3
+
+    weld_eps = max(2e-4 * h, 1e-5)
+    weld_q = np.round(pts_raw / weld_eps).astype(np.int64)
+    _, uniq_first, weld_inv = np.unique(weld_q, axis=0, return_index=True, return_inverse=True)
+    n_verts = len(uniq_first)
+    weld_counts = np.bincount(weld_inv, minlength=n_verts).astype(np.float64)[:, None]
+    pts = np.zeros((n_verts, 3), dtype=np.float64)
+    for ax in range(3):
+        pts[:, ax] = np.bincount(weld_inv, weights=pts_raw[:, ax], minlength=n_verts)
+    pts /= np.maximum(weld_counts, 1.0)
+
+    heads = np.array([b.head_local[:] for b in bones], dtype=np.float64)
+    tails = np.array([b.tail_local[:] for b in bones], dtype=np.float64)
+    seg_vecs = tails - heads
+    seg_len_sq = np.maximum(np.sum(seg_vecs * seg_vecs, axis=1), 1e-10)
+    n_bones = len(bones)
+
+    edges_obj = mesh_obj.data.edges
+    n_raw_edges = len(edges_obj)
+    if n_raw_edges > 0:
+        raw_edges = np.empty(n_raw_edges * 2, dtype=np.int32)
+        edges_obj.foreach_get("vertices", raw_edges)
+        raw_pairs = raw_edges.reshape((-1, 2))
+        eu_w = weld_inv[raw_pairs[:, 0]]
+        ev_w = weld_inv[raw_pairs[:, 1]]
+        keep_we = eu_w != ev_w
+        edges = np.column_stack([eu_w[keep_we], ev_w[keep_we]])
+        if len(edges) > 0:
+            edges = np.unique(np.sort(edges, axis=1), axis=0)
+    else:
+        edges = np.empty((0, 2), dtype=np.int32)
+
+    if len(edges) > 0:
+        cc_rows = np.concatenate([edges[:, 0], edges[:, 1]])
+        cc_cols = np.concatenate([edges[:, 1], edges[:, 0]])
+        cc_adj = sp.coo_matrix((np.ones(len(cc_rows), dtype=np.float64), (cc_rows, cc_cols)), shape=(n_verts, n_verts)).tocsr()
+        n_comp, comp_labels = csgraph.connected_components(cc_adj, directed=False)
+    else:
+        n_comp = 1
+        comp_labels = np.zeros(n_verts, dtype=np.int32)
+
+    assigned_bone_w = np.zeros(n_verts, dtype=np.int32)
+    if n_comp >= 2:
+        for cid in range(n_comp):
+            cmask = (comp_labels == cid)
+            c_pts = pts[cmask]
+            c_cent = c_pts.mean(axis=0)
+            best_bi = 0
+            best_d = 1e18
+            for bi in range(n_bones):
+                ab = seg_vecs[bi]
+                t_c = float(np.clip(np.dot(c_cent - heads[bi], ab) / seg_len_sq[bi], 0.0, 1.0))
+                closest = heads[bi] + t_c * ab
+                d = float(np.linalg.norm(c_cent - closest))
+                if d < best_d:
+                    best_d = d
+                    best_bi = bi
+            assigned_bone_w[cmask] = best_bi
+    else:
+        d_mat = np.empty((n_verts, n_bones), dtype=np.float64)
+        for bi in range(n_bones):
+            ab = seg_vecs[bi]
+            ap = pts - heads[bi]
+            t = np.clip(np.dot(ap, ab) / seg_len_sq[bi], 0.0, 1.0)
+            closest = heads[bi] + t[:, None] * ab
+            d_mat[:, bi] = np.linalg.norm(pts - closest, axis=1)
+        assigned_bone_w = np.argmin(d_mat, axis=1)
+
+    assigned_orig = assigned_bone_w[weld_inv]
+    for bi, vg in enumerate(vgroups):
+        idx_list = np.where(assigned_orig == bi)[0].tolist()
+        if idx_list:
+            vg.add(idx_list, 1.0, "REPLACE")
+
+    return n_orig_verts, False
 
 
 def _compute_bone_tree_topology(arm_obj, bounds):
@@ -1367,12 +1504,119 @@ def assign_analytical_weights(mesh_obj, arm_obj, bounds, max_influences=4):
     return assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=max_influences)
 
 
-def skin_mesh_to_armature(mesh_obj, arm_obj, bounds, rig_type: str):
+def skin_mesh_to_armature(mesh_obj, arm_obj, bounds, rig_type: str, template_type: str = None):
     if rig_type == "prop":
         return assign_prop_weights(mesh_obj, arm_obj)
+    if template_type == "mechanical_prop":
+        return assign_mechanical_rigid_weights(mesh_obj, arm_obj, bounds)
 
     weighted_verts = assign_defensive_geodesic_weights(mesh_obj, arm_obj, bounds, max_influences=4)
     return weighted_verts, True
+
+
+def normalize_humanoid_bind_pose(mesh_obj, arm_obj, bounds, target_apose_deg: float = 40.0, max_delta_deg: float = 35.0) -> dict:
+    """
+    Opt-in non-destructive bind-pose regularizer for moderately asymmetric humanoid arms.
+    Gently rotates Left/RightUpperArm toward a symmetric relaxed A-pose, bakes the deformation
+    into the mesh copy, applies pose as new rest pose, and re-binds the Armature modifier.
+    """
+    if mesh_obj is None or arm_obj is None or getattr(mesh_obj.data, "shape_keys", None):
+        return {"applied": False, "reason": "skipped_missing_or_shapekeys"}
+
+    arm_bones = arm_obj.data.bones
+    if "LeftUpperArm" not in arm_bones or "RightUpperArm" not in arm_bones:
+        return {"applied": False, "reason": "missing_upper_arm_bones"}
+
+    def _arm_metrics(side: str):
+        ua = arm_bones[f"{side}UpperArm"]
+        vec = (ua.tail_local - ua.head_local)
+        if vec.length < 1e-5:
+            return None, 0.0, 0.0
+        v_dir = vec.normalized()
+        down_deg = math.degrees(math.atan2(-v_dir.z, max(abs(v_dir.x), 1e-5)))
+        fwd_ratio = abs(v_dir.y)
+        return v_dir, down_deg, fwd_ratio
+
+    l_dir, l_deg, l_fwd = _arm_metrics("Left")
+    r_dir, r_deg, r_fwd = _arm_metrics("Right")
+    if l_dir is None or r_dir is None:
+        return {"applied": False, "reason": "degenerate_arm_bone"}
+
+    asym_deg = abs(l_deg - r_deg)
+    needs_norm = (
+        abs(l_deg - target_apose_deg) > 15.0
+        or abs(r_deg - target_apose_deg) > 15.0
+        or asym_deg > 18.0
+        or l_fwd > 0.30
+        or r_fwd > 0.30
+    )
+    if not needs_norm:
+        return {
+            "applied": False,
+            "reason": "within_apose_tolerance",
+            "left_deg": round(l_deg, 2),
+            "right_deg": round(r_deg, 2),
+        }
+
+    target_rad = math.radians(target_apose_deg)
+    max_delta_rad = math.radians(max_delta_deg)
+    deltas_deg = {}
+
+    set_active_single(arm_obj)
+    bpy.ops.object.mode_set(mode="POSE")
+    try:
+        for pb in arm_obj.pose.bones:
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (0.0, 0.0, 0.0)
+            pb.location = (0.0, 0.0, 0.0)
+
+        for side, sign, cur_dir in (("Left", 1.0, l_dir), ("Right", -1.0, r_dir)):
+            pb = arm_obj.pose.bones.get(f"{side}UpperArm")
+            if pb is None:
+                continue
+            target_dir = Vector((sign * math.cos(target_rad), 0.0, -math.sin(target_rad))).normalized()
+            q_diff = cur_dir.rotation_difference(target_dir)
+            ang = q_diff.angle
+            if ang > max_delta_rad and ang > 1e-5:
+                q_diff = mathutils.Quaternion(q_diff.axis, max_delta_rad)
+            deltas_deg[side.lower()] = round(math.degrees(q_diff.angle), 2)
+            r_rest = pb.bone.matrix_local.to_3x3().normalized()
+            r_local = r_rest.inverted() @ q_diff.to_matrix() @ r_rest
+            pb.rotation_euler = r_local.to_euler("XYZ")
+
+        bpy.context.view_layer.update()
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    arm_mod = next((m for m in mesh_obj.modifiers if m.type == "ARMATURE" and m.object == arm_obj), None)
+    if arm_mod is None:
+        return {"applied": False, "reason": "missing_armature_modifier"}
+
+    set_active_single(mesh_obj)
+    bpy.ops.object.modifier_apply(modifier=arm_mod.name)
+
+    set_active_single(arm_obj)
+    bpy.ops.object.mode_set(mode="POSE")
+    try:
+        bpy.ops.pose.armature_apply(selected=False)
+        for pb in arm_obj.pose.bones:
+            pb.rotation_euler = (0.0, 0.0, 0.0)
+            pb.location = (0.0, 0.0, 0.0)
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    new_mod = mesh_obj.modifiers.new(name="Armature", type="ARMATURE")
+    new_mod.object = arm_obj
+    bpy.context.view_layer.update()
+
+    return {
+        "applied": True,
+        "target_apose_deg": target_apose_deg,
+        "left_delta_deg": deltas_deg.get("left", 0.0),
+        "right_delta_deg": deltas_deg.get("right", 0.0),
+        "pre_left_deg": round(l_deg, 2),
+        "pre_right_deg": round(r_deg, 2),
+    }
 
 
 def _set_bone_pose(arm_obj, bone_name, frame, rot_xyz=None, loc_xyz=None):
@@ -1504,12 +1748,14 @@ def _animate_generic_skeleton(arm_obj, animation: str, h: float, joints_graph_da
         bpy.context.scene.frame_end = 1
         return {"animation_source": "bind_pose_only", "clips_baked": []}
 
+    tpl_type = str((joints_graph_data or {}).get("template_type", "")).lower()
+    has_mechanical = (tpl_type == "mechanical_prop") or any(m["role"] == "mechanical" for m in meta.values())
     has_wings = any(m["role"] == "wing" for m in meta.values())
     has_legs = any("leg" in m["role"] for m in meta.values())
     front_legs = [n for n, m in meta.items() if "leg" in m["role"] and m["is_front"]]
     back_legs = [n for n, m in meta.items() if "leg" in m["role"] and not m["is_front"]]
     is_quadruped = len(front_legs) >= 2 and len(back_legs) >= 2
-    is_serpent = not has_legs and not has_wings
+    is_serpent = (not has_mechanical) and (not has_legs) and (not has_wings)
 
     step_frames = list(range(0, 61, 2))
     is_run = animation == "run"
@@ -1530,6 +1776,15 @@ def _animate_generic_skeleton(arm_obj, animation: str, h: float, joints_graph_da
             is_root = pb.name in root_bones
             rots = []
             loc_w = None
+
+            if has_mechanical:
+                # Mechanical props keep root & main chassis rigid/stationary; only movable sub-parts articulate cleanly
+                if role == "mechanical":
+                    amp_deg = 12.0 if animation == "idle" else (24.0 if is_run else 18.0)
+                    part_ph = phase + (0.6 * depth)
+                    rots.append(((1.0, 0.0, 0.0), math.radians(amp_deg) * math.sin(part_ph) * limb_mult))
+                _set_bone_world_rot_and_loc(pb, f, rots, loc_world=loc_w)
+                continue
 
             if animation == "idle":
                 if is_root:
@@ -1698,7 +1953,15 @@ def generate_animation(
                     _animate_generic_skeleton(
                         arm_obj, cid, h, joints_graph_data=joints_graph_data, anim_params=anim_params
                     )
-                    for fc in act.fcurves:
+                    fcs = []
+                    if hasattr(act, "fcurves"):
+                        fcs = list(act.fcurves)
+                    elif hasattr(act, "layers"):
+                        for lyr in act.layers:
+                            for strip in getattr(lyr, "strips", []):
+                                for cbag in getattr(strip, "channelbags", []):
+                                    fcs.extend(getattr(cbag, "fcurves", []))
+                    for fc in fcs:
                         for pt in fc.keyframe_points:
                             pt.interpolation = "BEZIER"
                             pt.handle_left_type = "AUTO"
@@ -1747,7 +2010,16 @@ def generate_animation(
 
         # Smooth all F-Curves with Auto-Bezier handles for seamless loops
         if arm_obj.animation_data and arm_obj.animation_data.action:
-            for fc in arm_obj.animation_data.action.fcurves:
+            act = arm_obj.animation_data.action
+            fcurves = []
+            if hasattr(act, "fcurves"):
+                fcurves = list(act.fcurves)
+            elif hasattr(act, "layers"):
+                for lyr in act.layers:
+                    for strip in getattr(lyr, "strips", []):
+                        for cbag in getattr(strip, "channelbags", []):
+                            fcurves.extend(getattr(cbag, "fcurves", []))
+            for fc in fcurves:
                 for pt in fc.keyframe_points:
                     pt.interpolation = 'BEZIER'
                     pt.handle_left_type = 'AUTO'
@@ -2250,10 +2522,10 @@ def main():
                 glb_out, fbx_out, blend_out, manifest_out = export_outputs(
                     arm_obj, mesh_obj, args.output_dir, args.prefix, manifest
                 )
-                print(f"[Pixal3D Blender Fast Rebake] Exported GLB: {glb_out}")
-                print(f"[Pixal3D Blender Fast Rebake] Exported Unity FBX: {fbx_out}")
-                print(f"[Pixal3D Blender Fast Rebake] Exported Blender BLEND: {blend_out}")
-                print(f"[Pixal3D Blender Fast Rebake] Manifest: {manifest_out}")
+                print(f"[Falco3DGen Blender Fast Rebake] Exported GLB: {glb_out}")
+                print(f"[Falco3DGen Blender Fast Rebake] Exported Unity FBX: {fbx_out}")
+                print(f"[Falco3DGen Blender Fast Rebake] Exported Blender BLEND: {blend_out}")
+                print(f"[Falco3DGen Blender Fast Rebake] Manifest: {manifest_out}")
                 return
         except Exception as exc:
             print(f"[Blender Rig] Fast rebake fallback due to error: {exc}")
@@ -2283,6 +2555,20 @@ def main():
         except Exception as exc:
             print(f"[Blender Rig] Warning: failed to load joints JSON ({exc})")
 
+    hand_graft_res = None
+    if args.rig_type == "humanoid" and getattr(args, "refine_hands", False):
+        try:
+            from pixal3d.anatomy.hand_grafting import graft_humanoid_hands
+            hand_graft_res = graft_humanoid_hands(mesh_obj, bounds, joints_dict=joints_dict)
+            print(f"[Blender Rig] Humanoid 5-finger hand refinement applied: {hand_graft_res}")
+        except Exception as exc:
+            print(f"[Blender Rig] Warning: hand refinement fallback ({exc})")
+
+    template_type = getattr(args, "template_type", None) or (
+        joints_graph_data.get("template_type") if isinstance(joints_graph_data, dict) else None
+    )
+    bind_norm_res = None
+
     if args.rig_type == "none":
         arm_obj = None
         weighted_verts, used_fallback = 0, False
@@ -2290,11 +2576,16 @@ def main():
     else:
         if args.rig_type == "prop":
             arm_obj = build_prop_armature(bounds)
-        elif joints_graph_data is not None and coordinate_space != "trimesh_unrotated" and (
-            args.rig_type == "generic"
-            or (args.rig_type != "humanoid" and len(joints_graph_data.get("bones", [])) != 19)
+        elif (
+            joints_graph_data is not None
+            and isinstance(joints_graph_data.get("bones"), list)
+            and len(joints_graph_data["bones"]) > 0
+            and coordinate_space != "trimesh_unrotated"
+            and args.rig_type in ("humanoid", "generic")
         ):
-            arm_obj = build_armature_from_graph(mesh_obj, bounds, joints_graph_data)
+            arm_obj = build_armature_from_graph(
+                mesh_obj, bounds, joints_graph_data, rig_type=args.rig_type
+            )
         elif args.rig_type in ("humanoid", "generic"):
             arm_obj = build_humanoid_armature(
                 mesh_obj, bounds, joints_dict=joints_dict, coordinate_space=coordinate_space
@@ -2302,7 +2593,16 @@ def main():
         else:
             arm_obj = build_prop_armature(bounds)
 
-        weighted_verts, used_fallback = skin_mesh_to_armature(mesh_obj, arm_obj, bounds, args.rig_type)
+        weighted_verts, used_fallback = skin_mesh_to_armature(
+            mesh_obj, arm_obj, bounds, args.rig_type, template_type=template_type
+        )
+        if args.rig_type == "humanoid" and getattr(args, "normalize_bind_pose", False):
+            try:
+                bind_norm_res = normalize_humanoid_bind_pose(mesh_obj, arm_obj, bounds)
+                print(f"[Blender Rig] Bind-pose normalization: {bind_norm_res}")
+            except Exception as exc:
+                bind_norm_res = {"applied": False, "error": str(exc)}
+                print(f"[Blender Rig] Warning: bind-pose normalization failed ({exc})")
         use_proc_fb = bool(getattr(args, "use_procedural_fallback", False))
         anim_meta = generate_animation(
             arm_obj,
@@ -2314,9 +2614,12 @@ def main():
             joints_graph_data=joints_graph_data,
         )
 
+    bone_names_list = [b.name for b in arm_obj.data.bones] if arm_obj is not None else []
+    extra_bones_list = [bn for bn in bone_names_list if bn not in MECANIM_REQUIRED_SET] if args.rig_type == "humanoid" else []
     manifest = {
         "blender_version": bpy.app.version_string,
         "rig_type": args.rig_type,
+        "template_type": template_type,
         "has_skeleton": arm_obj is not None,
         "has_animation": (arm_obj is not None) and (args.animation != "none"),
         "animation": "none" if arm_obj is None else args.animation,
@@ -2329,16 +2632,19 @@ def main():
         "vertex_count": len(mesh_obj.data.vertices),
         "weighted_vertices": weighted_verts,
         "used_fallback_skinning": used_fallback,
-        "bones": [b.name for b in arm_obj.data.bones] if arm_obj is not None else [],
+        "bind_pose_normalization": bind_norm_res or {"applied": False},
+        "hand_refinement": hand_graft_res or {"enabled": False},
+        "bones": bone_names_list,
+        "extra_bones": extra_bones_list,
         "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
     }
     glb_out, fbx_out, blend_out, manifest_out = export_outputs(
         arm_obj, mesh_obj, args.output_dir, args.prefix, manifest, bounds=bounds
     )
-    print(f"[Pixal3D Blender] Exported GLB: {glb_out}")
-    print(f"[Pixal3D Blender] Exported Unity FBX: {fbx_out}")
-    print(f"[Pixal3D Blender] Exported Blender BLEND: {blend_out}")
-    print(f"[Pixal3D Blender] Manifest: {manifest_out}")
+    print(f"[Falco3DGen Blender] Exported GLB: {glb_out}")
+    print(f"[Falco3DGen Blender] Exported Unity FBX: {fbx_out}")
+    print(f"[Falco3DGen Blender] Exported Blender BLEND: {blend_out}")
+    print(f"[Falco3DGen Blender] Manifest: {manifest_out}")
 
 
 if __name__ == "__main__":

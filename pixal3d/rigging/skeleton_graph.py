@@ -44,6 +44,7 @@ VALID_TEMPLATES = (
     "bird",
     "serpent_fish",
     "generic_tree",
+    "mechanical_prop",
     "prop",
 )
 

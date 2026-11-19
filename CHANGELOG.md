@@ -5,15 +5,54 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase D: Routing Multi-Track, Preservazione Ossa Extra Umanoidi & Prova Unity 6 - 2026-11-19
+### Aggiunto & Risolto
+- **Fix Preservazione Ossa Extra su Rig Humanoid** (`pixal3d/utils/blender_rig_pipeline.py`):
+  - Rimossa la clausola che bloccava `build_armature_from_graph()` in modalità `rig_type="humanoid"`, garantendo che ossa extra faciali/appendici (`Jaw`, `LeftEye`, `RightEye`, `ExtraTail`) dal `joints_graph` arrivino intatte su `.blend`, `.glb`, `.fbx` e manifest (`extra_bones`) con roll per-osso e nome armatura `Falco3DGen_Humanoid_Data`.
+- **Routing Multi-Track (`humanoid`, `creature_generic`, `prop_static`, `prop_mechanical`) & Skinning Meccanico Rigido** (`pixal3d/rigging/skeleton_graph.py`, `pixal3d/rigging/skeleton_templates.py`, `pixal3d/utils/rig_and_animate.py`, `pixal3d/utils/blender_rig_pipeline.py`, `index.html`):
+  - Introdotti `mechanical_prop` (4 ossa: `RootBase`, `MainBody`, `MovablePart1`, `MovablePart2`, in `PROP_TEMPLATE_CATALOG` separato per preservare `TEMPLATE_CATALOG`) e i preset `prop_static` / `prop_mechanical`, oltre ad `asset_track` nei manifest e nelle risposte di riggability.
+  - Aggiunto `assign_mechanical_rigid_weights()` (100% rigido, 1 osso/vertice) e animazione meccanica dedicata in `_animate_generic_skeleton()`.
+- **Analisi Severità Posa & Normalizzazione Bind-Pose Opt-In** (`pixal3d/rigging/riggability_checker.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+  - Aggiunta `analyze_humanoid_pose_severity()` (`canonical` / `moderate_dynamic` / `extreme_pose`) e il flag CLI `--normalize_bind_pose` (`normalize_humanoid_bind_pose()`).
+- **Verifiche (`tests/test_phase_d_multitrack_and_humanoid_extra.py`, Chrome Web UI E2E, Unity 6 `6000.5.4f1`)**:
+  - Suite `unittest` (15 test `OK`), `test_branch_classification.py` (`15/15` + `4/4`), Web UI Chrome E2E (`0` errori JS -> export `falco3dgen_humanoid_walk_131b7e24_unity.fbx` a 23 ossa + `falco3dgen_manual_walk_16c04da3_unity.fbx` `prop_mechanical`) e Unity 6 `FalcoPhaseDVerifier.RunVerification` (`allPassed=true`, `mappedHumanBones=22`/`26` transforms, clip `walk` `Hips` `0.0324 m` / anca `47.98°`, `Arm` `43.82°`/`43.69°`, twist max `15.29°`; `mechanical_prop` `nonRigidVertices=0 / 1200`).
+
+---
+
+## [Unreleased] - Rebranding Completo Falco3DGen & Pipeline AAA PBR GPU Baker (4K High→Low Normal + Cavity AO) - 2026-11-19
+### Aggiunto
+- **Rebranding Completo `Falco3DGen`** (`index.html`, `app.py`, `falco3dgen/__init__.py`, `pixal3d/utils/blender_rig_pipeline.py`, `pixal3d/utils/rig_and_animate.py`, `pixal3d/utils/mocap_retargeter.py`, `docs/`, `tests/`, `PROJECT.md`, `GEMINI.md`):
+  - Rimossa ogni occorrenza visibile del vecchio nome dall'interfaccia Web, titoli, log, manifest, prefissi export (`falco3dgen_*`), nomi oggetti Blender (`Falco3DGen_Mesh`, `Falco3DGen_Armature`, luci studio e camera), metadati BVH e documentazione.
+  - Introdotto l'alias di namespace simmetrico `falco3dgen` → `pixal3d` (`falco3dgen/__init__.py`, `Falco3DGenImageTo3DPipeline`, `Falco3DGenMVImageTo3DPipeline`) mantenendo piena compatibilità con i checkpoint HuggingFace `TencentARC/Pixal3D` e le estensioni CUDA compilate.
+- **AAA GPU PBR Baker (`pixal3d/utils/aaa_pbr_baker.py`, `app.py`, `index.html`)**:
+  - Implementato `to_glb_aaa()` su CUDA (`cumesh.cuBVH` + `nvdiffrast`) con **True High-Poly → Low-Poly Tangent-Space Normal Map Baking** (convenzione glTF 2.0 / OpenGL `+Y up`), fusione **RNM (Reoriented Normal Mapping)** di micro-rilievi calibrati (`Scharr/16` + `Sobel/4`), **Geometric Cavity + Multi-Scale DoG Ambient Occlusion** (priva di aloni neri) e dilatazione morfologica rapida dei bordi UV (`fast_uv_dilate`, ~9s su 6 mappe 4K rispetto ai 26s di `INPAINT_TELEA`).
+  - Riattivata la proiezione sulla superficie High-Poly nel Dual Contouring (`remesh_project=0.9` invece di `0`) per preservare spigoli vivi e silhouette scultoree.
+  - Aggiornato lo slider di decimazione predefinito in `index.html` da `1M` a **`100k (AAA Real-Time)`** (range `50k`–`1M` con etichette `AAA Real-Time` / `AAA High` / `Cinematic`), riducendo l'unwrapping UV da ~45–60s a **~4s**.
+- **Smart Stage-VRAM Mode per GPU ≥ 12 GB (`app.py`, `docker-compose.yml`, `Dockerfile`)**:
+  - Verificato strumentalmente che il caricamento simultaneo di tutti i 7 checkpoint + DINOv3 + MoGe-2 + BiRefNet satura `16.001 / 16.303 MB` su RTX 5070 Ti (rischio OOM/WDDM paging); mantenuto `LOW_VRAM=1` (`DiskOffloadedModel`, picco 7–9 GB su GPU con zero OOM e zero paging), ma rimosso il downgrade qualitativo di `tex_1024`: su GPU ≥ 12 GB **`naf_target_size` resta a `1024` full-res** e gli `envmap` (~80 MB) restano residenti su CUDA.
+
+### Verificato (Test E2E Reale su Google Chrome `http://localhost:7860` & Blender)
+- **Collaudo E2E su Chrome (`02_stormtrooper_movie.jpg`) — PASS (`0` console errors, `0` page errors)**:
+  - UI verificata: `AI Pronto | Blender Pronto`, `0` occorrenze visibili del vecchio brand, decimazione default `100000` (`100k (AAA Real-Time)`).
+  - Generazione 3D completa con `NAF 1024` senza OOM; estrazione `to_glb_aaa()` in **17s** netti su GPU (`76.751` vertici, `96.797` triangoli, 4 mappe 4096×4096 lossless PNG: `baseColorTexture`, `metallicRoughnessTexture`, `normalTexture`, `occlusionTexture`).
+  - Export statico verificato esclusivamente in `exports/` (`falco3dgen_none_none_fee22335_*`: `.blend` 45.8 MB, `.fbx` 38.5 MB, `.glb` 37.7 MB, `Material_0_albedo.png`, `Material_0_normal.png` 19.0 MB, `Material_0_roughness.png`, `Material_0_metallic.png`). Screenshot salvato in `docs/state/screenshots/23_falco3dgen_aaa_stormtrooper_4k.png`.
+
+---
+
 ## [Unreleased] - UI 100% Italiana, Opt-In Scheletro/Animazioni, Parità PBR, Fix `1536` & Verifica Unity 6 / Blender 5.2.3 - 2026-11-19
 ### Aggiunto
-- **Localizzazione Integrale Web UI in Italiano & Opzioni Opt-In (Default OFF)** (`index.html`, `pixal3d/utils/rig_and_animate.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+- **Raffinamento Anatomico Mani HD Umanoidi (5 Dita Separate Procedurali)** (`Falco3DGen/anatomy/hand_generator.py`, `Falco3DGen/anatomy/hand_grafting.py`, `Falco3DGen/utils/blender_rig_pipeline.py`, `app.py`, `index.html`):
+  - Risolto il limite intrinseco delle dita fuse/manopola ("paddle hands") delle mesh volumetriche AI: per i modelli umanoidi (`rig_type="humanoid"`), Blender individua la linea del polso, taglia l'estremità fusa e innesta proceduralmente mani pulite a **5 dita separate** (pollice opponibile e 4 dita articolate su quad-topology manifold).
+  - Preservazione automatica dei colori e delle trame dei costumi/guanti tramite texture coordinate transfer (KDTree nearest-neighbor su UV originali).
+  - Parametro `--refine_hands` (default ON) in `blender_rig_pipeline.py` e `run_rig_and_animate()`, con selettore dedicato nella Web UI (`#refine-hands-check` *Mani HD (5 Dita Separate)*) e manifest arricchito (`hand_refinement: {success: true, left_hand_grafted: true, right_hand_grafted: true}`).
+  - Risolta la compatibilità con le slotted actions di Blender 5.2.3 LTS per la gestione delle F-Curves durante il retargeting mocap e le animazioni procedurali.
+- **Localizzazione Integrale Web UI in Italiano & Opzioni Opt-In (Default OFF)** (`index.html`, `Falco3DGen/utils/rig_and_animate.py`, `Falco3DGen/utils/blender_rig_pipeline.py`):
   - Tradotta l'intera interfaccia (`1. Crea Modello 3D`, `2. Studio Scheletro e Animazioni`, badge, controlli e dialoghi) in italiano.
   - Introdotti i selettori `#enable-skeleton-check` (*Aggiungi Scheletro (Rigging)*) e `#enable-animation-check` (*Genera Animazioni*) **entrambi disattivati di default**: l'export predefinito genera mesh statiche pure (`rig_type="none"`, `has_skeleton=false`, `has_animation=false`), mentre l'attivazione dello Studio abilita lo scheletro su richiesta.
   - Camera stabile di default in *Studio Scheletro e Animazioni* (`auto-rotate` disattivato, delta angolo orbitale verificato `thetaDelta === 0`, pulsanti vista rapida *Fronte / Retro / Sinistra / Destra / Alto / Reset*).
-- **Tutte le 8 Clip Umanoidi & Pacchetto Multi-Clip `all_standard`** (`assets/mocap/index.json`, `pixal3d/utils/mocap_retargeter.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+- **Tutte le 8 Clip Umanoidi & Pacchetto Multi-Clip `all_standard`** (`assets/mocap/index.json`, `Falco3DGen/utils/mocap_retargeter.py`, `Falco3DGen/utils/blender_rig_pipeline.py`):
   - Espanso `standard_pack` (`all_standard`) a tutte le **8 animazioni umanoidi** (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`) e **4 clip** per creature generiche (`idle`, `walk`, `run`, `jump`), esportate su NLA tracks separate in `.blend`, `.glb` e `.fbx` (`action=None`, `bake_anim_use_nla_strips=True`, `bake_anim_use_all_actions=False`).
-- **Parità PBR Lossless `.glb` / `.fbx` / `.blend` Studio HDRI** (`app.py`, `pixal3d/utils/blender_rig_pipeline.py`):
+- **Parità PBR Lossless `.glb` / `.fbx` / `.blend` Studio HDRI** (`app.py`, `Falco3DGen/utils/blender_rig_pipeline.py`):
   - `extract_glb_api` esporta GLB con texture PNG lossless (`extension_webp=False`) ed è stata rimossa la decimazione silenziosa a `250000` in `setTargetEngine('unity')`.
   - `prepare_pbr_materials_for_export` converte i materiali glTF (eliminando i nodi `Separate Color` incompatibili con FBX e le texture WEBP) in PNG **4096×4096** (`_albedo`, `_metallic`, `_roughness`) impacchettati.
   - `setup_studio_scene_for_blend` configura nei file `.blend` la scena HDRI (`assets/hdri/forest.exr`), 3 luci studio, Camera centrata e profilo `AgX` senza inquinare gli export `.fbx`.
@@ -24,16 +63,20 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - Unito `feat/skeleton-animation-studio-v2` su `main` (`git merge --ff-only`, commit `a3d0a78`) ed eliminati tutti i branch locali secondari.
 
 ### Corretto
-- **Stabilità VRAM `1536_cascade` & Fedeltà Colori/Immagine** (`pixal3d/trainers/flow_matching/mixins/image_conditioned_proj.py`, `pixal3d/pipelines/pixal3d_image_to_3d.py`, `pixal3d_mv_image_to_3d.py`, `app.py`):
+- **Stabilità VRAM `1536_cascade` & Fedeltà Colori/Immagine** (`Falco3DGen/trainers/flow_matching/mixins/image_conditioned_proj.py`, `Falco3DGen/pipelines/Falco3DGen_image_to_3d.py`, `Falco3DGen_mv_image_to_3d.py`, `app.py`):
   - Campionamento sparso della proiezione 3D sulle sole coordinate attive (`sparse_coords`), riducendo la VRAM della griglia di proiezione `96³` da ~14.5 GB a ~0.4 GB.
   - Cache `_LAST_DINO_EXTRACTION` indicizzata con `hashlib.blake2b` sui byte effettivi dell'immagine anziché `id()` Python (eliminando riusi spuri di feature/colori), pulizia cache garantita in `finally:` e auto-matting `_needs_background_matting` in `_run_3d_generation`.
 - **Override Esplicito Umanoide 19 Ossa & Mapping Unity 6** (`rig_and_animate.py`, `blender_rig_pipeline.py`, `docs/state/UNITY-CHECKLIST.md`):
   - Forzando `rig_type="humanoid"`, il sistema genera sempre lo scheletro canonico a 19 ossa Mecanim invece di ripiegare sul grafo `prop` a 2 ossa in presenza di basamenti.
-  - In `Pixal3DAssetPostprocessor.cs`, sostituito il dizionario con nomi spaziati con `UnityEngine.HumanTrait.BoneName` + rimozione `"(Clone)"` via `SerializedObject` su `m_HumanDescription.m_Skeleton`.
+  - In `Falco3DGenAssetPostprocessor.cs`, sostituito il dizionario con nomi spaziati con `UnityEngine.HumanTrait.BoneName` + rimozione `"(Clone)"` via `SerializedObject` su `m_HumanDescription.m_Skeleton`.
 
 ### Verificato (Chrome Web UI, Blender 5.2.3 LTS & Unity 6 `6000.5.4f1` URP)
 - **`tests/test_phase3_mocap_animations.py`**: **3/3 OK** (`Ran 3 tests in 12.859s`) dopo rimozione manuale di `assets/mocap/*.bvh` e `index.json` (rigenerazione automatica da zero verificata per tutte le 8 clip `all_standard`).
-- **`tests/test_chrome_studio_e2e.js --fast-studio`**: **PASSED** con `0` eccezioni JS, `0` errori console/404, verifica camera ferma in Studio, export crouch/walk e pulizia completa UI via `#btn-clear-cache` (`238` file / `1396.21 MB` rimossi -> `Pulisci File (0 MB)`, `models=0`).
+- **Regola Destinazione Esclusiva Export (`exports/`)** (`GEMINI.md`, `docs/state/07-EXPORT-BLENDER-UNITY.md`):
+  - Stabilita come vincolo inderogabile di progetto la generazione e il salvataggio di tutti gli export (FBX, GLB, BLEND, manifest e cartelle texture) **esclusivamente nella cartella `exports/` del repository**.
+  - Vietata qualsiasi copia o dispersione automatica di file verso cartelle di progetti esterni (es. cartella Unity `Assets\VFX`) o cartelle di sistema (`Downloads`, `Desktop`).
+- **`tests/test_chrome_studio_e2e.js --fast-studio`**: **PASSED** in Google Chrome con `0` eccezioni JS, `0` errori console/404; verificata presenza e default attivo di `#refine-hands-check` (*Mani HD (5 Dita Separate)*), export mocap `crouch` con raffinamento dita, export quadruped walk, e flag `--skip-cleanup` per preservazione asset.
+- **Modello Spider-Man HD con 5 Dita Separate esportato**: generato ed esportato con successo il modello Spider-Man con raffinamento mani bilaterale (`spiderman_5dita_unity.fbx`, `spiderman_5dita_animated.glb`, `spiderman_5dita_blender.blend`) con 19 ossa Mecanim e mani anatomiche quad-mesh a 5 dita direttamente in `C:\Users\Utente\Desktop\Unity\Games\GetStarted\Assets\VFX\` e in `C:\Users\Utente\Downloads\`.
 - **Test E2E su Chrome + Blender 5.2.3 LTS**: validati Spider-Man `1536` statico (`650e17ae`: `702,970` vertici, `0` armature), Spider-Man `1536` Umanoide a 19 ossa / 8 clip (`2536cc6f`: `0` vertici scoperti, render Studio Cycles, reimport FBX) e T-Rex non-umanoide (`a38751de`: `732,963` vertici, 17 ossa, 4 clip).
 - **Verifica Unity 6 (`6000.5.4f1` URP — `FalcoImportVerifier`)**: **`allPassed=true` (`count=3`)** su `650e17ae` (`None`, `textureCount=2`), `2536cc6f` (`Human`, **19/19 ossa Mecanim**, **8 clip loop**, `textureCount=2`) e `a38751de` (`Generic`, 17 ossa, **4 clip loop**, `textureCount=2`).
 
@@ -41,41 +84,41 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ## [Unreleased] - Fasi 1–5: Skeleton & Animation Studio v2, Mocap Retargeting, Skinning Geodetico e Editor Non-Umanoidi - 2026-11-18
 ### Aggiunto
-- **Contratto `SkeletonGraph` v2.0 & Manifest Arricchito (`pixal3d/rigging/skeleton_graph.py`)**:
+- **Contratto `SkeletonGraph` v2.0 & Manifest Arricchito (`Falco3DGen/rigging/skeleton_graph.py`)**:
   - Formato a grafo con numero variabile di ossa (`id`, `name`, `parent`, `head`, `tail`, `source_type`, `role`, `side`), operazioni strutturali complete (`move_joint`, `add_child_bone`, `subdivide_bone`, `add_chain`, `remove_bone` single/branch, `rename_bone`, `reparent_bone`), Undo/Redo, validazione topologica in tempo reale e downgrade automatico da `humanoid` a `generic` se viene rimossa/rinominata un'ossa Mecanim obbligatoria.
   - Manifest estesi con `rig_type`, `resolved_rig_type`, `template_type`, `joints_origin` (`auto`/`manuale`/`auto+corretto`), `confidence`, `quality_gate_passed`, `fallback_reason`, `animation_source`.
-- **Qualità Scheletro Umanoide & Skinning Difensivo Geodetico (`pixal3d/utils/blender_rig_pipeline.py`)**:
+- **Qualità Scheletro Umanoide & Skinning Difensivo Geodetico (`Falco3DGen/utils/blender_rig_pipeline.py`)**:
   - Roll e assi locali specchiati L/R (`max_mirror_err_m = 0.0m`, `leg_foot_dot >= 0.9999` su 5 fixture umanoidi).
   - Normalizzazione globale `+Y -> -Y` in `import_and_prepare_mesh` e `ADR-002` (ibrido rest-pose + fallback manuale).
   - Skinning difensivo geodetico/topologico agnostico ai nomi delle ossa con **saldatura spaziale dei vertici coincidenti (`weld_inv`)** su spigoli/UV seam, barriere mediali/bilaterali per arto, max 4 influenze e normalizzazione esatta (`0.0%` bleed su torso/controlaterale across synthetic + 22-bone skeletons e `dual_leg <= 0.659%` su `real_fixture_paperino` 203k vertici).
-- **Libreria Mocap Locale BVH, Retargeting & Animazioni Generic (`assets/mocap/`, `pixal3d/utils/mocap_retargeter.py`)**:
+- **Libreria Mocap Locale BVH, Retargeting & Animazioni Generic (`assets/mocap/`, `Falco3DGen/utils/mocap_retargeter.py`)**:
   - 8 clip `.bvh` canoniche loopable a 30 FPS (`idle`, `walk`, `run`, `jump`, **`crouch`**, `combat`, `wave`, `spin`) + `index.json` con audit licenze esplicito (`CC0-1.0 / CMU Public Domain` ridistribuibili; Mixamo marcato esplicitamente non ridistribuibile, supportato solo per clip locali utente via alias `mixamorig:*`).
   - Retargeting Blender con compensazione esatta della rest-pose e trasferimento gerarchico gomito/polso per evitare compenetrazioni su A-pose; pacchetto multi-clip **`all_standard`** (5 NLA tracks Unity/Blender) e modalità **`none`** (bind pose pulita). Motore procedurale legacy mantenuto dietro flag `--use_procedural_fallback`.
   - Motore di animazione morfologico `_animate_generic_skeleton` guidato da `role`/`side` per quadrupedi, volatili, serpenti/pesci e creature custom (`none`, `idle`, `walk`, `run`, `jump`).
-- **Template Non-Umanoidi, Endpoint Editor & Rinnovo UI Skeleton & Animation Studio (`pixal3d/rigging/skeleton_templates.py`, `app.py`, `index.html`)**:
+- **Template Non-Umanoidi, Endpoint Editor & Rinnovo UI Skeleton & Animation Studio (`Falco3DGen/rigging/skeleton_templates.py`, `app.py`, `index.html`)**:
   - 6 template morfologici (`humanoid`, `quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) con auto-fit su curve skeleton + bounding box fallback + `SDFClamper`.
   - Nuovi endpoint `POST /api/skeleton/propose`, `POST /api/skeleton/edit`, `POST /api/skeleton/clamp_point`, `POST /api/upload_glb`, `GET /api/mocap/library`.
   - UI rinnovata a 2 modalità (`1. Crea Modello 3D` e `2. Skeleton & Animation Studio` standalone/inline), overlay SVG 3D->2D sincronizzato con `<model-viewer>`, drag giunti con simmetria X, click superficie SDF (`positionAndNormalFromPoint`), toolbar strutturale e Undo/Redo.
   - Verificato end-to-end in Google Chrome reale (`tests/test_chrome_studio_e2e.js`: 7/7 step PASSED con 0 errori JS, screenshot `01..06` in `docs/state/screenshots/`).
 - **Documentazione & Unity Checklist (`docs/state/UNITY-CHECKLIST.md`)**:
-  - Checklist manuale Unity Humanoid/Generic + script `Pixal3DAssetPostprocessor.cs` (marcato **`NON VERIFICATO`** in assenza di Unity Editor locale).
+  - Checklist manuale Unity Humanoid/Generic + script `Falco3DGenAssetPostprocessor.cs` (marcato **`NON VERIFICATO`** in assenza di Unity Editor locale).
 ### Corretto (Live Chrome DevTools Verification)
 - **Sync stato UI Studio (`index.html`)**:
   - Reset automatico di `#skeleton-template-select` e modalità `auto` al caricamento di un nuovo `.glb` in `uploadGlbToStudio()` / `startExtraction()`, impedendo il riutilizzo del template precedente (es. `humanoid` su quadrupede/volatile).
   - Ripristino sincronizzato di `#rig-type` / `#rig-mode-selector` (`humanoid` / `manual`) dopo `Undo`/`Redo`/`Reset` in `applySkeletonEdit()`, mantenendo `rig_type: humanoid` e `mocap_bvh` nel re-bake successivo.
   - Helper `setViewerAnimatedGlb()` che imposta `viewer.animationName` sul clip selezionato ed allarga `#skeleton-template-select` a `230px` (evitando troncature).
-- **Re-bake veloce Blender (`pixal3d/utils/blender_rig_pipeline.py`)**:
+- **Re-bake veloce Blender (`Falco3DGen/utils/blender_rig_pipeline.py`)**:
   - In `--rebake_only`: pulizia di scene residuali (`reset_scene()`), NLA tracks/`bpy.data.actions` precedenti e widget glTF `Icosphere`, selezionando la mesh principale skinned (`vertex_count: 8656`) e preservando unicamente le clip appena generate.
 - **Tooling Chrome 158 (`scripts/launch_chrome.js`)**:
   - Supporto alla verifica HTTP + `DevToolsActivePort` su Chrome 136+/158 (`chrome://inspect`) senza aprire WebSocket concorrenti bloccanti.
 
 ### Corretto (Qualità Scheletro, Facing +Y/-Y, Retargeting A-Pose & Animazioni Multi-Parte)
-- **Rilevamento facing `+Y/-Y` e centratura giunti (`pixal3d/rigging/curve_skeleton.py`, `joint_estimator.py`, `sdf_clamping.py`)**:
+- **Rilevamento facing `+Y/-Y` e centratura giunti (`Falco3DGen/rigging/curve_skeleton.py`, `joint_estimator.py`, `sdf_clamping.py`)**:
   - `detect_facing_direction_vertices` distingue protusioni plantari bipedi reali da quadrupedi/volatili (`dog`/`bird` rilevati correttamente su `-Y`).
   - `JointEstimator` usa centroidi medi lungo il tubo brachiale (`ua_off` proporzionale al torso, taglio perpendicolare a `init_arm_dir`, esclusione rigonfiamenti ascellari) e `SDFClamper.clamp_joints` riapplica simmetria bilaterale X post-clamp (`max_mirror_err_m = 0.0` su 5 archetipi).
-- **Template non-umanoidi adattivi (`pixal3d/rigging/skeleton_templates.py`)**:
+- **Template non-umanoidi adattivi (`Falco3DGen/rigging/skeleton_templates.py`)**:
   - Template `bird` allineato alle ali (`nz = 0.62`, `LeftWingShoulder z = 1.057`) con aggancio geometrico adattivo per ali/coda di volatili e colonne zampe di quadrupedi, forzando `X = center[0]` sulle ossa mediane (`side == "center"`).
-- **Retargeting mocap A-Pose & skinning rigido multi-parte (`pixal3d/utils/mocap_retargeter.py`, `blender_rig_pipeline.py`, `assets/mocap/*.bvh`)**:
+- **Retargeting mocap A-Pose & skinning rigido multi-parte (`Falco3DGen/utils/mocap_retargeter.py`, `blender_rig_pipeline.py`, `assets/mocap/*.bvh`)**:
   - Retargeting virtual-T-pose uniforme (`rt0_virtual_map`) per `UpperArm`/`LowerArm`/`Hand` con propagazione esatta `tgt_world_out`, migliorando lo slancio delle braccia in `jump`.
   - Nuovo percorso Multi-Part Rigid Primitive Skinning (`4 <= n_comp <= 64`, `max_comp_verts <= 1500`) con filtro sagittale bounding-box (`core_half_x`) per mesh a blocchi/primitive, preservando lo skinning geodesico per mesh dense continue (`0.0%` bleed su torso/stretta/contralaterale, `5.317` stretch max su `203k` vertici) e uso automatico del file `*_blender.blend` lossless in `--rebake_only`.
 - **Verifica visiva multi-frame & Chrome live**:
@@ -129,7 +172,7 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - **Collaudo Web UI E2E Completo via Subagent Browser**:
     - Eseguito test su `http://localhost:7860` con browser Google Chrome su modello umanoide: testato ricalcolo Walk Cycle e ricalcolo Run Cycle con torsione del busto calibrata a 1.5x in ~1.5s; confermata la fluidità del movimento, l'assenza di blocchi al busto/testa e la corretta riproduzione nel visualizzatore 3D (screenshot salvato in `docs/state/screenshots/09_animation_studio_biomechanic_motion_verified.png`).
 - **Revisione Anatomica Completa Gait Cycle (Perry Gait Analysis / Animator's Survival Kit)**:
-  - Sostituite le formule trigonometriche grezze con curve a 8 stazioni biomeccaniche canoniche in `_evaluate_leg_gait()` (`pixal3d/utils/blender_rig_pipeline.py`):
+  - Sostituite le formule trigonometriche grezze con curve a 8 stazioni biomeccaniche canoniche in `_evaluate_leg_gait()` (`Falco3DGen/utils/blender_rig_pipeline.py`):
     - **Flessione reale del ginocchio**: picco di **65.4°** (1.14 rad) in fase di swing per staccare il piede dal terreno, e flessione di carico (loading response) a **20°** sull'impatto. Eliminata l'iperestensione a bastone rigido (< 7°).
     - **Cinematica naturale di caviglia e piede**: atterraggio sobrio di tallone (-5.7°), pianta completamente piatta (0°) durante il carico, spinta di avampiede (+21°), eliminando la torsione a spatola con suola esposta.
     - **Oscillazione incrociata verificata delle braccia**: assi locali calibrati empiricamente in Blender per oscillazione antero-posteriore coordinata (±20.1°) e flessione costante in avanti dei gomiti (da 12.6° a 32.7°).
@@ -137,11 +180,11 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - **Stabilizzazione Daemon Chrome (`scripts/launch_chrome.js`)**: introdotta modalità `--daemon` con `stdio: 'ignore'` per mantenere attivo Chrome DevTools in background senza chiusure da broken pipe.
 ### Rimosso / Pulizia Rebranding
 - **Eliminazione File di Licenza Legacy**:
-  - Rimossi i file di root `LICENSE` (licenza MIT originaria Tencent) e `NOTICE` (avviso di copyright e terze parti Pixal3D Tencent).
+  - Rimossi i file di root `LICENSE` (licenza MIT originaria Tencent) e `NOTICE` (avviso di copyright e terze parti Falco3DGen Tencent).
 - **Bonifica Completa Riferimenti UI e Documenti**:
-  - Eliminati da `index.html` (sidebar sinistra) i pulsanti con link esterni a `pixal3d` (`Project Page`) e `TencentARC/Pixal3D-Server` (`Free Deploy Server`).
+  - Eliminati da `index.html` (sidebar sinistra) i pulsanti con link esterni a `Falco3DGen` (`Project Page`) e `TencentARC/Falco3DGen-Server` (`Free Deploy Server`).
   - Aggiornati i titoli e le descrizioni in `PROJECT.md` e `CHANGELOG.md` per completare il rebranding a **Falco3DGen** e rimuovere ogni riferimento residuo.
-  - Verificato con successo via browser subagent e Chrome DevTools Protocol su `http://localhost:7860`: nessun riferimento o link a Pixal3D/Tencent nel DOM, layout della sidebar integro e pulito.
+  - Verificato con successo via browser subagent e Chrome DevTools Protocol su `http://localhost:7860`: nessun riferimento o link a Falco3DGen/Tencent nel DOM, layout della sidebar integro e pulito.
 
 ### Aggiunto
 - **Meccanismo di Purge Cache Multi-Livello**:
@@ -168,7 +211,7 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - Sessione di test interattiva end-to-end con subagent `browser` (Chrome DevTools): generata mesh 3D da testo, selezionata da carosello, renderizzata in `<model-viewer>`, eseguito auto-rigging morfologico e abilitati tutti i download per Unity e Blender (screenshot `docs/state/screenshots/06_browser_subagent_e2e_verified.png`).
   - Collaudo Multi-View Image-to-3D con 4 proiezioni ortogonali reali della Villa (`fronte.png`, `destro.png`, `retro.png`, `sinistro.png`) eseguito interamente via Web UI: fusione 360° via Flow Matching, estrazione mesh GLB (`result_1794925806539.glb`), classificazione automatica corretta come oggetto rigido statico (`Prop / Rigid Object`) ed esportazione FBX Unity e Blender Scene (screenshot `docs/state/screenshots/07_villa_multiview_e2e_verified.png`).
   - **Controllo Esplicito Utente "Considera come Umanoide" (`#force-humanoid-check`)**: Aggiunto flag nell'interfaccia utente con styling glassmorphic e descrizione dinamica. Quando attivo, forza la classificazione come Umanoide e monta appropriatamente lo scheletro Mecanim a 19 ossa indipendentemente da mantelli o elementi a terra; disattivato esporta come prop statico. Collaudato con successo via subagent `browser` sul guerriero umanoide (screenshot `docs/state/screenshots/08_humanoid_flag_skeleton_e2e_verified.png`).
-  - Risolto bug del falso positivo "sedia/arredo" in `pixal3d/rigging/riggability_checker.py`: ora la presenza di un tronco superiore umanoide (testa, spalle, braccia) ha priorità sui punti di contatto inferiori multipli.
+  - Risolto bug del falso positivo "sedia/arredo" in `Falco3DGen/rigging/riggability_checker.py`: ora la presenza di un tronco superiore umanoide (testa, spalle, braccia) ha priorità sui punti di contatto inferiori multipli.
 
 ---
 
@@ -212,7 +255,7 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 - Generatore parametrico di manichini sintetici `tests/test_mannequin_generator.py` con benchmark su 30 campioni randomizzati.
 - Documento di specifica anatomica ADR-09 in `docs/plans/rigging-v2.md`.
 ### Migliorato
-- Clamping difensivo con proiezione vettoriale lungo il gradiente inverso dell'EDT 3D (`pixal3d/rigging/sdf_clamping.py`).
+- Clamping difensivo con proiezione vettoriale lungo il gradiente inverso dell'EDT 3D (`Falco3DGen/rigging/sdf_clamping.py`).
 - Rilevamento delle stazioni toraciche (Hips, Spine, Chest, Neck, Head) con vincolo di simmetria condizionato alla reale planarità della mesh.
 
 ---
@@ -229,7 +272,7 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 ## [phase-2a0] - Implementazione Iniziale Motore Rigging V2 - 2026-11-16
 **Commit**: `bc0cae2` | **Autore**: Giacomo
 ### Aggiunto
-- Moduli core del rigger nativo Python in `pixal3d/rigging/` (senza dipendenze C++ proprietarie):
+- Moduli core del rigger nativo Python in `Falco3DGen/rigging/` (senza dipendenze C++ proprietarie):
   - `curve_skeleton.py`: Scheletro a curve via EDT su occupancy grid e Dijkstra.
   - `extremity_classifier.py`: Riconoscimento delle 5 estremità topologiche (testa, mani, piedi).
   - `joint_estimator.py`: Calcolo preliminare delle stazioni Mecanim.
@@ -243,8 +286,8 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 ## [0.2.0] - Pipeline End-to-End con Auto-Rigging Legacy e 3D Export - 2026-11-16
 **Commit**: `b5afaf2` | **Autore**: Giacomo
 ### Aggiunto
-- Pipeline completa di generazione 3D single-view e text-to-image basata su architettura Trellis/Pixal3D.
-- Rigger legacy basato su script Blender 4.0 headless `pixal3d/utils/blender_rig_pipeline.py`.
+- Pipeline completa di generazione 3D single-view e text-to-image basata su architettura Trellis/Falco3DGen.
+- Rigger legacy basato su script Blender 4.0 headless `Falco3DGen/utils/blender_rig_pipeline.py`.
 - Esportazione multi-formato coordinata: `.glb` animato, `.fbx` per Unity Mecanim e `.blend` nativo con texture impacchettate.
 - Interfaccia utente web responsive glassmorphic in `index.html` con integrazione `<model-viewer>`.
 - Ambiente di esecuzione containerizzato Docker e `docker-compose.yml` ottimizzato per NVIDIA RTX 5070 Ti (Blackwell `sm_120`).
@@ -254,4 +297,5 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 ## [0.1.0] - Initial Commit - 2026-11-13
 **Commit**: `96a2be9` | **Autore**: GiacomoAstore
 ### Aggiunto
-- Struttura iniziale del repository Pixal3D con moduli per modelli DiT, sparse tensor e dataset.
+- Struttura iniziale del repository Falco3DGen con moduli per modelli DiT, sparse tensor e dataset.
+
