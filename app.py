@@ -1,5 +1,6 @@
 import os
 import gc
+import ctypes
 import subprocess
 import argparse
 import math
@@ -20,8 +21,28 @@ from PIL import Image
 
 import threading
 
-# Lock for model initialization
+from pixal3d.utils.gpu_semaphore import GpuBusyError, GpuExecutionGate
+
+# Lock for model initialization and bounded GPU execution semaphore (shared across Gradio & FastAPI)
 init_lock = threading.Lock()
+_gpu_lock = GpuExecutionGate(max_concurrent=1)
+
+try:
+    _LIBC = ctypes.CDLL("libc.so.6")
+except Exception:
+    _LIBC = None
+
+
+def _release_host_ram() -> None:
+    """Force Python GC, trim freed glibc heap pages back to Linux, and release cached CUDA blocks."""
+    gc.collect()
+    if _LIBC is not None:
+        try:
+            _LIBC.malloc_trim(0)
+        except Exception:
+            pass
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 os.environ['OPENCV_IO_ENABLE_OPENEXR'] = '1'
 os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "max_split_size_mb:256")
@@ -42,18 +63,26 @@ except ImportError:
 
 from gradio import Server
 from gradio.data_classes import FileData
-from fastapi import File, UploadFile
+from fastapi import File, Form, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
-from pixal3d.modules.sparse import SparseTensor
-from pixal3d.pipelines import Pixal3DImageTo3DPipeline
-from pixal3d.renderers import EnvMap
-from pixal3d.utils import render_utils
-from pixal3d.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
-from pixal3d.utils.text_to_image import generate_image_from_text
-from pixal3d.utils.mocap_retargeter import load_mocap_index
-from pixal3d.rigging import (
+from falco3dgen.modules.sparse import SparseTensor
+from falco3dgen.pipelines import (
+    Falco3DGenImageTo3DPipeline as Pixal3DImageTo3DPipeline,
+    Falco3DGenMVImageTo3DPipeline as Pixal3DMVImageTo3DPipeline,
+)
+from falco3dgen.pipelines.samplers import (
+    FlowEulerGuidanceIntervalSampler,
+    FlowAB2GuidanceIntervalSampler,
+)
+from falco3dgen.renderers import EnvMap
+from falco3dgen.utils import render_utils
+from falco3dgen.utils.multiview_synthesizer import synthesize_multiview_zero123plus
+from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
+from falco3dgen.utils.text_to_image import generate_image_from_text
+from falco3dgen.utils.mocap_retargeter import load_mocap_index
+from falco3dgen.rigging import (
     SkeletonGraph,
     clamp_viewer_point_to_mesh,
     propose_skeleton_for_mesh,
@@ -85,6 +114,13 @@ WILD_MESH_SCALE = 1.0
 WILD_EXTEND_PIXEL = 0
 WILD_IMAGE_RESOLUTION = 512
 
+# Detect physical GPU VRAM to keep AAA texture NAF 1024 & envmaps on GPU on >=12GB GPUs (e.g. RTX 5070 Ti 16GB)
+_GPU_VRAM_GB = (
+    torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+    if torch.cuda.is_available()
+    else 0.0
+)
+
 # Image Cond Model configs
 IMAGE_COND_CONFIGS = {
     "ss": {
@@ -111,7 +147,8 @@ IMAGE_COND_CONFIGS = {
         "image_size": 1024,
         "grid_resolution": 64,
         "use_naf_upsample": True,
-        "naf_target_size": 512 if os.environ.get("LOW_VRAM", "0") == "1" else 1024,
+        # Keep 512 NAF on <22 GB GPUs (1024 NAF emits 4.29 GiB tensor causing WDDM thrashing with 1.3B DiT)
+        "naf_target_size": 1024 if (_GPU_VRAM_GB >= 22.0 or os.environ.get("LOW_VRAM", "1").strip().lower() in ("0", "false", "no")) else 512,
     },
 }
 
@@ -120,8 +157,16 @@ IMAGE_COND_CONFIGS = {
 # ============================================================================
 
 def build_image_cond_model(config: dict):
-    from pixal3d.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjFeatureExtractor
+    from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjFeatureExtractor
     model = DinoV3ProjFeatureExtractor(**config)
+    model.eval()
+    return model
+
+def build_mv_image_cond_model(config: dict):
+    from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjMultiViewFeatureExtractor
+    cfg = dict(config)
+    cfg.setdefault("multiview_fusion", "average")
+    model = DinoV3ProjMultiViewFeatureExtractor(**cfg)
     model.eval()
     return model
 
@@ -133,11 +178,110 @@ def load_moge_model(device="cuda", model_name=MOGE_MODEL_NAME):
 
 # Global instances (lazy loaded or loaded at start)
 pipeline = None
+mv_pipeline = None
 moge_model = None
 envmap = None
 models_initializing = False
 models_error = None
-LOW_VRAM = os.environ.get("LOW_VRAM", "0") == "1"
+LOW_VRAM = os.environ.get("LOW_VRAM", "1").strip().lower() not in ("0", "false", "no")
+_samplers_euler = None
+_samplers_ab2 = None
+mv_init_lock = threading.Lock()
+
+
+def _init_sampler_variants():
+    global _samplers_euler, _samplers_ab2
+    if _samplers_euler is not None and _samplers_ab2 is not None:
+        return
+    if pipeline is None:
+        return
+    ss_smin = getattr(pipeline.sparse_structure_sampler, "sigma_min", 1e-5)
+    sh_smin = getattr(pipeline.shape_slat_sampler, "sigma_min", 1e-5)
+    tx_smin = getattr(pipeline.tex_slat_sampler, "sigma_min", 1e-5)
+    _samplers_euler = (
+        FlowEulerGuidanceIntervalSampler(sigma_min=ss_smin),
+        FlowEulerGuidanceIntervalSampler(sigma_min=sh_smin),
+        FlowEulerGuidanceIntervalSampler(sigma_min=tx_smin),
+    )
+    _samplers_ab2 = (
+        FlowAB2GuidanceIntervalSampler(sigma_min=ss_smin),
+        FlowAB2GuidanceIntervalSampler(sigma_min=sh_smin),
+        FlowAB2GuidanceIntervalSampler(sigma_min=tx_smin),
+    )
+
+
+def _apply_solver_mode(
+    target_pipe,
+    solver_mode: str,
+    ss_steps: int,
+    shape_steps: int,
+    tex_steps: int,
+) -> Tuple[int, int, int]:
+    """Configure 1st-order Euler Flow Matching ODE solver and step budget tiers."""
+    _init_sampler_variants()
+    raw_mode = (solver_mode or "euler_aaa").strip().lower()
+    if raw_mode in ("ab2", "ab2_fast"):
+        mode = "euler_aaa" if raw_mode == "ab2" else "euler"
+        print(f"[Sampler] Legacy solver_mode='{raw_mode}' redirected to '{mode}' (Euler stays on-manifold with rescale_t).")
+    else:
+        mode = raw_mode
+
+    if _samplers_euler is not None:
+        target_pipe.sparse_structure_sampler = _samplers_euler[0]
+        target_pipe.shape_slat_sampler = _samplers_euler[1]
+        target_pipe.tex_slat_sampler = _samplers_euler[2]
+
+    if mode == "euler_ultra":
+        return max(int(ss_steps), 24), max(int(shape_steps), 24), max(int(tex_steps), 24)
+    if mode == "euler_aaa":
+        return max(int(ss_steps), 18), max(int(shape_steps), 18), max(int(tex_steps), 18)
+    return int(ss_steps), int(shape_steps), int(tex_steps)
+
+
+def _get_or_create_mv_pipeline() -> Pixal3DMVImageTo3DPipeline:
+    """
+    Create `Falco3DGenMVImageTo3DPipeline` sharing all DiT/VAE checkpoints and DINOv3/NAF
+    backbones with `pipeline` (zero duplicated weights in RAM or VRAM).
+    """
+    global mv_pipeline
+    if mv_pipeline is not None:
+        return mv_pipeline
+    with mv_init_lock:
+        if mv_pipeline is not None:
+            return mv_pipeline
+        init_models()
+        mv_pipe = Pixal3DMVImageTo3DPipeline()
+        mv_pipe.models = pipeline.models
+        for m in mv_pipe.models.values():
+            m.eval()
+        mv_pipe.sparse_structure_sampler = pipeline.sparse_structure_sampler
+        mv_pipe.shape_slat_sampler = pipeline.shape_slat_sampler
+        mv_pipe.tex_slat_sampler = pipeline.tex_slat_sampler
+        mv_pipe.sparse_structure_sampler_params = pipeline.sparse_structure_sampler_params
+        mv_pipe.shape_slat_sampler_params = pipeline.shape_slat_sampler_params
+        mv_pipe.tex_slat_sampler_params = pipeline.tex_slat_sampler_params
+        mv_pipe.shape_slat_normalization = pipeline.shape_slat_normalization
+        mv_pipe.tex_slat_normalization = pipeline.tex_slat_normalization
+        mv_pipe.rembg_model = pipeline.rembg_model
+        mv_pipe.low_vram = pipeline.low_vram
+        mv_pipe.default_pipeline_type = pipeline.default_pipeline_type
+        mv_pipe.pbr_attr_layout = pipeline.pbr_attr_layout
+        mv_pipe._device = pipeline._device
+        mv_pipe._pretrained_args = getattr(pipeline, "_pretrained_args", {})
+
+        print("[ImageCond-MV] Building shared DinoV3ProjMultiViewFeatureExtractor models (0 MB extra backbone)...")
+        mv_pipe.image_cond_model_ss = build_mv_image_cond_model(IMAGE_COND_CONFIGS["ss"])
+        mv_pipe.image_cond_model_shape_512 = build_mv_image_cond_model(IMAGE_COND_CONFIGS["shape_512"])
+        mv_pipe.image_cond_model_shape_1024 = build_mv_image_cond_model(IMAGE_COND_CONFIGS["shape_1024"])
+        mv_pipe.image_cond_model_tex_1024 = build_mv_image_cond_model(IMAGE_COND_CONFIGS["tex_1024"])
+
+        if not LOW_VRAM:
+            for attr in ('image_cond_model_ss', 'image_cond_model_shape_512',
+                         'image_cond_model_shape_1024', 'image_cond_model_tex_1024'):
+                getattr(mv_pipe, attr).cuda()
+
+        mv_pipeline = mv_pipe
+        return mv_pipeline
 
 def _init_models_safe():
     global models_initializing, models_error
@@ -178,7 +322,7 @@ def init_models():
         print("=" * 60)
 
         model_path = "TencentARC/Pixal3D"
-        print(f"[Pipeline] Loading from {model_path}...")
+        print(f"[Pipeline] Loading Falco3DGen Generative Weights (from {model_path})...")
         pipeline = Pixal3DImageTo3DPipeline.from_pretrained(model_path)
         
         print("[ImageCond] Building DinoV3ProjFeatureExtractor models...")
@@ -222,12 +366,13 @@ def init_models():
         
         print("[EnvMap] Loading environment maps...")
         _base = os.path.dirname(os.path.abspath(__file__))
-        _envmap_device = 'cpu' if LOW_VRAM else 'cuda'
+        _envmap_device = 'cuda' if (not LOW_VRAM or _GPU_VRAM_GB >= 12.0) else 'cpu'
         envmap = {
             'forest': EnvMap(torch.tensor(cv2.cvtColor(cv2.imread(os.path.join(_base, 'assets/hdri/forest.exr'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGR2RGB), dtype=torch.float32, device=_envmap_device)),
             'sunset': EnvMap(torch.tensor(cv2.cvtColor(cv2.imread(os.path.join(_base, 'assets/hdri/sunset.exr'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGR2RGB), dtype=torch.float32, device=_envmap_device)),
             'courtyard': EnvMap(torch.tensor(cv2.cvtColor(cv2.imread(os.path.join(_base, 'assets/hdri/courtyard.exr'), cv2.IMREAD_UNCHANGED), cv2.COLOR_BGR2RGB), dtype=torch.float32, device=_envmap_device)),
         }
+        _init_sampler_variants()
 
 # ============================================================================
 # Utilities
@@ -338,15 +483,30 @@ def build_views_bundle(views_list: List[Dict], pipe, device="cuda") -> dict:
     cam_dists = []
     rgba_images = []
 
+    grid_point = torch.tensor([-1.0, 0.0, 0.0])
+    target_point = torch.tensor([0 - WILD_EXTEND_PIXEL, WILD_IMAGE_RESOLUTION - 1 + WILD_EXTEND_PIXEL])
+
     for v in views_list:
         im = load_rgba_pil(v["image"], pipe)
         rgba_images.append(im)
-        dist = float(v.get("distance", ref_dist))
+        cam_angle_v = float(v.get("camera_angle_x", ref_cam_angle))
+        if v.get("distance") is not None:
+            dist = float(v["distance"])
+        elif abs(cam_angle_v - ref_cam_angle) < 1e-4:
+            dist = ref_dist
+        else:
+            dist = distance_from_fov(
+                cam_angle_v,
+                grid_point,
+                target_point,
+                mesh_scale,
+                WILD_IMAGE_RESOLUTION,
+            )["distance_from_x"]
         azim = float(v.get("azimuth", 0.0))
         elev = float(v.get("elevation", 0.0))
         c2w = build_c2w_matrix(azim, elev, dist)
         c2w_matrices.append(c2w)
-        cam_angles.append(float(v.get("camera_angle_x", ref_cam_angle)))
+        cam_angles.append(cam_angle_v)
         cam_dists.append(dist)
 
     transform_matrix = torch.tensor(np.array(c2w_matrices), dtype=torch.float32)[None]  # [1, V, 4, 4]
@@ -468,11 +628,12 @@ def get_cache_status() -> Dict[str, Any]:
         "total_files_count": total_count,
         "vram_allocated_mb": vram_alloc_mb,
         "vram_reserved_mb": vram_res_mb,
+        **_gpu_lock.status(),
     }
 
 
-def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, Any]:
-    """Purge generated/temporary files (tmp, exports, runtime mocap clips) and/or flush GPU VRAM."""
+def _purge_system_cache_impl(scope: str = "all", max_age_sec: int = 0) -> Dict[str, Any]:
+    """Internal cache/VRAM cleanup implementation assuming GPU gate ownership when needed."""
     tmp_freed_bytes = 0
     exports_freed_bytes = 0
     mocap_freed_bytes = 0
@@ -498,16 +659,17 @@ def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, An
     os.makedirs(EXPORTS_DIR, exist_ok=True)
 
     vram_freed_mb = 0.0
-    if scope in ("all", "vram") and torch.cuda.is_available():
-        mem_before = torch.cuda.memory_allocated()
-        gc.collect()
-        torch.cuda.empty_cache()
-        torch.cuda.ipc_collect()
-        mem_after = torch.cuda.memory_allocated()
-        vram_freed_mb = round(max(0.0, (mem_before - mem_after) / (1024 * 1024)), 2)
+    if scope in ("all", "vram"):
+        if torch.cuda.is_available():
+            mem_before = torch.cuda.memory_allocated()
+            _release_host_ram()
+            torch.cuda.ipc_collect()
+            mem_after = torch.cuda.memory_allocated()
+            vram_freed_mb = round(max(0.0, (mem_before - mem_after) / (1024 * 1024)), 2)
+        else:
+            _release_host_ram()
 
     freed_disk_bytes = tmp_freed_bytes + exports_freed_bytes + mocap_freed_bytes
-    status = get_cache_status()
     return {
         "status": "ok",
         "scope": scope,
@@ -517,13 +679,21 @@ def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, An
         "mocap_freed_mb": round(mocap_freed_bytes / (1024 * 1024), 2),
         "files_deleted_count": files_deleted_count,
         "vram_freed_mb": vram_freed_mb,
-        "cache_status": status,
     }
+
+
+def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, Any]:
+    """Purge generated/temporary files (tmp, exports, runtime mocap clips) and/or flush GPU VRAM."""
+    with _gpu_lock.try_acquire_job("clean_cache", timeout=1.5):
+        res = _purge_system_cache_impl(scope=scope, max_age_sec=max_age_sec)
+    res["cache_status"] = get_cache_status()
+    return res
 
 
 def _cleanup_old_tmp_files(max_age_sec: int = 3600):
     """Remove temporary files older than max_age_sec from TMP_DIR without touching user exports."""
-    purge_system_cache(scope="tmp", max_age_sec=max_age_sec)
+    # Called inside _run_3d_generation_impl while _gpu_lock is already held; avoid recursive lock acquisition.
+    _purge_system_cache_impl(scope="tmp", max_age_sec=max_age_sec)
 
 def pack_state(shape_slat, tex_slat, res):
     state_data = {
@@ -609,12 +779,14 @@ class _TqdmProgressInterceptor(_original_tqdm):
 # Patch tqdm globally
 _tqdm_module.tqdm = _TqdmProgressInterceptor
 # Also patch the direct import in the sampler module and render_utils
-import pixal3d.pipelines.samplers.flow_euler as _fe_module
+import falco3dgen.pipelines.samplers.flow_euler as _fe_module
 _fe_module.tqdm = _TqdmProgressInterceptor
-import pixal3d.utils.render_utils as _ru_module
+import falco3dgen.utils.render_utils as _ru_module
 _ru_module.tqdm = _TqdmProgressInterceptor
 import o_voxel.postprocess as _ovp_module
 _ovp_module.tqdm = _TqdmProgressInterceptor
+import falco3dgen.utils.aaa_pbr_baker as _aaa_baker_module
+_aaa_baker_module.tqdm = _TqdmProgressInterceptor
 
 # ============================================================================
 # API Implementation
@@ -637,6 +809,8 @@ async def get_config():
         "models_initializing": models_initializing,
         "models_error": models_error,
         "blender_available": find_blender_executable() is not None,
+        "refine_hands_default": False,
+        **_gpu_lock.status(),
     })
 
 def _resolve_glb_input(glb_ref: str) -> str:
@@ -708,7 +882,13 @@ async def api_clean_cache(request: Request):
     except Exception:
         body = {}
     scope = body.get("scope", "all")
-    res = await asyncio.to_thread(purge_system_cache, scope=scope)
+    try:
+        res = await asyncio.to_thread(purge_system_cache, scope=scope)
+    except GpuBusyError as exc:
+        return JSONResponse(
+            {"status": "busy", "error": str(exc), **_gpu_lock.status()},
+            status_code=409,
+        )
     return JSONResponse(res)
 
 @app.get("/api/cache_status")
@@ -742,6 +922,7 @@ async def api_rig_animate_export(request: Request):
     joints_origin = payload.get("joints_origin", None)
     stop_on_editor_required = bool(payload.get("stop_on_editor_required", False))
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
+    refine_hands = bool(payload.get("refine_hands", False))
 
     try:
         input_glb = _resolve_glb_input(glb_ref)
@@ -766,6 +947,7 @@ async def api_rig_animate_export(request: Request):
             joints_origin=joints_origin,
             stop_on_editor_required=stop_on_editor_required,
             use_procedural_fallback=use_procedural_fallback,
+            refine_hands=refine_hands,
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -990,7 +1172,7 @@ async def api_skeleton_edit(request: Request):
 
         mesh_for_val = None
         if params.get("validate_sdf") and payload.get("glb_path"):
-            from pixal3d.rigging.skeleton_templates import _load_mesh_in_blender_zup
+            from falco3dgen.rigging.skeleton_templates import _load_mesh_in_blender_zup
             input_glb = _resolve_glb_input(payload["glb_path"])
             mesh_for_val, _, _ = await asyncio.to_thread(_load_mesh_in_blender_zup, input_glb)
 
@@ -1102,7 +1284,8 @@ def preprocess(image: FileData) -> FileData:
     init_models()
     img_path = image["path"] if isinstance(image, dict) else str(image)
     img = Image.open(img_path)
-    processed = pipeline.preprocess_image(img)
+    with _gpu_lock.acquire_job("preprocess"):
+        processed = pipeline.preprocess_image(img)
     out_path = os.path.join(TMP_DIR, f"preprocessed_{int(time.time()*1000)}.png")
     processed.save(out_path)
     return FileData(path=out_path)
@@ -1148,8 +1331,54 @@ def _run_3d_generation(
     manual_fov: float = -1.0,
     fov_unit: str = "deg",
     session_id: str = "",
+    solver_mode: str = "euler_aaa",
 ) -> Dict:
     init_models()
+    with _gpu_lock.acquire_job("generate_3d"):
+        return _run_3d_generation_impl(
+            views_list=views_list,
+            seed=seed,
+            resolution=resolution,
+            ss_sampling_steps=ss_sampling_steps,
+            ss_guidance_strength=ss_guidance_strength,
+            ss_guidance_rescale=ss_guidance_rescale,
+            ss_rescale_t=ss_rescale_t,
+            shape_slat_sampling_steps=shape_slat_sampling_steps,
+            shape_slat_guidance_strength=shape_slat_guidance_strength,
+            shape_slat_guidance_rescale=shape_slat_guidance_rescale,
+            shape_slat_rescale_t=shape_slat_rescale_t,
+            tex_slat_sampling_steps=tex_slat_sampling_steps,
+            tex_slat_guidance_strength=tex_slat_guidance_strength,
+            tex_slat_guidance_rescale=tex_slat_guidance_rescale,
+            tex_slat_rescale_t=tex_slat_rescale_t,
+            manual_fov=manual_fov,
+            fov_unit=fov_unit,
+            session_id=session_id,
+            solver_mode=solver_mode,
+        )
+
+
+def _run_3d_generation_impl(
+    views_list: List[Dict],
+    seed: int,
+    resolution: int,
+    ss_sampling_steps: int = 12,
+    ss_guidance_strength: float = 7.5,
+    ss_guidance_rescale: float = 0.7,
+    ss_rescale_t: float = 5.0,
+    shape_slat_sampling_steps: int = 12,
+    shape_slat_guidance_strength: float = 7.5,
+    shape_slat_guidance_rescale: float = 0.5,
+    shape_slat_rescale_t: float = 3.0,
+    tex_slat_sampling_steps: int = 12,
+    tex_slat_guidance_strength: float = 1.0,
+    tex_slat_guidance_rescale: float = 0.0,
+    tex_slat_rescale_t: float = 3.0,
+    manual_fov: float = -1.0,
+    fov_unit: str = "deg",
+    session_id: str = "",
+    solver_mode: str = "euler_aaa",
+) -> Dict:
     _cleanup_old_tmp_files()
     _reset_progress(session_id)
     _update_progress("Pre-elaborazione e stima fotocamera", 0, 1)
@@ -1169,7 +1398,7 @@ def _run_3d_generation(
     mesh = None
     try:
         if len(views_list) == 1:
-            # Standard single-image pipeline (canonical Pixal3D high-fidelity path)
+            # Standard single-image pipeline (canonical Falco3DGen high-fidelity path)
             pil_img = main_img if isinstance(main_img, Image.Image) else Image.open(main_img)
             if _needs_background_matting(pil_img):
                 print("[Preprocess] Auto-matting un-preprocessed single-view input before 3D synthesis...")
@@ -1197,14 +1426,18 @@ def _run_3d_generation(
                 )
             _update_progress("Pre-elaborazione e stima fotocamera", 1, 1)
 
-            ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
+            ss_steps, shape_steps, tex_steps = _apply_solver_mode(
+                pipeline, solver_mode, ss_sampling_steps, shape_slat_sampling_steps, tex_slat_sampling_steps
+            )
+            ss_sampler_override = {"steps": ss_steps, "guidance_strength": ss_guidance_strength,
                                    "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
-            shape_sampler_override = {"steps": shape_slat_sampling_steps, "guidance_strength": shape_slat_guidance_strength,
+            shape_sampler_override = {"steps": shape_steps, "guidance_strength": shape_slat_guidance_strength,
                                       "guidance_rescale": shape_slat_guidance_rescale, "rescale_t": shape_slat_rescale_t}
-            tex_sampler_override = {"steps": tex_slat_sampling_steps, "guidance_strength": tex_slat_guidance_strength,
+            tex_sampler_override = {"steps": tex_steps, "guidance_strength": tex_slat_guidance_strength,
                                     "guidance_rescale": tex_slat_guidance_rescale, "rescale_t": tex_slat_rescale_t}
 
             pipeline_type = f"{hr_resolution}_cascade"
+            print(f"[Pipeline] Single-view run (res={hr_resolution}, solver={solver_mode}, steps={ss_steps}/{shape_steps}/{tex_steps})")
             mesh_list, (shape_slat, tex_slat, res) = pipeline.run(
                 pil_img,
                 camera_params=camera_params,
@@ -1218,6 +1451,11 @@ def _run_3d_generation(
                 max_num_tokens=CASCADE_MAX_NUM_TOKENS,
             )
         else:
+            if _needs_background_matting(main_img) and not (
+                main_img.mode == "RGBA" and not np.all(np.array(main_img)[:, :, 3] == 255)
+            ):
+                print("[Preprocess] Auto-matting & 1.1x centering raw front view for Multi-View coherence...")
+                main_img = pipeline.preprocess_image(main_img)
             main_rgba = load_rgba_pil(main_img, pipeline)
             main_v["image"] = main_rgba
 
@@ -1247,18 +1485,23 @@ def _run_3d_generation(
             main_v["distance"] = camera_params["distance"]
             main_v["mesh_scale"] = camera_params["mesh_scale"]
 
-            views_bundle = build_views_bundle(views_list, pipeline)
+            mv_pipe = _get_or_create_mv_pipeline()
+            ss_steps, shape_steps, tex_steps = _apply_solver_mode(
+                mv_pipe, solver_mode, ss_sampling_steps, shape_slat_sampling_steps, tex_slat_sampling_steps
+            )
+            views_bundle = build_views_bundle(views_list, mv_pipe)
             _update_progress("Pre-elaborazione e stima fotocamera", 1, 1)
 
-            ss_sampler_override = {"steps": ss_sampling_steps, "guidance_strength": ss_guidance_strength,
+            ss_sampler_override = {"steps": ss_steps, "guidance_strength": ss_guidance_strength,
                                    "guidance_rescale": ss_guidance_rescale, "rescale_t": ss_rescale_t}
-            shape_sampler_override = {"steps": shape_slat_sampling_steps, "guidance_strength": shape_slat_guidance_strength,
+            shape_sampler_override = {"steps": shape_steps, "guidance_strength": shape_slat_guidance_strength,
                                       "guidance_rescale": shape_slat_guidance_rescale, "rescale_t": shape_slat_rescale_t}
-            tex_sampler_override = {"steps": tex_slat_sampling_steps, "guidance_strength": tex_slat_guidance_strength,
+            tex_sampler_override = {"steps": tex_steps, "guidance_strength": tex_slat_guidance_strength,
                                     "guidance_rescale": tex_slat_guidance_rescale, "rescale_t": tex_slat_rescale_t}
 
             pipeline_type = f"{hr_resolution}_cascade"
-            mesh_list, (shape_slat, tex_slat, res) = pipeline.run_mv(
+            print(f"[Pipeline-MV] Multi-view run V={len(views_list)} ({', '.join(views_bundle['view_names'])}, solver={solver_mode}, steps={ss_steps}/{shape_steps}/{tex_steps})")
+            mesh_list, (shape_slat, tex_slat, res) = mv_pipe.run_mv(
                 views_bundle,
                 seed=seed,
                 sparse_structure_sampler_params=ss_sampler_override,
@@ -1279,7 +1522,7 @@ def _run_3d_generation(
         cam_dist = camera_params['distance']
         near = max(0.01, cam_dist - 2.0)
         far = cam_dist + 10.0
-        if LOW_VRAM:
+        if LOW_VRAM and _GPU_VRAM_GB < 12.0:
             for v in envmap.values():
                 v.image = v.image.cuda()
                 if hasattr(v, '_nvdiffrec_envlight'):
@@ -1319,7 +1562,7 @@ def _run_3d_generation(
                     moge_model.cpu()
                 except Exception:
                     pass
-            if envmap is not None:
+            if envmap is not None and _GPU_VRAM_GB < 12.0:
                 for v in envmap.values():
                     if hasattr(v, '_nvdiffrec_envlight'):
                         try:
@@ -1331,8 +1574,7 @@ def _run_3d_generation(
                     except Exception:
                         pass
         del mesh, mesh_list
-        gc.collect()
-        torch.cuda.empty_cache()
+        _release_host_ram()
 
 @app.api()
 @spaces.GPU(duration=120)
@@ -1357,6 +1599,7 @@ def generate_3d(
     session_id: str = "",
     extra_images: Optional[List[FileData]] = None,
     views_metadata: Optional[str] = "",
+    solver_mode: str = "euler_aaa",
 ) -> Dict:
     img_path = image["path"] if isinstance(image, dict) else str(image)
     views_list = [{
@@ -1366,25 +1609,46 @@ def generate_3d(
         "name": "front"
     }]
 
+    non_front_frames = []
     if views_metadata:
         try:
             meta = json.loads(views_metadata)
             frames = meta.get("frames", meta if isinstance(meta, list) else [])
             for fr in frames:
-                if fr.get("name") == "front" or fr.get("azimuth", 0.0) == 0.0:
+                if fr.get("name") == "front":
                     continue
-                v_path = fr.get("path") or fr.get("file_path") or fr.get("image")
-                if v_path and os.path.exists(v_path):
-                    views_list.append({
-                        "image": v_path,
-                        "azimuth": float(fr.get("azimuth", 0.0)),
-                        "elevation": float(fr.get("elevation", 0.0)),
-                        "name": fr.get("name", f"view_{len(views_list)}")
-                    })
+                if len(non_front_frames) == 0 and float(fr.get("azimuth", 0.0)) == 0.0 and not fr.get("name"):
+                    continue
+                non_front_frames.append(fr)
         except Exception as e:
             print(f"[Warning] Failed to parse views_metadata: {e}")
 
-    if extra_images and not views_metadata:
+    if non_front_frames:
+        upload_cursor = 0
+        default_angles = [90.0, 180.0, 270.0]
+        default_names = ["right", "back", "left"]
+        for idx, fr in enumerate(non_front_frames):
+            v_path = fr.get("path") or fr.get("file_path") or fr.get("image") or ""
+            if isinstance(v_path, str) and v_path.startswith("/tmp/"):
+                v_path = os.path.join(TMP_DIR, os.path.basename(v_path))
+            resolved_path = v_path if (v_path and os.path.exists(v_path)) else ""
+            if not resolved_path and extra_images and upload_cursor < len(extra_images):
+                extra_fd = extra_images[upload_cursor]
+                upload_cursor += 1
+                candidate = extra_fd["path"] if isinstance(extra_fd, dict) else str(extra_fd)
+                if candidate and os.path.exists(candidate):
+                    resolved_path = candidate
+            if resolved_path:
+                entry = {
+                    "image": resolved_path,
+                    "azimuth": float(fr.get("azimuth", default_angles[idx] if idx < len(default_angles) else (idx + 1) * 90.0)),
+                    "elevation": float(fr.get("elevation", 0.0)),
+                    "name": fr.get("name", default_names[idx] if idx < len(default_names) else f"view_{len(views_list)}"),
+                }
+                if fr.get("camera_angle_x") is not None:
+                    entry["camera_angle_x"] = float(fr["camera_angle_x"])
+                views_list.append(entry)
+    elif extra_images:
         angles = [90.0, 180.0, 270.0]
         names = ["right", "back", "left"]
         for idx, extra_fd in enumerate(extra_images):
@@ -1418,6 +1682,7 @@ def generate_3d(
         manual_fov=manual_fov,
         fov_unit=fov_unit,
         session_id=session_id,
+        solver_mode=solver_mode,
     )
 
 @app.post("/api/generate_multiview")
@@ -1447,18 +1712,22 @@ async def api_generate_multiview(request: Request):
         if not os.path.exists(img_ref):
             return JSONResponse({"error": f"File immagine non trovato: {img_ref}"}, status_code=400)
         
-        views_list.append({
+        entry = {
             "image": img_ref,
             "azimuth": float(v.get("azimuth", 0.0 if idx == 0 else 90.0 * idx)),
             "elevation": float(v.get("elevation", 0.0)),
-            "name": v.get("name", f"view_{idx}")
-        })
+            "name": v.get("name", f"view_{idx}"),
+        }
+        if v.get("camera_angle_x") is not None:
+            entry["camera_angle_x"] = float(v["camera_angle_x"])
+        views_list.append(entry)
 
     seed = int(payload.get("seed", 42))
     resolution = int(payload.get("resolution", 1024))
     manual_fov = float(payload.get("manual_fov", -1.0))
     fov_unit = payload.get("fov_unit", "deg")
     session_id = payload.get("session_id", uuid.uuid4().hex[:8])
+    solver_mode = str(payload.get("solver_mode", "euler_aaa"))
 
     try:
         res = await asyncio.to_thread(
@@ -1473,6 +1742,7 @@ async def api_generate_multiview(request: Request):
             manual_fov=manual_fov,
             fov_unit=fov_unit,
             session_id=session_id,
+            solver_mode=solver_mode,
         )
         render_urls = {}
         for mode, fds in res.get("render_paths", {}).items():
@@ -1490,10 +1760,136 @@ async def api_generate_multiview(request: Request):
         traceback.print_exc()
         return JSONResponse({"error": str(exc)}, status_code=500)
 
+
+def _resolve_safe_image_path(ref: str) -> str:
+    """Resolve an image URL or filesystem path safely within workspace/tmp/gradio."""
+    clean = urllib.parse.unquote((ref or "").strip())
+    if not clean:
+        raise FileNotFoundError("Percorso immagine vuoto.")
+    if clean.startswith(("http://", "https://")):
+        parsed = urllib.parse.urlparse(clean)
+        clean = parsed.path
+    if "/gradio_api/file=" in clean:
+        clean = clean.split("/gradio_api/file=", 1)[1]
+    elif clean.startswith("/file="):
+        clean = clean[len("/file="):]
+
+    if clean.startswith("/tmp/") and not clean.startswith("/tmp/gradio/"):
+        candidate = os.path.join(TMP_DIR, os.path.basename(clean))
+    elif clean.startswith("/assets/"):
+        candidate = os.path.join(ASSETS_DIR, os.path.relpath(clean.lstrip("/"), "assets"))
+    elif os.path.isabs(clean):
+        candidate = clean
+    else:
+        candidate = os.path.join(BASE_DIR, clean)
+
+    resolved = os.path.realpath(candidate)
+    allowed_roots = (os.path.realpath(BASE_DIR), os.path.realpath(TMP_DIR), os.path.realpath("/tmp/gradio"))
+    if not any(resolved == root or resolved.startswith(root + os.sep) for root in allowed_roots):
+        raise ValueError(f"Percorso immagine non consentito: {clean}")
+    if not os.path.isfile(resolved):
+        raise FileNotFoundError(f"Immagine non trovata: {resolved}")
+    return resolved
+
+
+def _synth_mv_locked(pil_img: Image.Image, seed: int, steps: int) -> Dict[str, Any]:
+    init_models()
+    with _gpu_lock.acquire_job("synthesize_multiview"):
+        try:
+            return synthesize_multiview_zero123plus(
+                pil_img,
+                out_dir=TMP_DIR,
+                rembg_model=pipeline.rembg_model,
+                seed=seed,
+                num_inference_steps=steps,
+            )
+        finally:
+            _release_host_ram()
+
+
+@app.post("/api/synthesize_multiview")
+async def api_synthesize_multiview(request: Request):
+    """
+    Synthesize 360° multi-angle RGBA views from a single front image using Zero123++ v1.2.
+    Accepts either multipart/form-data (`file`, `seed`, `steps`) or JSON (`image_path`/`image_url`, `seed`, `steps`).
+    """
+    ctype = (request.headers.get("content-type") or "").lower()
+    pil_img = None
+    seed = 42
+    steps = 28
+
+    try:
+        if "multipart/form-data" in ctype:
+            form = await request.form()
+            up_file = form.get("file")
+            if up_file is None:
+                return JSONResponse({"error": "File immagine mancante nella richiesta multipart."}, status_code=400)
+            raw = await up_file.read()
+            pil_img = Image.open(io.BytesIO(raw))
+            seed = int(form.get("seed") or 42)
+            steps = int(form.get("steps") or 28)
+        else:
+            payload = await request.json()
+            img_ref = payload.get("image_path") or payload.get("image_url") or ""
+            seed = int(payload.get("seed", 42))
+            steps = int(payload.get("steps", 28))
+            img_path = _resolve_safe_image_path(img_ref)
+            pil_img = Image.open(img_path)
+    except (FileNotFoundError, ValueError) as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except Exception as exc:
+        return JSONResponse({"error": f"Input non valido: {exc}"}, status_code=400)
+
+    try:
+        res = await asyncio.to_thread(_synth_mv_locked, pil_img, seed, steps)
+        return JSONResponse({"status": "ok", **res})
+    except Exception as exc:
+        import traceback
+        traceback.print_exc()
+        return JSONResponse({"error": f"Sintesi 360° non riuscita: {exc}"}, status_code=500)
+
+def generate_pbr_normal_map(base_color_img: Image.Image, strength: float = 0.45) -> Optional[Image.Image]:
+    """
+    Fallback calibrated Tangent-Space Normal Map (glTF / OpenGL format: +X right, +Y up, +Z out)
+    from base color luminance using normalized Scharr (/16) + Sobel (/4) kernels.
+    """
+    if base_color_img is None:
+        return None
+    try:
+        from falco3dgen.utils.aaa_pbr_baker import compute_calibrated_micro_normal
+        img_rgb = np.array(base_color_img.convert("RGB"), dtype=np.uint8)
+        n_ts = compute_calibrated_micro_normal(img_rgb, valid_mask=None, strength=strength)
+        normal_u8 = np.clip((n_ts * 0.5 + 0.5) * 255.0, 0, 255).astype(np.uint8)
+        return Image.fromarray(normal_u8, mode="RGB")
+    except Exception as exc:
+        print(f"[NormalMap] Error creating normal map: {exc}")
+        return None
+
+def generate_pbr_ao_map(base_color_img: Image.Image) -> Optional[Image.Image]:
+    """
+    Fallback calibrated Ambient Occlusion / Cavity map (Difference-of-Gaussians, halo-free).
+    glTF 2.0 expects the occlusion factor in the Red channel.
+    """
+    if base_color_img is None:
+        return None
+    try:
+        from falco3dgen.utils.aaa_pbr_baker import compute_calibrated_ao_map
+        img_rgb = np.array(base_color_img.convert("RGB"), dtype=np.uint8)
+        ao_rgb = compute_calibrated_ao_map(img_rgb, geom_cavity=None, valid_mask=None)
+        return Image.fromarray(ao_rgb, mode="RGB")
+    except Exception as exc:
+        print(f"[AOMap] Error creating AO map: {exc}")
+        return None
+
 @app.api()
 @spaces.GPU(duration=240)
 def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, session_id: str = "") -> FileData:
     init_models()
+    with _gpu_lock.acquire_job("extract_glb"):
+        return _extract_glb_impl(state_path, decimation_target, texture_size, session_id)
+
+
+def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int, session_id: str = "") -> FileData:
     _reset_progress(session_id)
     _update_progress("Decodifica rappresentazione latente 3D", 0, 1)
 
@@ -1505,30 +1901,49 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         torch.cuda.empty_cache()
         _update_progress("Decodifica rappresentazione latente 3D", 1, 1)
 
+        from falco3dgen.utils.aaa_pbr_baker import to_glb_aaa
+
+        used_aaa_baker = False
         try:
-            glb = o_voxel.postprocess.to_glb(
+            glb = to_glb_aaa(
                 vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
                 coords=mesh.coords, attr_layout=pipeline.pbr_attr_layout,
                 grid_size=res, aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
                 decimation_target=decimation_target, texture_size=texture_size,
-                remesh=True, remesh_band=1, remesh_project=0, use_tqdm=True,
+                remesh=True, remesh_band=1, remesh_project=0.9,
+                micro_normal_strength=0.20, use_tqdm=True,
             )
+            used_aaa_baker = True
+            print(f"[Extract] AAA GPU PBR Baker completed (texture_size={texture_size}, remesh_project=0.9, High->Low Normal + Cavity AO).")
         except RuntimeError as exc:
             if "out of memory" in str(exc).lower() and texture_size > 2048:
-                print(f"[Extract] CUDA OOM at texture_size={texture_size}, retrying with 2048...")
+                print(f"[Extract] CUDA OOM in AAA Baker at texture_size={texture_size}, retrying at 2048...")
+                gc.collect()
+                torch.cuda.empty_cache()
+                glb = to_glb_aaa(
+                    vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
+                    coords=mesh.coords, attr_layout=pipeline.pbr_attr_layout,
+                    grid_size=res, aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
+                    decimation_target=decimation_target, texture_size=2048,
+                    remesh=True, remesh_band=1, remesh_project=0.9,
+                    micro_normal_strength=0.20, use_tqdm=True,
+                )
+                used_aaa_baker = True
+                print("[Extract] AAA GPU PBR Baker completed at 2048 fallback.")
+            else:
+                print(f"[Extract] AAA Baker failed ({exc}), falling back to o_voxel.postprocess.to_glb...")
                 gc.collect()
                 torch.cuda.empty_cache()
                 glb = o_voxel.postprocess.to_glb(
                     vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
                     coords=mesh.coords, attr_layout=pipeline.pbr_attr_layout,
                     grid_size=res, aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-                    decimation_target=decimation_target, texture_size=2048,
-                    remesh=True, remesh_band=1, remesh_project=0, use_tqdm=True,
+                    decimation_target=decimation_target, texture_size=min(texture_size, 2048),
+                    remesh=True, remesh_band=1, remesh_project=0.9, use_tqdm=True,
                 )
-            else:
-                raise
         del mesh
         mesh = None
+        # Proper rotation (det = +1): preserves tangent-space handedness of Normal Map
         rot = np.array([
             [-1,  0,  0,  0],
             [ 0,  0, -1,  0],
@@ -1537,6 +1952,23 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         ], dtype=np.float64)
         glb.apply_transform(rot)
 
+        # Attach fallback calibrated Normal/AO maps only if AAA GPU baker was not used
+        if not used_aaa_baker:
+            try:
+                if hasattr(glb, "visual") and getattr(glb.visual, "material", None) is not None:
+                    mat = glb.visual.material
+                    base_tex = getattr(mat, "baseColorTexture", None)
+                    if base_tex is not None:
+                        normal_tex = generate_pbr_normal_map(base_tex, strength=0.45)
+                        if normal_tex is not None:
+                            mat.normalTexture = normal_tex
+                        ao_tex = generate_pbr_ao_map(base_tex)
+                        if ao_tex is not None:
+                            mat.occlusionTexture = ao_tex
+                        print("[Extract] Attached fallback calibrated Tangent Normal Map and AO to GLB material.")
+            except Exception as _pbr_exc:
+                print(f"[Extract] Warning generating fallback PBR normal/AO maps: {_pbr_exc}")
+
         out_glb = os.path.join(TMP_DIR, f"result_{int(time.time()*1000)}.glb")
         # Export lossless PNG PBR textures inside GLB so Web preview, Blender and Unity keep identical full quality
         glb.export(out_glb, extension_webp=False)
@@ -1544,8 +1976,7 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         return FileData(path=out_glb)
     finally:
         del mesh
-        gc.collect()
-        torch.cuda.empty_cache()
+        _release_host_ram()
 
 @app.get("/api/models")
 async def api_list_models():
@@ -1629,7 +2060,9 @@ if __name__ == "__main__":
     import importlib.util
     parser = argparse.ArgumentParser(description="Falco3DGen Demo Server")
     parser.add_argument("--low_vram", action="store_true",
-                        help="Enable low-VRAM mode: models lazy-load to GPU per stage.")
+                        help="Enable low-VRAM mode (default: enabled): models lazy-load to GPU per stage.")
+    parser.add_argument("--no_low_vram", action="store_true",
+                        help="Disable low-VRAM mode and keep pipeline models resident on GPU (>=24GB VRAM).")
     parser.add_argument("--bg_init", action="store_true",
                         help="Initialize/download models in a background thread so UI starts immediately.")
     parser.add_argument("--host", type=str, default=os.environ.get("GRADIO_SERVER_NAME", "0.0.0.0"),
@@ -1639,7 +2072,9 @@ if __name__ == "__main__":
     parser.add_argument("--share", action="store_true",
                         help="Enable Gradio public share link.")
     args, remaining = parser.parse_known_args()
-    if args.low_vram:
+    if args.no_low_vram:
+        LOW_VRAM = False
+    elif args.low_vram:
         LOW_VRAM = True
 
     # Install utils3d only if missing

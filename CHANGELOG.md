@@ -5,6 +5,46 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase A: Hardening `LOW_VRAM=1` Default, `refine_hands=False` su API & Semaforo GPU - 2026-11-19
+### Aggiunto & Corretto
+- **Semaforo GPU con Telemetria Live & Protezione Busy (`pixal3d/utils/gpu_semaphore.py`, `app.py`)**:
+  - Introdotto `GpuExecutionGate(max_concurrent=1)` basato su `threading.BoundedSemaphore` con `_state_lock` separato (telemetria non-bloccante) in sostituzione del `threading.Lock()` grezzo su `_gpu_lock`.
+  - Etichettati tutti i job GPU (`preprocess`, `generate_3d`, `synthesize_multiview`, `extract_glb`), protetto `purge_system_cache()` tramite `try_acquire_job("clean_cache", timeout=1.5)` con risposta HTTP **`409 Busy`** su `POST /api/clean_cache` se la GPU è impegnata, e separato `_purge_system_cache_impl()` per evitare auto-deadlock in `_cleanup_old_tmp_files()`.
+  - Esposti i campi `gpu_busy`, `gpu_active_job`, `gpu_waiting`, `gpu_max_concurrent` su `GET /app_config` (con `refine_hands_default: false`) e `GET /api/cache_status`.
+- **`LOW_VRAM=1` Safe-by-Default & Allineamento `refine_hands=False` (`app.py`)**:
+  - `LOW_VRAM` e il cap `naf_target_size=512` (<22 GB) in `app.py` ora assumono default **`"1"`** anche all'avvio diretto fuori Docker (`--no_low_vram` opzionale come opt-out).
+  - Corretto il default di `api_rig_animate_export` (`app.py`) da `payload.get("refine_hands", True)` a **`False`**, allineando tutti e 4 i livelli (`index.html`, `app.py`, `rig_and_animate.py`, `blender_rig_pipeline.py`).
+- **Verifiche (`tests/test_phase_a_vram_hands_semaphore.py`, Chrome Web UI E2E `http://localhost:7860`)**:
+  - Suite `unittest` Fase A: **3/3 OK** (mutua esclusione 6 thread, `GpuBusyError`, release su eccezione, config/layer `LOW_VRAM=1` & `refine_hands=False`).
+  - Web UI Chrome E2E (`0` errori JS/console): verificati `/app_config`, `/api/cache_status`, `#refine-hands-check` non spuntato, export UI `falco3dgen_humanoid_idle_14fe6762_unity.fbx` (`hand_refinement.enabled=false`) e chiamata `/api/rig_animate_export` senza chiave `refine_hands` (`hand_refinement.enabled=false`).
+
+---
+
+## [Unreleased] - Euler AAA 18-Step, FastCache Persistente, Fix OOM Consecutivo & Multi-View 360° - 2026-11-19
+### Aggiunto & Migliorato
+- **Profilo Default `Euler AAA (18 step)` & Rimozione Regressione `AB2`** (`app.py`, `index.html`):
+  - Ripristinato `FlowEulerGuidanceIntervalSampler` (`_apply_solver_mode`) come solutore canonico on-manifold con 3 preset selezionabili da `#solver-mode`: **`euler_aaa` (default, 18 step)**, **`euler` (12 step veloce)** ed **`euler_ultra` (24 step cinema)**.
+  - I valori legacy `"ab2"` / `"ab2_fast"` vengono automaticamente reindirizzati a `"euler_aaa"` / `"euler"` con log di avviso (risolto il degrado geometrico "squagliato/melted" causato dall'overshoot del passo variabile `AB2` con schedule `rescale_t=5.0/3.0` e `CFG=7.5`).
+  - Alzata la decimazione predefinita AAA a **`250k (AAA High)`** (`value="250000"`) e calibrato `micro_normal_strength=0.20` in `to_glb_aaa()` per preservare visiere, dettagli hard-surface e riflessi senza micro-increspature sull'albedo.
+- **Volume Persistente `FastCache` Nativo Linux (`falco3d_fastcache`)** (`pixal3d/models/__init__.py`, `docker-compose.yml`):
+  - Pre-cast atomico a dtype nativo in `/var/cache/falco3dgen_fast` montato su volume Docker dedicato `falco3d_fastcache`: ricaricamento dei 7 checkpoint DiT/VAE in **0.4s – 4.1s (`HIT`)** invece di ~14s–52s dal bind mount Windows/9p.
+  - Verificata identità numerica bit-esatta su tutti e 7 i file (`max_diff=0.0`, preservazione tensori `complex64` `rope_phases`).
+- **Fix Multi-View Reale 4 Angoli, `_gpu_lock` & Zero123++ (Beta)** (`app.py`, `index.html`, `pixal3d/pipelines/pixal3d_mv_image_to_3d.py`, `pixal3d/utils/multiview_synthesizer.py`):
+  - Corretto il bug in `generate_3d` dove `views_metadata` senza `path` ignorava `extra_images`; collegata `Falco3DGenMVImageTo3DPipeline` con pesi condivisi (`0 MB` extra) e `_gpu_lock` trasversale su `preprocess`, `_run_3d_generation`, `extract_glb_api` e `/api/synthesize_multiview`.
+  - Esposto `#btn-auto-mv-synth` come **`✨ Viste 360° AI (Beta)`** (`Zero123++ v1.2`) con tooltip che lo consiglia per viste studio frontali piatte (preferire Singola Vista o 4 foto reali per scatti angolati).
+
+### Corretto
+- **Fix OOM Linux Consecutivo (`exitCode=137`) su Container WSL2 `15.16 GiB`** (`app.py`, `docker-compose.yml`, `pixal3d/trainers/flow_matching/mixins/image_conditioned_proj.py`):
+  - Configurati `MALLOC_ARENA_MAX=2`, `MALLOC_MMAP_THRESHOLD_=131072` e `MALLOC_TRIM_THRESHOLD_=131072` in `docker-compose.yml` + helper `_release_host_ram()` (`gc.collect()` + `libc.malloc_trim(0)` + `torch.cuda.empty_cache()`) nei blocchi `finally:` di generazione, extraction, Zero123++ e `purge_system_cache()`: `RssAnon` ridotto da `10.39 GiB` post-run a **`6.05 GiB`** anche dopo due pipeline complete consecutive.
+  - Impostato cap `naf_target_size=512` sulle GPU `< 22 GB` in `LOW_VRAM=1` (evitando lo stall WDDM del tensore fp32 `[1, 1024, 1024, 1024]` da `4.29 GiB`).
+
+### Verificato (Chrome Web UI Consecutivo — Fase 1 SV + Fase 2 MV Villa — `0` Errori Console)
+- **Collaudo Consecutivo nella Medesima Sessione Container (`RestartCount=0`, `OOMKilled=false`)**:
+  - **Fase 1 (Single-View `02_stormtrooper_movie.jpg`, `euler_aaa` 18 step, `250k`, 4K Baker)**: build one-time FastCache + generazione `194.5s`, estrazione 4K `61.8s`, export statico `exports/falco3dgen_none_none_6d4f9483_*` `19.7s` (`24_falco3dgen_sv_euler_aaa_stormtrooper.png`, armatura/visore/addome/blaster nitidi).
+  - **Fase 2 (True Multi-View 4 angoli `assets/villa/`, `euler_aaa` 18 step, `250k`, 4K Baker, 7/7 FastCache `HIT`)**: generazione `105.5s`, estrazione 4K `84.5s`, export statico `exports/falco3dgen_none_none_bfd3e31d_*` `21.1s` (`25_falco3dgen_mv_euler_aaa_villa_360.png`).
+
+---
+
 ## [Unreleased] - Fase D: Routing Multi-Track, Preservazione Ossa Extra Umanoidi & Prova Unity 6 - 2026-11-19
 ### Aggiunto & Risolto
 - **Fix Preservazione Ossa Extra su Rig Humanoid** (`pixal3d/utils/blender_rig_pipeline.py`):
