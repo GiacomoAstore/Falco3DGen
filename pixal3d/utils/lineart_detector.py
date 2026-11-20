@@ -1,5 +1,5 @@
 """
-Pixal3D Line-Art & Monochrome Input Detector (Fase 1).
+Falco3DGen Line-Art & Monochrome Input Detector (Fase 1).
 Analyzes 2D reference images using multi-factor computer vision heuristics:
 1. Saturation distribution & chromatic fill ratio.
 2. Histogram bimodality & tonal gradient continuity (separating line-art from B&W photos / gray renders / marble statues / black cats).

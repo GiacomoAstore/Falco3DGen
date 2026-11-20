@@ -1,5 +1,5 @@
 """
-Unit tests for Pixal3D Line-Art & Monochrome Detector (Fase 1 updated).
+Unit tests for Falco3DGen Line-Art & Monochrome Detector (Fase 1 updated).
 Verifies:
 1. Paperino-Felice.png -> LINEART_MONOCHROME with generic warning.
 2. Flat-color anime -> PHOTO_COLOR with ZERO warning (must not trigger!).
@@ -19,7 +19,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.utils.lineart_detector import (
+from Falco3DGen.utils.lineart_detector import (
     analyze_image_type,
     CLASSIFICATION_LINEART_MONOCHROME,
     CLASSIFICATION_LINEART_COLORED,
@@ -120,3 +120,4 @@ class TestLineArtDetector(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

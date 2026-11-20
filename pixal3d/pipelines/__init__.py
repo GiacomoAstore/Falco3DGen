@@ -5,6 +5,8 @@ __attributes = {
     "Trellis2TexturingPipeline": "trellis2_texturing",
     "Pixal3DImageTo3DPipeline": "pixal3d_image_to_3d",
     "Pixal3DMVImageTo3DPipeline": "pixal3d_mv_image_to_3d",
+    "Falco3DGenImageTo3DPipeline": "pixal3d_image_to_3d",
+    "Falco3DGenMVImageTo3DPipeline": "pixal3d_mv_image_to_3d",
 }
 
 

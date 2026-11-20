@@ -44,7 +44,7 @@
    - *Domanda*: È preferibile una pipeline rapida (risoluzione 512 voxel, 8 sampling steps, tempo totale ~25 secondi) o una pipeline ad alta fedeltà (risoluzione 1024 voxel, 20 steps, texture 2K, tempo totale ~90-120 secondi)?
 
 8. **Convenzione Assi e Allineamento Frontale**:
-   - *Domanda*: Come deve essere risolta l'incoerenza geometrica rilevata su MoGe-2 / Pixal3D (mesh che guardano verso $+Y$ a fronte di un sistema di rig e convenzioni Blender che assumono $-Y$)?
+   - *Domanda*: Come deve essere risolta l'incoerenza geometrica rilevata su MoGe-2 / Falco3DGen (mesh che guardano verso $+Y$ a fronte di un sistema di rig e convenzioni Blender che assumono $-Y$)?
    - *Proposta da validare*: Formalizzare un ADR che imponga la convenzione reale prodotta dalla rete Neurale ($+Y$ come fronte del personaggio in Blender) e aggiornare coerentemente la matrice di orientamento in `joint_estimator.py` e nell'export FBX.
 
 ---
@@ -56,3 +56,4 @@
 
 10. **Esecuzione Offline vs Dipendenze di Rete**:
     - *Domanda*: L'ambiente deve poter funzionare in totale isolamento di rete (air-gapped offline), oppure è ammessa la connessione verso CDN esterne per font/icone e l'hub HuggingFace per l'aggiornamento dei pesi?
+

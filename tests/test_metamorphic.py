@@ -1,5 +1,5 @@
 """
-Metamorphic Testing Suite for Pixal3D Phase 2a.2 Humanoid Joint Estimator.
+Metamorphic Testing Suite for Falco3DGen Phase 2a.2 Humanoid Joint Estimator.
 Verifies morphological invariants under geometric transformations:
 1. Mirroring Invariance: X -> -X implies swap(Left, Right) with mirrored X (< 3.0 mm diff).
 2. Uniform Scaling Invariance: mesh * alpha implies joints * alpha (< 0.1% * H).
@@ -14,7 +14,7 @@ import trimesh
 import numpy as np
 
 sys.path.insert(0, "/app")
-from pixal3d.rigging import estimate_humanoid_joints
+from Falco3DGen.rigging import estimate_humanoid_joints
 
 FIXTURES_DIR = "/app/tests/fixtures"
 
@@ -221,3 +221,4 @@ def run_metamorphic_suite():
 
 if __name__ == "__main__":
     run_metamorphic_suite()
+

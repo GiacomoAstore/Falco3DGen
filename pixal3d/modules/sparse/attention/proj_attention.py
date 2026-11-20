@@ -1,5 +1,5 @@
 """
-Sparse View-Aligned Projection Attention Module for Pixal3D
+Sparse View-Aligned Projection Attention Module for Falco3DGen
 
 Sparse versions of ProjectAttention and GatedProjectAttention.
 

@@ -1,4 +1,4 @@
-# Piano Architetturale: Rigging & Skinning Multi-Categoria v2 (Pixal3D)
+# Piano Architetturale: Rigging & Skinning Multi-Categoria v2 (Falco3DGen)
 
 ## 1. Obiettivi e Non-Obiettivi
 
@@ -24,17 +24,17 @@
    - Analisi istogramma di saturazione e gradienti per intercettare disegni al tratto e avvisare l'utente del rischio resa "gesso monocromatico".
 
 ### Non-Obiettivi (Out of Scope)
-1. **Cavità boccale (Becco pieno)**: Limite intrinseco della sintesi volumetrica da singola vista (Trellis-2/Pixal3D); tracciato nel backlog separato della generazione 3D.
+1. **Cavità boccale (Becco pieno)**: Limite intrinseco della sintesi volumetrica da singola vista (Trellis-2/Falco3DGen); tracciato nel backlog separato della generazione 3D.
 2. **Colorazione automatica Disney/IP protetti**: Nessun download di modelli generativi di colorazione (ControlNet/Colorizer pesanti); gestione tramite avviso informativo in UI.
 3. **Clip di animazione procedurali per Animali/Creature nella v1**: Per quadrupedi e creature il sistema consegna la mesh riggata e pesata (Avatar Generic), pronta per l'animazione manuale o retargeting in Unity/Blender; i preset di animazione procedurale quadrupede sono differiti alla v2 nel backlog.
-4. **Modifiche non autorizzate al codice di produzione**: Nessuna modifica a `pixal3d/utils/blender_rig_pipeline.py` fino al completamento e approvazione delle Fasi 0 e 1.
+4. **Modifiche non autorizzate al codice di produzione**: Nessuna modifica a `Falco3DGen/utils/blender_rig_pipeline.py` fino al completamento e approvazione delle Fasi 0 e 1.
 
 ---
 
 ## 2. Decisioni Architetturali (ADR)
 
 ### ADR-01: Router di Categoria & Riggability Check Parametrico
-- **Contesto**: Il sistema Pixal3D accetta immagini e testo di qualsiasi natura (oggetti inanimati, quadrupedi, bipedi cartoon, umani realistici, robot). Un rig umanoide a 19 ossa fallisce o distorce gravemente oggetti rigidi o quadrupedi.
+- **Contesto**: Il sistema Falco3DGen accetta immagini e testo di qualsiasi natura (oggetti inanimati, quadrupedi, bipedi cartoon, umani realistici, robot). Un rig umanoide a 19 ossa fallisce o distorce gravemente oggetti rigidi o quadrupedi.
 - **Decisione**: Introdurre un `Category Router` a 3 rami prima del rigging:
   1. `Oggetto` $\rightarrow$ Rigging bypassato, impostazione pivot alla base, export statico.
   2. `Umanoide` $\rightarrow$ Pipeline geometrica/geodetica 19 ossa Mecanim (3 rami di rest pose).
@@ -78,7 +78,7 @@
 
 ### ADR-08: Motore Nativo di Scheletrizzazione su Scipy/Trimesh (Zero Dipendenze Binarie Esterne)
 - **Contesto**: Librerie esterne specializzate di scheletrizzazione impongono vincoli critici: alcune usano licenze copyleft non compatibili (es. CGAL-based con GPLv3), mentre altre come `skeletor` (pur avendo licenza permissiva MIT) richiedono dipendenze binarie C++ pesanti e complesse da compilare cross-platform (CGAL, numba, cython, toolchain GCC/MSVC), aumentando il footprint dell'immagine Docker e rischiando instabilità runtime su container Windows/Linux.
-- **Decisione**: Implementare l'intero motore di estrazione volumetrica, scheletrizzazione e rigging all'interno di `pixal3d/rigging/` sfruttando unicamente lo stack standard già installato (`numpy`, `scipy.spatial`, `scipy.sparse.csgraph`, `scipy.ndimage`, `trimesh`). Il modulo include Euclidean Distance Transform (EDT) esatto 3D su occupancy grid (`vox.fill()`), bridging automatico delle isole disconnesse (seam e primitive separate), ricerca geodetica Dijkstra, identificazione del gomito tramite deflessione cordale ortogonale, e affettamento planare continuo sub-voxel. Tempo di esecuzione totale $< 250\text{ ms}$ su 500k vertici, consumo di VRAM $= 0$, e footprint RAM $< 50\text{ MB}$.
+- **Decisione**: Implementare l'intero motore di estrazione volumetrica, scheletrizzazione e rigging all'interno di `Falco3DGen/rigging/` sfruttando unicamente lo stack standard già installato (`numpy`, `scipy.spatial`, `scipy.sparse.csgraph`, `scipy.ndimage`, `trimesh`). Il modulo include Euclidean Distance Transform (EDT) esatto 3D su occupancy grid (`vox.fill()`), bridging automatico delle isole disconnesse (seam e primitive separate), ricerca geodetica Dijkstra, identificazione del gomito tramite deflessione cordale ortogonale, e affettamento planare continuo sub-voxel. Tempo di esecuzione totale $< 250\text{ ms}$ su 500k vertici, consumo di VRAM $= 0$, e footprint RAM $< 50\text{ MB}$.
 
 ### ADR-09: Specifiche Numeriche dei Joint Mecanim, Metriche Invarianti e Registro Crittografico Ground Truth (SHA-256)
 - **Contesto**: Nelle iterazioni preliminari sono emerse ambiguità nella definizione anatomica dei giunti (es. `Chest` posizionato sopra la clavicola o `Hips` asimmetrico su mesh simmetriche), discrepanze nelle unità di misura (mm vs m), cancellazione spuria di errori signed su assi speculari, e il rischio di alterazione retroattiva o circolarità delle annotazioni di ground truth.
@@ -139,7 +139,7 @@ $$q_{final}(t, b) = \text{slerp}(q_{char, rest}(b), q_{char}(t, b), w_{mask}(b))
 - **Requisiti Hardware & VRAM**:
   - Acceleratore: NVIDIA CUDA GPU.
   - VRAM minima in inferenza: **8 GB VRAM**.
-  - Sulla nostra NVIDIA RTX 5070 Ti (16 GB totali), Trellis-2/Pixal3D opera in Low-VRAM (~5-6 GB allocati). L'esecuzione contemporanea in memoria potrebbe saturare la scheda. Pertanto, UniRig deve operare in un **processo separato** che alloca e rilascia la VRAM all'uscita.
+  - Sulla nostra NVIDIA RTX 5070 Ti (16 GB totali), Trellis-2/Falco3DGen opera in Low-VRAM (~5-6 GB allocati). L'esecuzione contemporanea in memoria potrebbe saturare la scheda. Pertanto, UniRig deve operare in un **processo separato** che alloca e rilascia la VRAM all'uscita.
 - **Pesi del Modello su Hugging Face (`VAST-AI/UniRig`)**:
   - `skeleton/rignet/model.ckpt`: **622 MB** (predittore gerarchia scheletrica).
   - *(Variante opzionale)* `skeleton/articulation-xl_quantization_256/model.ckpt`: **1.44 GB**.
@@ -147,7 +147,7 @@ $$q_{final}(t, b) = \text{slerp}(q_{char, rest}(b), q_{char}(t, b), w_{mask}(b))
   - **Dimensione Totale Pesi**: **~5.0 GB** (o ~5.8 GB con variante grande).
 - **Vincolo Vincolante**: **NESSUN DOWNLOAD DI PESI** viene effettuato senza l'esplicito consenso del committente.
 - **Architettura di Integrazione Proposta**:
-  - Subprocess isolato: `python -m pixal3d.neural_rig.unirig_worker --manifest <path_manifest.json>`.
+  - Subprocess isolato: `python -m Falco3DGen.neural_rig.unirig_worker --manifest <path_manifest.json>`.
   - Manifest JSON di scambio: `{ "input_mesh": "mesh.glb", "output_armature": "rig.json", "output_weights": "weights.npz" }`.
   - Post-processing: Ridenominazione nodi gerarchici per convenzione Unity Generic e filtro di potatura pesi (`top-4 influences`, azzeramento $< 0.01$, rinormalizzazione somma 1.0).
 
@@ -243,3 +243,4 @@ I prompt testuali generati dal sistema o guidati dai template utente utilizzeran
 
 5. **Download Pesi UniRig per Ramo Animali**: Confermi l'architettura a sottoprocesso isolato per UniRig e intendi approvare il download dei pesi (~5 GB da HuggingFace) al momento dell'avvio della Fase 5?
    - *Default proposto*: Attendere il completamento e accettazione delle Fasi 0-4 prima di richiedere il download dei pesi UniRig.
+

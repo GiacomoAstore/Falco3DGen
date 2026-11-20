@@ -9,21 +9,21 @@ Tutti i test risiedono nella cartella `tests/` ed eseguono validazioni quantitat
 
 | File di Test | Cosa Testa | Stato Oggi | Comando per Eseguirlo | Tempo Tipico | Report Generato |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`tests/test_branch_classification.py`** | Category Router a 3 rami su 15 fixture di tuning e 4 di held-out | **PASS** (19/19, 100%) | `docker exec pixal3d-pipeline python tests/test_branch_classification.py` | 5.8s | `tests/branch_classification_report.json` |
-| **`tests/test_metamorphic.py`** | Invarianza a specchio ($X \to -X$), scala ($\times 1.5$), rotazione yaw ($5^\circ$) e rumore sui vertici ($\sigma=0.005 H$) | **PASS** (4/4 invarianti) | `docker exec pixal3d-pipeline python tests/test_metamorphic.py` | 4.2s | `tests/metamorphic_report.json` |
-| **`tests/test_lineart_detector.py`** | Riconoscimento immagini line-art, bozzetti e rendering monocromatici | **PASS** (6/6 asserzioni) | `docker exec pixal3d-pipeline python tests/test_lineart_detector.py` | 0.02s | Output a console unittest |
-| **`tests/test_phase2a2_unified.py`** | Benchmark unificato Phase 2a.2 (tuning set, held-out, mannequin $N=30$, manifest SHA-256) | **PASS** (Overall Pass: True) | `docker exec pixal3d-pipeline python tests/test_phase2a2_unified.py` | 18.5s | `tests/phase2a2_report.json` |
-| **`tests/test_mannequin_generator.py`** | Generatore procedurale di mannequin umanoidi con pose e proporzioni randomizzate | **PASS** | `docker exec pixal3d-pipeline python tests/test_mannequin_generator.py` | 3.1s | Output a console |
-| **`tests/test_rigging_metrics.py`** | Benchmark baseline del rigger legacy e misura del cross-bleed pesi via Blender | **PASS** | `docker exec pixal3d-pipeline blender --background --python tests/test_rigging_metrics.py` | 3.8s | `tests/baseline_rigging_report.json` |
-| **`tests/test_phase2a1_unified.py`** | Test di regressione per l'iterazione 2a.1 (sub-voxel refinement) | **PASS** | `docker exec pixal3d-pipeline python tests/test_phase2a1_unified.py` | 12.0s | `tests/phase2a1_report.json` |
-| **`tests/test_phase2a.py`** | Test preliminare Phase 2a (voxel curve skeleton iniziale) | **PASS** | `docker exec pixal3d-pipeline python tests/test_phase2a.py` | 8.5s | `tests/phase2a_report.json` |
+| **`tests/test_branch_classification.py`** | Category Router a 3 rami su 15 fixture di tuning e 4 di held-out | **PASS** (19/19, 100%) | `docker exec Falco3DGen-pipeline python tests/test_branch_classification.py` | 5.8s | `tests/branch_classification_report.json` |
+| **`tests/test_metamorphic.py`** | Invarianza a specchio ($X \to -X$), scala ($\times 1.5$), rotazione yaw ($5^\circ$) e rumore sui vertici ($\sigma=0.005 H$) | **PASS** (4/4 invarianti) | `docker exec Falco3DGen-pipeline python tests/test_metamorphic.py` | 4.2s | `tests/metamorphic_report.json` |
+| **`tests/test_lineart_detector.py`** | Riconoscimento immagini line-art, bozzetti e rendering monocromatici | **PASS** (6/6 asserzioni) | `docker exec Falco3DGen-pipeline python tests/test_lineart_detector.py` | 0.02s | Output a console unittest |
+| **`tests/test_phase2a2_unified.py`** | Benchmark unificato Phase 2a.2 (tuning set, held-out, mannequin $N=30$, manifest SHA-256) | **PASS** (Overall Pass: True) | `docker exec Falco3DGen-pipeline python tests/test_phase2a2_unified.py` | 18.5s | `tests/phase2a2_report.json` |
+| **`tests/test_mannequin_generator.py`** | Generatore procedurale di mannequin umanoidi con pose e proporzioni randomizzate | **PASS** | `docker exec Falco3DGen-pipeline python tests/test_mannequin_generator.py` | 3.1s | Output a console |
+| **`tests/test_rigging_metrics.py`** | Benchmark baseline del rigger legacy e misura del cross-bleed pesi via Blender | **PASS** | `docker exec Falco3DGen-pipeline blender --background --python tests/test_rigging_metrics.py` | 3.8s | `tests/baseline_rigging_report.json` |
+| **`tests/test_phase2a1_unified.py`** | Test di regressione per l'iterazione 2a.1 (sub-voxel refinement) | **PASS** | `docker exec Falco3DGen-pipeline python tests/test_phase2a1_unified.py` | 12.0s | `tests/phase2a1_report.json` |
+| **`tests/test_phase2a.py`** | Test preliminare Phase 2a (voxel curve skeleton iniziale) | **PASS** | `docker exec Falco3DGen-pipeline python tests/test_phase2a.py` | 8.5s | `tests/phase2a_report.json` |
 | **`tests/test_e2e_browser.py`** | Test end-to-end via browser headless con polling progress | **NON VERIFICATO** | Script headless locale (richiede server 7860 e browser CDP) | ~45s | Output a console |
 
 ---
 
 ## 2. Inventario delle Fixture Disponibili (`tests/fixtures/`)
 
-Le fixture sono memorizzate come file `.glb` standard accompagnati dal rispettivo file JSON di annotazione ground truth dei joint anatomici e protetti crittograficamente da hash SHA-256 in [tests/fixtures/gt_manifest.json](file:///c:/Users/Utente/Downloads/Pixal3D/tests/fixtures/gt_manifest.json).
+Le fixture sono memorizzate come file `.glb` standard accompagnati dal rispettivo file JSON di annotazione ground truth dei joint anatomici e protetti crittograficamente da hash SHA-256 in [tests/fixtures/gt_manifest.json](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/fixtures/gt_manifest.json).
 
 ### A. Fixture Sintetiche di Tuning (12 Mesh)
 1. `fixture_canonical_tpose.glb`: Bipede standard in T-pose simmetrica (baseline per errore sub-voxel).
@@ -65,6 +65,7 @@ Situate in `tests/fixtures/held_out/`:
 
 ## 4. Stato di Linting, Type-Checking e Formattazione
 
-- **Type-Checking (Mypy / Pyright)**: **ASSENTE**. Nessun tool di type-checking statico è configurato. Nel codice (`app.py`, `pixal3d/`) sono presenti type hints parziali (`Optional`, `Dict`, `Tuple`), ma non vengono validati sistematicamente.
+- **Type-Checking (Mypy / Pyright)**: **ASSENTE**. Nessun tool di type-checking statico è configurato. Nel codice (`app.py`, `Falco3DGen/`) sono presenti type hints parziali (`Optional`, `Dict`, `Tuple`), ma non vengono validati sistematicamente.
 - **Linter (Flake8 / Ruff / Pylint)**: **ASSENTE**. Nessun file di configurazione (`.flake8`, `ruff.toml`, `pyproject.toml`) è presente nella radice del progetto. Lo stile del codice presenta formattazione mista (indentazioni a 4 spazi, righe lunghe oltre 120 caratteri, import duplicati).
 - **Formatters (Black / isort)**: **ASSENTE**. Nessun hook pre-commit o script di formattazione automatica attivo.
+

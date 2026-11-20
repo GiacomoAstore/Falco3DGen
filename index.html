@@ -1456,18 +1456,18 @@
                                 oninput="updateVal('shape_gs')">
                         </div>
                         <div class="input-wrapper">
-                            <label>Solutore Flow Matching</label>
+                            <label>Profilo Qualità Campionamento (Euler)</label>
                             <select id="solver-mode">
-                                <option value="ab2" selected>2° Ordine AB2 (AAA Nitido, 12 step)</option>
-                                <option value="ab2_fast">2° Ordine AB2 Rapido (8 step)</option>
-                                <option value="euler">Eulero 1° Ordine (Classico)</option>
+                                <option value="euler_aaa" selected>Euler AAA Alta Fedeltà (18 step)</option>
+                                <option value="euler">Euler Originale (12 step — Veloce)</option>
+                                <option value="euler_ultra">Euler Cinema (24 step — Massima Nitidezza)</option>
                             </select>
                         </div>
                         <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.5rem 0;">
                         <div class="input-wrapper">
                             <label>Decimazione Poligoni <span><span id="decim_val"><span
-                                            id="decimation_val">100k (AAA Real-Time)</span></span></span></label>
-                            <input type="range" id="decimation" min="50000" max="1000000" step="10000" value="100000"
+                                            id="decimation_val">250k (AAA High)</span></span></span></label>
+                            <input type="range" id="decimation" min="50000" max="1000000" step="10000" value="250000"
                                 oninput="updateVal('decimation')">
                         </div>
                     </div>
@@ -1823,13 +1823,13 @@
                                             <span class="radar-status" id="radar-status-text">0 / 4 CARICATE</span>
                                         </div>
                                     </div>
-                                    <!-- Sintesi Automatica 360° AI (Zero123++) -->
+                                    <!-- Sintesi Automatica 360° AI (Zero123++ Beta) -->
                                     <button class="btn btn-outline" id="btn-auto-mv-synth" type="button" disabled
-                                        title="Genera automaticamente le viste Destra, Retro e Sinistra (360°) dalla vista frontale tramite AI Zero123++"
+                                        title="Sintetizza viste 360° tramite Zero123++ (consigliato per viste studio frontali piatte; per foto reali angolate preferire Singola Vista o 4 foto reali)"
                                         style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(16,185,129,0.55); color: #34d399; opacity: 0.55; cursor: not-allowed;">
                                         <i data-lucide="orbit"
                                             style="width: 14px; height: 14px; color: #34d399;"></i>
-                                        ✨ Sintetizza Viste 360° AI
+                                        ✨ Viste 360° AI (Beta)
                                     </button>
                                     <!-- Carica Esempio 4 Viste -->
                                     <button class="btn btn-outline" id="load-mv-example-btn-top" type="button"
@@ -3305,7 +3305,7 @@
                     framesMeta.push(frameMeta);
                 }
 
-                const solverMode = document.getElementById('solver-mode')?.value || 'ab2';
+                const solverMode = document.getElementById('solver-mode')?.value || 'euler_aaa';
                 const params = {
                     image: frontObj.preprocessed ? handle_file(frontObj.preprocessed) : handle_file(frontObj.file),
                     seed: parseInt(document.getElementById('seed').value),

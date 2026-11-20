@@ -1,4 +1,4 @@
-# Pixal3D Humanoid Joint Specification (Mecanim 19-Bone Hierarchy)
+# Falco3DGen Humanoid Joint Specification (Mecanim 19-Bone Hierarchy)
 
 **Document Version:** 1.0.0  
 **Status:** Approved Specification  
@@ -10,7 +10,7 @@
 
 This specification establishes the definitive anatomical landmarks, geometric reference stations, and coordinate constraints for the 19 standard joints required by the Unity Mecanim Humanoid Avatar system.
 
-Every joint position $\mathbf{p}_j = [x_j, y_j, z_j]^T$ produced by the Pixal3D Rigging Engine (Phase 2a) and all Ground Truth (GT) test fixtures MUST adhere strictly to the definitions, formulas, and constraints described herein.
+Every joint position $\mathbf{p}_j = [x_j, y_j, z_j]^T$ produced by the Falco3DGen Rigging Engine (Phase 2a) and all Ground Truth (GT) test fixtures MUST adhere strictly to the definitions, formulas, and constraints described herein.
 
 ---
 
@@ -19,7 +19,7 @@ Every joint position $\mathbf{p}_j = [x_j, y_j, z_j]^T$ produced by the Pixal3D 
 1. **System Orientation:**
    - $+X$: Character's Left (lateral left).
    - $-X$: Character's Right (lateral right).
-   - $+Y$: Character's Posterior / Back (or anterior / forward depending on facing convention; in Pixal3D standardized canonical frame: $+Y = \text{posterior}$, $-Y = \text{anterior/facing direction}$).
+   - $+Y$: Character's Posterior / Back (or anterior / forward depending on facing convention; in Falco3DGen standardized canonical frame: $+Y = \text{posterior}$, $-Y = \text{anterior/facing direction}$).
    - $+Z$: Superior (Upward along vertical height axis, from $Z_{min}=0.0$ to $Z_{max}=H$).
 
 2. **Sagittal Midline:**
@@ -119,3 +119,4 @@ $$x_{Left} = -x_{Right}, \quad y_{Left} = y_{Right}, \quad z_{Left} = z_{Right}$
 | **Vertical Order Invariant** $Z_{spine} < Z_{chest} < Z_{shoulder}$ | Mandatory ($\Delta Z \ge 0.02 \cdot H$) | Mandatory |
 | **Mean Joint Error ($\% H$)** | $< 3.5\% \cdot H$ | $< 7.0\% \cdot H$ (and strictly better than legacy) |
 | **SDF Containment** | $SDF \le -\delta$ ($\delta = 0.015 \cdot H$) | $SDF \le -\delta$ |
+

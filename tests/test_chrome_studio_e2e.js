@@ -346,6 +346,13 @@ async function runChromeE2E() {
             if (document.getElementById('anim-preset').value !== 'all_standard') {
                 throw new Error('Enabling animation did not default to all_standard');
             }
+            const refineHandsChk = document.getElementById('refine-hands-check');
+            if (!refineHandsChk) {
+                throw new Error('Mani HD toggle (#refine-hands-check) missing');
+            }
+            if (refineHandsChk.checked) {
+                throw new Error('Mani HD toggle (#refine-hands-check) must be OFF by default');
+            }
             window.syncRigModeUI('humanoid');
             const sel = document.getElementById('anim-preset');
             sel.value = 'crouch';
@@ -436,29 +443,34 @@ async function runChromeE2E() {
         await client.screenshot("06_quadruped_walk_animated.png");
         console.log(`   PASS: Edited Quadruped Generic 'walk' exported (${quadRigOk.mvSrc})`);
 
-        // Full workspace cleanup verification via Web UI button (#btn-clear-cache)
-        console.log("[6.5/7] Verifying Pulisci File button purges tmp, exports, mocap clips, and refreshes gallery...");
-        const preCleanStatus = await client.eval(`(async () => (await fetch('/api/cache_status')).json())()`);
-        assert(preCleanStatus && preCleanStatus.total_disk_mb > 0, `Expected non-zero disk usage before cleanup, got ${JSON.stringify(preCleanStatus)}`);
-        await client.eval(`document.getElementById('btn-clear-cache').click()`);
+        const skipCleanup = process.argv.includes("--skip-cleanup");
+        if (!skipCleanup) {
+            // Full workspace cleanup verification via Web UI button (#btn-clear-cache)
+            console.log("[6.5/7] Verifying Pulisci File button purges tmp, exports, mocap clips, and refreshes gallery...");
+            const preCleanStatus = await client.eval(`(async () => (await fetch('/api/cache_status')).json())()`);
+            assert(preCleanStatus && preCleanStatus.total_disk_mb > 0, `Expected non-zero disk usage before cleanup, got ${JSON.stringify(preCleanStatus)}`);
+            await client.eval(`document.getElementById('btn-clear-cache').click()`);
 
-        let cleanDone = null;
-        for (let i = 0; i < 40; i++) {
-            cleanDone = await client.eval(`(() => ({
-                toast: document.getElementById('toast')?.textContent || '',
-                cacheText: document.getElementById('cache-size-text')?.textContent || '',
-                galleryCards: document.querySelectorAll('#examples-grid .example-item').length,
-                btnDisabled: Boolean(document.getElementById('btn-clear-cache')?.disabled),
-            }))()`);
-            if (!cleanDone.btnDisabled && cleanDone.toast.includes("Pulizia completata") && cleanDone.cacheText.includes("(0 MB)") && cleanDone.galleryCards === 0) {
-                break;
+            let cleanDone = null;
+            for (let i = 0; i < 40; i++) {
+                cleanDone = await client.eval(`(() => ({
+                    toast: document.getElementById('toast')?.textContent || '',
+                    cacheText: document.getElementById('cache-size-text')?.textContent || '',
+                    galleryCards: document.querySelectorAll('#examples-grid .example-item').length,
+                    btnDisabled: Boolean(document.getElementById('btn-clear-cache')?.disabled),
+                }))()`);
+                if (!cleanDone.btnDisabled && cleanDone.toast.includes("Pulizia completata") && cleanDone.cacheText.includes("(0 MB)") && cleanDone.galleryCards === 0) {
+                    break;
+                }
+                await delay(500);
             }
-            await delay(500);
+            const postModels = await client.eval(`(async () => (await fetch('/api/models')).json())()`);
+            assert(cleanDone && cleanDone.toast.includes("Pulizia completata") && cleanDone.cacheText.includes("(0 MB)"), `Cleanup UI state check failed: ${JSON.stringify(cleanDone)}`);
+            assert(postModels.count === 0 && cleanDone.galleryCards === 0, `Expected 0 models/cards after cleanup: models=${JSON.stringify(postModels)}, ui=${JSON.stringify(cleanDone)}`);
+            console.log(`   PASS: Full cleanup verified (${cleanDone.toast} | ${cleanDone.cacheText} | models=0)`);
+        } else {
+            console.log("[6.5/7] Skipping cleanup button (--skip-cleanup flag set to preserve generated export assets)...");
         }
-        const postModels = await client.eval(`(async () => (await fetch('/api/models')).json())()`);
-        assert(cleanDone && cleanDone.toast.includes("Pulizia completata") && cleanDone.cacheText.includes("(0 MB)"), `Cleanup UI state check failed: ${JSON.stringify(cleanDone)}`);
-        assert(postModels.count === 0 && cleanDone.galleryCards === 0, `Expected 0 models/cards after cleanup: models=${JSON.stringify(postModels)}, ui=${JSON.stringify(cleanDone)}`);
-        console.log(`   PASS: Full cleanup verified (${cleanDone.toast} | ${cleanDone.cacheText} | models=0)`);
 
         // Console error & 404 verification
         console.log("[7/7] Checking browser console for uncaught JS exceptions and HTTP/console errors...");

@@ -20,7 +20,7 @@ Le mesh generate da AI o da multi-vista raramente sono in T-pose perfetta a 0°.
 | **C. Fallback su Editor Manuale / Generic + Pinned Mask** | Bloccare l'esportazione Humanoid automatica quando i controlli di qualità falliscono (arti fusi, asimmetrie estreme) e proporre l'Editor Scheletro. | Impedisce di esportare un rig Humanoid rotto o invertito. | Non risolve da sola la compensazione dell'inclinazione sulle normali mesh in A-pose. |
 
 ### Decisione Scelta: **Ibrida B + C**
-1. **A-pose e pose canoniche (`branch == "a"`, inclinazione braccia in $[-20^\circ, +65^\circ]$)**: la bind pose delle ossa resta allineata al volume reale della mesh (massima centratura geodetica e assenza di artefatti di pre-deformazione), mentre il retargeter mocap (`pixal3d/utils/mocap_retargeter.py`) e l'export Unity compensano matematicamente le matrici di rest pose rispetto alla T-pose canonica.
+1. **A-pose e pose canoniche (`branch == "a"`, inclinazione braccia in $[-20^\circ, +65^\circ]$)**: la bind pose delle ossa resta allineata al volume reale della mesh (massima centratura geodetica e assenza di artefatti di pre-deformazione), mentre il retargeter mocap (`Falco3DGen/utils/mocap_retargeter.py`) e l'export Unity compensano matematicamente le matrici di rest pose rispetto alla T-pose canonica.
 2. **Pose dinamiche/estreme con arti fusi (`branch == "b"` con `pinned_limbs` critici o fallimento quality gate)**: viene applicata la maschera di pinning e, in modalità `auto` / 1-Click, il router apre l'Editor Scheletro (`manual`) invece di esportare un Humanoid rotto.
 
 ---
@@ -39,7 +39,7 @@ Tutte le fasi di estrazione giunti, costruzione armatura, editor scheletro e ski
 - **Asse Laterale**: **`+X` = Sinistra anatomica del personaggio** (`Left*`, corrispondente al lato destro dello schermo in vista frontale), **`-X` = Destra anatomica** (`Right*`).
 
 ### Catena di Conversione e Export
-1. **Import in `pixal3d/rigging` (Trimesh)**: per file `.glb`/`.gltf` caricati da disco, conversione esplicita e incondizionata glTF (`Y-up`) $\to$ Blender (`Z-up`) tramite $R_x(+90^\circ)$ (salvo override esplicito per mesh in-memory già in Z-up).
+1. **Import in `Falco3DGen/rigging` (Trimesh)**: per file `.glb`/`.gltf` caricati da disco, conversione esplicita e incondizionata glTF (`Y-up`) $\to$ Blender (`Z-up`) tramite $R_x(+90^\circ)$ (salvo override esplicito per mesh in-memory già in Z-up).
 2. **Rilevamento Automatico `+Y` vs `-Y` (`detect_facing_direction`)**:
    - Confronta la sporgenza antero-posteriore dei piedi rispetto alla mediana delle caviglie/fianchi (`low_tips` / vertici ai piedi) e l'asimmetria cranio/naso/becco (`head` rispetto al torso superiore) in spazio `Z-up`.
    - Se il modello guarda **`+Y`** (`facing_axis == "+Y"`), `blender_rig_pipeline.py` e l'estimatore applicano una **rotazione di $180^\circ$ attorno all'asse `Z`** (`facing_normalized = True`) portando il fronte a **`-Y`** prima di montare l'armatura e i `Left`/`Right`.
@@ -47,3 +47,4 @@ Tutte le fasi di estrazione giunti, costruzione armatura, editor scheletro e ski
    - Spina dorsale (`Hips..Head`) e gambe (`UpperLeg`, `LowerLeg`, `Foot`): $Z_{\text{local}}$ verso `-Y` (fronte anatomico), $X_{\text{local}}$ lungo `+X` (così ginocchia e caviglie condividono esattamente lo stesso verso flessorio, eliminando l'inversione piede-tibia).
    - Braccia (`Shoulder..Hand`): `roll` calibrato lungo l'asse dorsale/frontale evitando la singolarità di `align_roll((0,0,1))` in A-pose; helper di simmetria speculare garantisce che rotazioni uguali su sinistra e destra producano deformazioni speculari lungo il piano sagittale $X = 0$.
 4. **Export Unity `.fbx`**: `axis_forward="-Z"`, `axis_up="Y"` mappa `-Y` (Blender Forward) esattamente su `+Z` (Unity Forward) e `+Z` (Blender Up) su `+Y` (Unity Up), con `Left*`/`Right*` coerenti con Unity Mecanim Avatar.
+

@@ -15,7 +15,7 @@ def hash_file(filepath: str) -> str:
 def generate_manifest():
     manifest = {
         "manifest_version": "1.0.0",
-        "description": "Cryptographic SHA-256 manifest of immutable Ground Truth fixtures for Pixal3D",
+        "description": "Cryptographic SHA-256 manifest of immutable Ground Truth fixtures for Falco3DGen",
         "entries": {}
     }
     
@@ -46,3 +46,4 @@ def generate_manifest():
 
 if __name__ == "__main__":
     generate_manifest()
+

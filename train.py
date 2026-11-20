@@ -177,7 +177,7 @@ if __name__ == '__main__':
     parser.add_argument('--master_port', type=str, default='12666', help='Port for distributed training')
     ## wandb
     parser.add_argument('--use_wandb', action='store_true', help='Enable wandb logging')
-    parser.add_argument('--wandb_project', type=str, default='pixal3d-training', help='Wandb project name')
+    parser.add_argument('--wandb_project', type=str, default='falco3dgen-training', help='Wandb project name')
     parser.add_argument('--wandb_name', type=str, default='', help='Wandb run name, default to output_dir basename')
     parser.add_argument('--wandb_id', type=str, default='', help='Wandb run id for resuming')
     opt = parser.parse_args()

@@ -1,4 +1,4 @@
-# Regole di Progetto Pixal3D
+# Regole di Progetto Falco3DGen
 
 ## 1. Test Esclusivamente da Interfaccia Web (UI)
 - **Regola Obbligatoria**: Da ora in avanti, **TUTTI i test di generazione, preprocessing, rigging ed export devono essere eseguiti direttamente tramite l'interfaccia utente (Web UI)** all'indirizzo `http://localhost:7860`, utilizzando il browser (**Google Chrome** o **Brave**).
@@ -24,6 +24,10 @@
 ## 4. Gestione Totalmente Automatica del Browser (Zero Intervento Utente)
 - **Regola Obbligatoria**: Prima di delegare qualsiasi test al subagent `browser` o iniziare un collaudo Web UI, l'assistente DEVE eseguire autonomamente `powershell -ExecutionPolicy Bypass -File scripts/ensure_browser_ready.ps1` (o verificare che la porta 9222 sia attiva) per garantire che Google Chrome (o Brave) sia aperto a schermo con remote debugging attivo.
 - **Divieto Assoluto**: È TASSATIVAMENTE VIETATO chiedere all'utente di avviare il browser, navigare su `chrome://inspect`, abilitare porte di debug o gestire processi orfani. Qualsiasi avvio, ripristino o apertura di finestra deve avvenire in modo trasparente, autonomo e istantaneo da parte dell'assistente.
+
+## 5. Destinazione Esclusiva degli Export (`exports/`)
+- **Regola Obbligatoria**: Tutti i file esportati dalla pipeline (FBX, GLB, BLEND, texture PNG, manifest JSON) devono essere generati e salvati **esclusivamente nella cartella `exports/` del progetto** (`exports/`).
+- **Divieto Assoluto**: È tassativamente vietato copiare, trasferire o esportare file in cartelle esterne al repository (es. cartelle Unity esterne, cartella Downloads dell'utente, Desktop o altre cartelle di sistema). Nessuno script o comando deve inquinare percorsi fuori da `exports/`. Sarà l'utente a prelevare o importare i file esportati secondo le proprie necessità.
 
 
 

@@ -1,6 +1,6 @@
 """
 Local BVH motion capture library and Blender rest-pose-compensated retargeter
-for Pixal3D Humanoid (19-bone Mecanim) armatures.
+for Falco3DGen Humanoid (19-bone Mecanim) armatures.
 
 License & Redistribution Notice:
 - All bundled .bvh clips under `assets/mocap/` are canonical 30 FPS procedural-kinematic
@@ -152,7 +152,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "walk",
@@ -167,7 +167,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "run",
@@ -182,7 +182,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "jump",
@@ -197,7 +197,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "crouch",
@@ -212,7 +212,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "combat",
@@ -227,7 +227,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "wave",
@@ -242,7 +242,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
     {
         "id": "spin",
@@ -257,7 +257,7 @@ CLIP_METADATA = [
         "loop": True,
         "license": "CC0-1.0 (Canonical Mocap / CMU Public Domain Standard)",
         "redistributable": True,
-        "source": "Pixal3D Canonical Kinematic BVH Library",
+        "source": "Falco3DGen Canonical Kinematic BVH Library",
     },
 ]
 
@@ -265,7 +265,7 @@ LICENSE_AUDIT = {
     "bundled_library": {
         "license": "CC0-1.0",
         "redistributable": True,
-        "notes": "Self-contained canonical Mecanim T-pose BVH clips authored for Pixal3D.",
+        "notes": "Self-contained canonical Mecanim T-pose BVH clips authored for Falco3DGen.",
     },
     "cmu_mocap_database": {
         "license": "Public Domain / Free for all uses",
@@ -279,7 +279,7 @@ LICENSE_AUDIT = {
     },
 }
 
-# Alias map from common CMU / Mixamo / Blender / Mecanim BVH joint names to Pixal3D Mecanim names
+# Alias map from common CMU / Mixamo / Blender / Mecanim BVH joint names to Falco3DGen Mecanim names
 BONE_ALIAS_MAP = {
     "hips": "Hips",
     "pelvis": "Hips",
@@ -861,7 +861,15 @@ def _retarget_single_clip_to_action(
                 tpb.keyframe_insert(data_path="rotation_euler", frame=out_f)
 
         # Smooth F-Curves
-        for fc in action.fcurves:
+        fcs = []
+        if hasattr(action, "fcurves"):
+            fcs = list(action.fcurves)
+        elif hasattr(action, "layers"):
+            for lyr in action.layers:
+                for strip in getattr(lyr, "strips", []):
+                    for cbag in getattr(strip, "channelbags", []):
+                        fcs.extend(getattr(cbag, "fcurves", []))
+        for fc in fcs:
             for pt in fc.keyframe_points:
                 pt.interpolation = "BEZIER"
                 pt.handle_left_type = "AUTO"

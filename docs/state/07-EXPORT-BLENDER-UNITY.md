@@ -6,7 +6,7 @@
 ## 1. Formati di File Esportati
 
 Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py):
-1. **glTF 2.0 Binary (`.glb`)**: Anteprima Web PBR, visualizzatore `<model-viewer>` e motori glTF nativi; l'estrazione base in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L1437) forza `extension_webp=False` per garantire texture PNG lossless.
+1. **glTF 2.0 Binary (`.glb`)**: Anteprima Web PBR, visualizzatore `<model-viewer>` e motori glTF nativi; l'estrazione base via `to_glb_aaa()` ([aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/aaa_pbr_baker.py)) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) utilizza di default **`250k` triangoli (`AAA High`)**, `remesh_project=0.9`, `micro_normal_strength=0.20` e `extension_webp=False` per garantire 4 texture PNG 4096×4096 lossless.
 2. **Autodesk FBX (`.fbx`)**: Formato di interscambio primario per **Unity 6 URP / Standard** e motori game.
 3. **Blender Project (`.blend`)**: File nativo con mesh, materiali PBR PNG 4096×4096, eventuale armatura/NLA e **scena studio HDRI completa**.
 
@@ -21,7 +21,7 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
   - Sostituisce il nodo glTF `Separate Color` (non supportato dall'exporter FBX di Blender, che altrimenti corrompeva i collegamenti su `Alpha`/`Normal` causando modelli grigi o opachi errati) e le immagini WEBP embedded con file PNG reali ad alta risoluzione (**4096×4096**).
   - Esporta ed impacchetta separatamente (4096×4096 lossless PNG):
     - `Material_0_albedo.png` (`sRGB`, collegato a `Principled BSDF -> Base Color`)
-    - `Material_0_normal.png` (`Non-Color`, Tangent-Space Normal Map High-Poly→Low-Poly + RNM da `to_glb_aaa`, collegato via `Normal Map` a `Principled BSDF -> Normal`)
+    - `Material_0_normal.png` (`Non-Color`, Tangent-Space Normal Map High-Poly→Low-Poly + RNM `micro_normal_strength=0.20` da `to_glb_aaa`, collegato via `Normal Map` a `Principled BSDF -> Normal`)
     - `Material_0_metallic.png` (`Non-Color`, dal canale Blu ORM, collegato a `Metallic`)
     - `Material_0_roughness.png` (`Non-Color`, dal canale Verde ORM, collegato a `Roughness`)
   - Nel `.glb` nativo è inoltre integrata la mappa `occlusionTexture` (Geometric Cavity + Multi-Scale DoG AO 4096×4096).

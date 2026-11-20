@@ -13,7 +13,7 @@ from ..representations import Mesh, MeshWithVoxel
 
 class Pixal3DImageTo3DPipeline(Pipeline):
     """
-    Pipeline for inferring Pixal3D (proj mode) image-to-3D models.
+    Pipeline for inferring Falco3DGen (proj mode) image-to-3D models.
 
     Based on Trellis2 pipeline, using proj mode for inference.
     Each stage (SS, Shape 512, Shape 1024, Tex 1024) has its own image_cond_model (DinoV3ProjFeatureExtractor).
@@ -643,7 +643,7 @@ class Pixal3DImageTo3DPipeline(Pipeline):
         max_num_tokens: int = 49152,
     ) -> List[MeshWithVoxel]:
         """
-        Run the Pixal3D pipeline (proj mode, cascade).
+        Run the Falco3DGen pipeline (proj mode, cascade).
 
         Args:
             image (Image.Image): The image prompt.
@@ -674,7 +674,7 @@ class Pixal3DImageTo3DPipeline(Pipeline):
             assert 'tex_slat_flow_model_1024' in self.models, "No 1024 resolution texture SLat flow model found."
             hr_resolution = 1536
         else:
-            raise ValueError(f"Invalid pipeline type for Pixal3D proj mode: {pipeline_type}. "
+            raise ValueError(f"Invalid pipeline type for Falco3DGen proj mode: {pipeline_type}. "
                              f"Supported: '1024_cascade', '1536_cascade'.")
 
         # Validate image_cond_models are set
@@ -835,3 +835,6 @@ class Pixal3DImageTo3DPipeline(Pipeline):
                         except Exception:
                             pass
                 torch.cuda.empty_cache()
+
+
+Falco3DGenImageTo3DPipeline = Pixal3DImageTo3DPipeline

@@ -1,6 +1,6 @@
 """
-Zero-VRAM Text-to-Image generator for Pixal3D's Text -> 3D pipeline stage.
-Generates clean studio-lit reference images suitable for BiRefNet + Pixal3D Image-to-3D.
+Zero-VRAM Text-to-Image generator for Falco3DGen's Text -> 3D pipeline stage.
+Generates clean studio-lit reference images suitable for BiRefNet + Falco3DGen Image-to-3D.
 """
 
 import io

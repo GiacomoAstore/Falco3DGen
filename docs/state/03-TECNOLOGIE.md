@@ -5,7 +5,7 @@
 
 ## 1. Tabella delle Versioni dello Stack Tecnologico
 
-Tutti i valori sottostanti sono stati verificati tramite comandi diretti eseguiti su host e all'interno del container `pixal3d-pipeline`.
+Tutti i valori sottostanti sono stati verificati tramite comandi diretti eseguiti su host e all'interno del container `Falco3DGen-pipeline`.
 
 | Componente | Ambiente | Versione Esatta | Prova / Comando di Verifica | Note / Vincoli di Compatibilità |
 | :--- | :--- | :--- | :--- | :--- |
@@ -44,7 +44,7 @@ Tutti i pesi dei modelli sono ospitati nella directory `/root/.cache/huggingface
 
 | Modello Neurale | Repo HuggingFace / Sorgente | Dimensione Disco | Tipo Licenza Dichiarata | Percorso Pesi nel Container | VRAM a Runtime (Allocata) |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Pixal3D DiT Suite** | `TencentARC/Pixal3D` | 23.0 GB | Apache 2.0 / Open-Source | `/root/.cache/.../models--TencentARC--Pixal3D/snapshots/*/ckpts/` | 10.5 - 13.8 GB (in low_vram scaricato a tappe) |
+| **Falco3DGen DiT Suite** | `TencentARC/Falco3DGen` | 23.0 GB | Apache 2.0 / Open-Source | `/root/.cache/.../models--TencentARC--Falco3DGen/snapshots/*/ckpts/` | 10.5 - 13.8 GB (in low_vram scaricato a tappe) |
 | ↳ *ss_flow_img_dit_1_3B_64_bf16* | TencentARC | (incluso sopra) | Apache 2.0 | `.../ss_flow_img_dit_1_3B_64_bf16.safetensors` | Caricato durante Stage 3 (Sparse DiT) |
 | ↳ *slat_flow_img2shape_dit_1_3B_512_bf16* | TencentARC | (incluso sopra) | Apache 2.0 | `.../slat_flow_img2shape_dit_1_3B_512_bf16.safetensors` | Caricato durante Stage 4 (Shape SLAT 512) |
 | ↳ *slat_flow_img2shape_dit_1_3B_1024_bf16* | TencentARC | (incluso sopra) | Apache 2.0 | `.../slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors` | Caricato durante Stage 4 (Shape SLAT 1024) |
@@ -62,3 +62,4 @@ Tutti i pesi dei modelli sono ospitati nella directory `/root/.cache/huggingface
 - **VRAM Totale Rilevata**: 16303 MiB (~16 GB).
 - **VRAM Occupata all'Avvio (con flag `--low_vram`)**: 1546 MiB (condivisa tra il display host Windows e il container idle).
 - **VRAM Picco durante Generazione 3D**: Tra 11.2 GB e 14.1 GB (documentato nei log di test durante la fase Shape SLAT 1024).
+

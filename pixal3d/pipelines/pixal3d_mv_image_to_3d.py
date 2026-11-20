@@ -7,7 +7,7 @@ from ..modules.sparse import SparseTensor
 
 class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
     """
-    Multi-view variant of the Pixal3D proj pipeline.
+    Multi-view variant of the Falco3DGen proj pipeline.
 
     Same cascade as the single-view pipeline (SS -> Shape 512 -> Shape 1024 -> Tex 1024);
     the only difference is the image condition: instead of one image at the canonical
@@ -30,7 +30,7 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
         views = image[0] if isinstance(image, (list, tuple)) else image
         if not isinstance(views, dict) or 'images' not in views:
             raise TypeError(
-                "Pixal3DMVImageTo3DPipeline expects a views dict (see run_mv), "
+                "Falco3DGenMVImageTo3DPipeline expects a views dict (see run_mv), "
                 f"got {type(views).__name__}. Use run_mv() instead of run().")
         return views
 
@@ -85,6 +85,7 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
             image_cond_model, views, camera_angle_x, distance, mesh_scale)
         if self.low_vram:
             image_cond_model.cpu()
+            torch.cuda.empty_cache()
         return {
             'cond': {'global': z_global, 'proj': z_proj},
             'neg_cond': {'global': torch.zeros_like(z_global), 'proj': torch.zeros_like(z_proj)},
@@ -147,6 +148,7 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
 
         if self.low_vram:
             image_cond_model.cpu()
+            torch.cuda.empty_cache()
         return {
             'cond': {'global': z_global, 'proj': z_proj_st},
             'neg_cond': {
@@ -183,3 +185,6 @@ class Pixal3DMVImageTo3DPipeline(Pixal3DImageTo3DPipeline):
             preprocess_image=False,
             **kwargs,
         )
+
+
+Falco3DGenMVImageTo3DPipeline = Pixal3DMVImageTo3DPipeline

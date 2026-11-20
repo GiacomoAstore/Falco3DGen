@@ -5,7 +5,7 @@
 
 ## 1. Topologia di Sistema e Container Docker
 
-Il sistema Pixal3D è orchestrato mediante Docker Compose come servizio singolo (`pixal3d`), eseguito in un container Linux Ubuntu 24.04 con pass-through GPU completo per l'architettura NVIDIA Blackwell (`sm_120`).
+Il sistema Falco3DGen è orchestrato mediante Docker Compose come servizio singolo (`Falco3DGen`), eseguito in un container Linux Ubuntu 24.04 con pass-through GPU completo per l'architettura NVIDIA Blackwell (`sm_120`).
 
 ```mermaid
 flowchart TD
@@ -16,7 +16,7 @@ flowchart TD
     end
 
     subgraph Docker["Docker Engine / WSL2 (docker-desktop)"]
-        subgraph Container["Container: pixal3d-pipeline (Ubuntu 24.04.5 LTS)"]
+        subgraph Container["Container: Falco3DGen-pipeline (Ubuntu 24.04.5 LTS)"]
             FastAPI["FastAPI / Gradio Server\napp.py (PID 1)"]
             PyTorch["PyTorch 2.11.0+cu130\n(sm_120 C++/CUDA extensions)"]
             BlenderProc["Blender 4.0.2 Headless\n(subprocess invocation)"]
@@ -39,7 +39,7 @@ flowchart TD
 ### Specifiche Porte, Processi e Volumi
 - **Porte Esportate**: `7860:7860` (esposta sia su `0.0.0.0` che su `[::]`).
 - **Processo Principale**: `python app.py --low_vram --bg_init --host 0.0.0.0 --port 7860` (`Dockerfile:58`, `docker-compose.yml:9`).
-- **Processi Secondari (on-demand)**: Invocazioni CLI di Blender: `blender --background --python pixal3d/utils/blender_rig_pipeline.py -- <args>` (`app.py:560`).
+- **Processi Secondari (on-demand)**: Invocazioni CLI di Blender: `blender --background --python Falco3DGen/utils/blender_rig_pipeline.py -- <args>` (`app.py:560`).
 - **Shared Memory**: `shm_size: "8gb"` configurato in `docker-compose.yml:25` per prevenire crash su data loader multi-thread.
 - **Volumi Montati**:
   - `.` montato su `/app`: Consente il live code mounting e l'esecuzione diretta del codice del branch.
@@ -89,7 +89,7 @@ flowchart TD
         CategoryRouter -->|Animale / Creatura| AnimalRig["UniRig (ADR-02)\nNON IMPLEMENTATO -> Export Statico"]
         CategoryRouter -->|Umanoide Canonico / Dinamico| RigEngine{"Scelta Rigger"}
         RigEngine -->|Legacy Engine| BlenderRig["blender_rig_pipeline.py\n(Rigid / Heat Skinning)"]
-        RigEngine -->|V2 Fast-Path (Congelato)| JointEst["pixal3d/rigging/joint_estimator.py\n(Stima 19 Joint Mecanim)"]
+        RigEngine -->|V2 Fast-Path (Congelato)| JointEst["Falco3DGen/rigging/joint_estimator.py\n(Stima 19 Joint Mecanim)"]
         JointEst -.->|Fase 3 Non Implementata| SkinningMissing["Skinning v2 Assente"]
         BlenderRig --> FinalGLB["GLB Rigged & Animato"]
         BlenderRig --> FinalBlend["Blend File con Armatura"]
@@ -104,7 +104,7 @@ flowchart TD
 ## 3. Alberatura del Repository e Spiegazione dei Componenti
 
 ```
-Pixal3D/
+Falco3DGen/
 ├── assets/                     # Asset statici interfaccia (immagini di esempio, icone SVG, stili CSS)
 │   └── images/                 # 20+ campioni 2D usati dal carosello esempi della UI
 ├── configs/                    # Configurazioni YAML e dizionari per inferenza DiT e decoders
@@ -116,14 +116,14 @@ Pixal3D/
 │       └── screenshots/        # Catture della Web UI (01..04)
 ├── exports/                    # Cartella di output montata per file esportati (.glb, .blend, .fbx)
 ├── hf_cache/                   # Cache montata su host per i modelli HuggingFace (~26 GB)
-├── pixal3d/                    # Package applicativo principale
+├── Falco3DGen/                    # Package applicativo principale
 │   ├── datasets/               # Moduli loader per dataset 3D sintetici e reali
 │   ├── models/                 # Definizioni PyTorch delle reti neurali (DiT, Sparse Conv, Attention)
 │   ├── modules/                # Primitive volumetriche, sparse tensor, layer di proiezione
 │   ├── pipelines/              # Pipeline di inferenza:
 │   │   ├── base.py             # Classe base pipeline con lifecycle memoria GPU/CPU
-│   │   ├── pixal3d_image_to_3d.py # Pipeline single-view e orchestratore principale DiT
-│   │   ├── pixal3d_mv_image_to_3d.py # Pipeline multi-view sperimentale
+│   │   ├── Falco3DGen_image_to_3d.py # Pipeline single-view e orchestratore principale DiT
+│   │   ├── Falco3DGen_mv_image_to_3d.py # Pipeline multi-view sperimentale
 │   │   ├── trellis2_image_to_3d.py # Pipeline derivata da architettura Trellis v2
 │   │   └── trellis2_texturing.py # Pipeline texturing SLAT condizionata
 │   ├── renderers/              # Renderer differenziabili basati su nvdiffrast e nvdiffrec
@@ -170,7 +170,7 @@ L'ambiente viene avviato dalla radice del repository su host Windows tramite Doc
 ```powershell
 docker compose up -d
 ```
-Tale comando esegue il build dell'immagine `pixal3d-pixal3d:latest` (se non presente) e avvia il container con nome fisso `pixal3d-pipeline`.
+Tale comando esegue il build dell'immagine `Falco3DGen-Falco3DGen:latest` (se non presente) e avvia il container con nome fisso `Falco3DGen-pipeline`.
 
 ### Flag e Variabili d'Ambiente Attive
 All'interno del container vengono impostate le seguenti variabili (`docker-compose.yml:10-18`, `Dockerfile:3-16`):
@@ -185,3 +185,4 @@ All'interno del container vengono impostate le seguenti variabili (`docker-compo
 ```bash
 python app.py --low_vram --bg_init --host 0.0.0.0 --port 7860
 ```
+

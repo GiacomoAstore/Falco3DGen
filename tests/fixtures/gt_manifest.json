@@ -1,6 +1,6 @@
 {
   "manifest_version": "1.0.0",
-  "description": "Cryptographic SHA-256 manifest of immutable Ground Truth fixtures for Pixal3D",
+  "description": "Cryptographic SHA-256 manifest of immutable Ground Truth fixtures for Falco3DGen",
   "entries": {
     "fixture_ambiguous_centaur_robot_truth.json": {
       "sha256": "8c01402ce631ea93b1fcde15e8c09b002d227fdc87b4c135c5af9fc4210369be",

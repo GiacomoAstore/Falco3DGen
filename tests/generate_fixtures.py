@@ -1,5 +1,5 @@
 """
-Generate 12 standardized test fixtures for Pixal3D multi-category rigging pipeline.
+Generate 12 standardized test fixtures for Falco3DGen multi-category rigging pipeline.
 Runs in Blender 4.0 headless mode.
 Saves .glb files and ground-truth metadata in tests/fixtures/.
 """
@@ -497,7 +497,7 @@ def gen_12_ambiguous_centaur_robot():
 
 
 def main():
-    print("Generating 12 standard Pixal3D test fixtures...")
+    print("Generating 12 standard Falco3DGen test fixtures...")
     gen_1_canonical_tpose()
     gen_2_canonical_apose()
     gen_3_arm_forward()
@@ -515,3 +515,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -5,7 +5,7 @@
 
 ## 1. Regole Vincolanti Attive di Progetto
 
-Il lavoro sul codice e sulla documentazione di Pixal3D è governato da regole vincolanti inderogabili:
+Il lavoro sul codice e sulla documentazione di Falco3DGen è governato da regole vincolanti inderogabili:
 
 ### A. Regola Globale: Ragionamento Obbligatorio Prima dell'Azione
 Ogni intervento dell'assistente AI deve seguire rigorosamente la sequenza formale ed esplicita:
@@ -15,7 +15,7 @@ $$\text{Analisi} \longrightarrow \text{Piano} \longrightarrow \text{Esecuzione} 
 - **Root Cause Obbligatoria per Bug Fix**: È vietato modificare codice senza aver prima dichiarato la causa radice provata (log, lettura codice, riproduzione). Vietato il pattern *"provo e vedo se funziona"*.
 - **Divieto di Scorciatoie su Ambiguità**: Se una specifica è incompleta, è obbligatorio chiedere chiarimenti o dichiarare l'assunzione adottata.
 
-### B. Regole di Progetto Specifiche ([GEMINI.md](file:///c:/Users/Utente/Downloads/Pixal3D/GEMINI.md))
+### B. Regole di Progetto Specifiche ([GEMINI.md](file:///c:/Users/Utente/Downloads/Falco3DGen/GEMINI.md))
 1. **Test Esclusivamente da Interfaccia Web (UI)**:
    - Qualsiasi test di accettazione finale end-to-end (dalla generazione da testo/immagine fino all'export e al rigging dell'utente) deve essere eseguito direttamente tramite browser web (**Google Chrome** o **Brave**) su `http://localhost:7860`.
    - È vietato convalidare l'accettazione finale bypassando la UI con script backend o chiamate CLI isolate.
@@ -29,8 +29,8 @@ $$\text{Analisi} \longrightarrow \text{Piano} \longrightarrow \text{Esecuzione} 
 ## 2. Flusso di Lavoro Git (Branching, Tagging e Commit)
 
 ### Convenzioni sui Branch
-- **`main`**: Ramo stabile contenente il codice originario della pipeline Neurale Pixal3D e l'interfaccia Gradio di base.
-- **`feat/rigging-v2`**: Ramo dedicato allo sviluppo del nuovo motore di rigging, contenente i moduli `pixal3d/rigging/`, le fixture di test e gli ADR.
+- **`main`**: Ramo stabile contenente il codice originario della pipeline Neurale Falco3DGen e l'interfaccia Gradio di base.
+- **`feat/rigging-v2`**: Ramo dedicato allo sviluppo del nuovo motore di rigging, contenente i moduli `Falco3DGen/rigging/`, le fixture di test e gli ADR.
 - **`docs/state-snapshot`**: Ramo corrente di sola lettura sul codice, creato per congelare la documentazione dello stato reale dell'intero progetto senza alterare l'applicazione.
 
 ### Convenzioni sui Commit e Tag
@@ -48,8 +48,8 @@ $$\text{Analisi} \longrightarrow \text{Piano} \longrightarrow \text{Esecuzione} 
 ## 3. Processo di Approvazione del Committente
 
 Il progetto segue un modello di governance stringente guidato dal committente:
-1. **Nessuna Modifica Senza Approvazione Preventiva**: L'agent propone un documento di piano dettagliato (es. [docs/plans/rigging-v2.md](file:///c:/Users/Utente/Downloads/Pixal3D/docs/plans/rigging-v2.md)). Il codice applicativo non viene toccato finché il committente non approva esplicitamente la fase o l'iterazione.
-2. **Sola Lettura sui File Legacy Protetti**: File critici come `pixal3d/utils/blender_rig_pipeline.py` sono stati posti sotto vincolo di non-modifica per preservare il funzionamento del sistema legacy fino al completamento e collaudo del nuovo rigger.
+1. **Nessuna Modifica Senza Approvazione Preventiva**: L'agent propone un documento di piano dettagliato (es. [docs/plans/rigging-v2.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/plans/rigging-v2.md)). Il codice applicativo non viene toccato finché il committente non approva esplicitamente la fase o l'iterazione.
+2. **Sola Lettura sui File Legacy Protetti**: File critici come `Falco3DGen/utils/blender_rig_pipeline.py` sono stati posti sotto vincolo di non-modifica per preservare il funzionamento del sistema legacy fino al completamento e collaudo del nuovo rigger.
 3. **Metriche Oggettive di Accettazione**: I report devono includere metriche non circolari (distinguendo controlli di sanità come il clamping SDF dalle metriche reali di errore rispetto a ground truth).
 
 ---
@@ -66,3 +66,4 @@ flowchart TD
     D6["6. Cambio di Rotta del Committente: Stop Micro-Tarature\n(Congelamento Fase 2a al tag phase-2a-final come fast-path v0)"] --> D7
     D7["7. Snapshot Documentale Globale (docs/state-snapshot)\n(Fotografia esaustiva e oggettiva del sistema oggi prima di qualsiasi sviluppo)"]
 ```
+

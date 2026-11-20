@@ -1,5 +1,5 @@
 """
-Quantitative Evaluation Metric Suite for Pixal3D Rigging Pipeline (Fase 0 Calibrated).
+Quantitative Evaluation Metric Suite for Falco3DGen Rigging Pipeline (Fase 0 Calibrated).
 Evaluates the CURRENT baseline blender_rig_pipeline.py against ground-truth fixtures.
 
 Metrics evaluated:
@@ -12,7 +12,7 @@ Metrics evaluated:
 
 Metadata:
 - Rigger Commit: b5afaf208bcd177e947d01f9db35cc482dbafa6f
-- Pipeline Engine: Legacy (pixal3d/utils/blender_rig_pipeline.py)
+- Pipeline Engine: Legacy (Falco3DGen/utils/blender_rig_pipeline.py)
 - Random Seed: 42
 """
 
@@ -30,7 +30,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.utils.blender_rig_pipeline import (
+from Falco3DGen.utils.blender_rig_pipeline import (
     assign_analytical_weights,
     build_humanoid_armature,
     import_and_prepare_mesh,
@@ -245,7 +245,7 @@ def validate_reference_rig():
 
 def main():
     print("=" * 80)
-    print(f"Pixal3D RIGGING V2 - BASELINE QUANTITATIVE EVALUATION (CALIBRATED)")
+    print(f"Falco3DGen RIGGING V2 - BASELINE QUANTITATIVE EVALUATION (CALIBRATED)")
     print(f"Rigger Commit: {RIGGER_COMMIT_HASH} | Seed: {RANDOM_SEED}")
     print("=" * 80)
 
@@ -308,3 +308,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

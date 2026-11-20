@@ -1,5 +1,5 @@
 """
-View-Aligned (Projection) Image Conditioned Mixin for Pixal3D
+View-Aligned (Projection) Image Conditioned Mixin for Falco3DGen
 
 This module implements DINOv3-based feature extraction with view-aligned projection,
 supporting camera-aware 3D-to-2D feature mapping.
@@ -728,9 +728,13 @@ class DinoV3ProjFeatureExtractor(nn.Module):
                 assert self.naf_model is not None
                 if next(self.naf_model.parameters()).device != target_device:
                     self.naf_model.to(target_device)
+                _gpu_vram_gb = (
+                    torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+                    if torch.cuda.is_available() else 0.0
+                )
                 effective_naf_size = (
                     (min(self.naf_target_size[0], 512), min(self.naf_target_size[1], 512))
-                    if os.environ.get("LOW_VRAM", "0") == "1"
+                    if (os.environ.get("LOW_VRAM", "0") == "1" and _gpu_vram_gb < 22.0)
                     else self.naf_target_size
                 )
                 # NAF expects: guide [B, 3, H, W], lr_features [B, C, h, w], target_size (H', W')
@@ -855,9 +859,13 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
             assert self.naf_model is not None
             if next(self.naf_model.parameters()).device != z_patchtokens_spatial.device:
                 self.naf_model.to(z_patchtokens_spatial.device)
+            _gpu_vram_gb = (
+                torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+                if torch.cuda.is_available() else 0.0
+            )
             effective_naf_size = (
                 (min(self.naf_target_size[0], 512), min(self.naf_target_size[1], 512))
-                if os.environ.get("LOW_VRAM", "0") == "1"
+                if (os.environ.get("LOW_VRAM", "0") == "1" and _gpu_vram_gb < 22.0)
                 else self.naf_target_size
             )
             lr_features_bchw = z_patchtokens_spatial.permute(0, 3, 1, 2)
@@ -866,7 +874,9 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
                 hr_features, camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v,
                 BHWC=False, sparse_coords=sparse_coords,
             )
-            return torch.cat([z_proj_lr, z_proj_hr], dim=-1)  # [b, K, 2D]
+            out = torch.cat([z_proj_lr, z_proj_hr], dim=-1)  # [b, K, 2D]
+            del lr_features_bchw, hr_features, z_proj_lr, z_proj_hr
+            return out
         return z_proj_lr  # [b, K, D]
 
     def forward(
@@ -914,6 +924,11 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
             z_patchtokens_spatial = z_patchtokens.reshape(
                 B * V, self.patch_number, self.patch_number, -1
             )
+            feat_device = z_patchtokens_spatial.device
+            del z, img_norm
+            if os.environ.get("LOW_VRAM", "0") == "1" and next(self.model.parameters()).device.type != "cpu":
+                self.model.cpu()
+                torch.cuda.empty_cache()
 
             camera_angle_x_flat = camera_angle_x.reshape(B * V)
             distance_flat = distance.reshape(B * V)
@@ -932,7 +947,7 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
             z_proj_acc: Optional[torch.Tensor] = None             # average: running sum
             per_view_proj: List[torch.Tensor] = []                # attention: keep V
             for v in range(V):
-                idx = torch.arange(v, B * V, V, device=z.device)
+                idx = torch.arange(v, B * V, V, device=feat_device)
                 img_naf_v = image_for_naf[idx] if (self.use_naf_upsample and image_for_naf is not None) else None
                 z_view = self._project_single_view(
                     z_patchtokens_spatial[idx],

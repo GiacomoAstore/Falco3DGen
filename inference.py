@@ -285,7 +285,7 @@ def run_inference(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Pixal3D Inference: Image to GLB")
+    parser = argparse.ArgumentParser(description="Falco3DGen Inference: Image to GLB")
     parser.add_argument("--image", type=str, required=True, help="Path to input image")
     parser.add_argument("--output", type=str, default="./output.glb", help="Output GLB file path")
     parser.add_argument("--seed", type=int, default=42, help="Random seed")

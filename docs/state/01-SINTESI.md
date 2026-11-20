@@ -1,22 +1,22 @@
-# 01. Sintesi Esecutiva dello Stato di Pixal3D
+# 01. Sintesi Esecutiva dello Stato di Falco3DGen
 **Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
 
 ---
 
 ## 1. Cos'è il Prodotto
-Pixal3D (denominato internamente anche Falco3DGen) è un'applicazione web e pipeline di intelligenza artificiale generativa per la creazione di asset 3D testurizzati a partire da immagini singole o descrizioni testuali, con funzionalità integrate di auto-rigging ed esportazione verso software 3D (Blender) e motori di gioco (Unity). Basato su modelli di Rectified Flow Transformers derivati dall'architettura Trellis/Pixal3D con condizionamento visivo multi-risoluzione (DINOv3) e stima di profondità/camera monouso (MoGe-2), il sistema è incapsulato in un container Docker ottimizzato per GPU Blackwell (NVIDIA RTX 5070 Ti) ed espone un'interfaccia utente web con viewport interattivo in 3D PBR (`<model-viewer>`).
+Falco3DGen (denominato internamente anche Falco3DGen) è un'applicazione web e pipeline di intelligenza artificiale generativa per la creazione di asset 3D testurizzati a partire da immagini singole o descrizioni testuali, con funzionalità integrate di auto-rigging ed esportazione verso software 3D (Blender) e motori di gioco (Unity). Basato su modelli di Rectified Flow Transformers derivati dall'architettura Trellis/Falco3DGen con condizionamento visivo multi-risoluzione (DINOv3) e stima di profondità/camera monouso (MoGe-2), il sistema è incapsulato in un container Docker ottimizzato per GPU Blackwell (NVIDIA RTX 5070 Ti) ed espone un'interfaccia utente web con viewport interattivo in 3D PBR (`<model-viewer>`).
 
 ## 2. Cosa Funziona End-to-End Oggi (Verificato)
 1. **Container & Stack Runtime**: Container Docker basato su Ubuntu 24.04 con PyTorch 2.11.0+cu130, wheel custom compilate per `sm_120`, Blender 4.0.2 headless e backend API FastAPI/Gradio (`http://localhost:7860`).
 2. **Text-to-Image Locale**: Endpoint `/api/text_to_image` genera immagini 2D 512x512 via pipeline diffusa interna salvando il file in `/app/tmp` e visualizzandolo nell'interfaccia web.
 3. **Generazione Mesh 3D da Immagine**: La catena MoGe-2 -> Sparse DiT -> Shape SLAT (512/1024) -> Texture SLAT produce mesh GLB con texture estraibili tramite Marching Cubes / FlexiCubes (`app.py:820`).
 4. **Ispezione Interattiva 3D**: La Web UI carica i file `.glb` direttamente in `<model-viewer>` con orbita 360°, zoom, wireframe toggle e illuminazione di default.
-5. **Rigging Legacy su Pose Canoniche Umanoidi**: Lo script `pixal3d/utils/blender_rig_pipeline.py` genera un'armatura a 19 ossa per mesh bipedi simmetriche in T-pose ed esporta `.glb`, `.blend` e `.fbx`.
-6. **Classificazione Categoria & Branche di Rigging**: Il modulo `pixal3d/rigging/riggability_checker.py` classifica correttamente al 100% (15/15 tuning set, 4/4 held-out set) le mesh tra umanoidi canonici, dinamici, quadrupedi, oggetti rigidi e casi ambigui (`test_branch_classification.py`).
+5. **Rigging Legacy su Pose Canoniche Umanoidi**: Lo script `Falco3DGen/utils/blender_rig_pipeline.py` genera un'armatura a 19 ossa per mesh bipedi simmetriche in T-pose ed esporta `.glb`, `.blend` e `.fbx`.
+6. **Classificazione Categoria & Branche di Rigging**: Il modulo `Falco3DGen/rigging/riggability_checker.py` classifica correttamente al 100% (15/15 tuning set, 4/4 held-out set) le mesh tra umanoidi canonici, dinamici, quadrupedi, oggetti rigidi e casi ambigui (`test_branch_classification.py`).
 7. **Stima Sub-Voxel Joint Umanoidi (Fase 2a congelata)**: L'algoritmo nativo su Scipy/Trimesh calcola le 19 coordinate 3D dei giunti Mecanim garantendo invarianza a rotazione, scala e mirroring con joint clampati internamente al volume (`test_metamorphic.py`).
 
 ## 3. Cosa NON Funziona Oggi
-1. **Skinning Umanoide v2 Assente**: La Fase 2a ha calcolato solo le posizioni dei giunti. Non esiste codice di pesatura vertici/skinning nel modulo v2: la Fase 3 non è implementata (`pixal3d/rigging/` non genera armature né deforma mesh).
+1. **Skinning Umanoide v2 Assente**: La Fase 2a ha calcolato solo le posizioni dei giunti. Non esiste codice di pesatura vertici/skinning nel modulo v2: la Fase 3 non è implementata (`Falco3DGen/rigging/` non genera armature né deforma mesh).
 2. **Skinning Legacy Distorcente su Pose Dinamiche**: Il rigger legacy applica heat weighting automatico di Blender senza preservazione di volume; su braccia piegate o mani sui fianchi genera cross-bleeding dei pesi arto-torace fino al 34% (`test_rigging_metrics.py`).
 3. **Rigging Animali e Creature Non Implementato**: ADR-02 prevede UniRig per quadrupedi e creature, ma UniRig non è integrato né installato. Gli animali vengono identificati come non-umanoidi e scartati o esportati senza scheletro.
 4. **Inversione Asse Y/Frontale su Mesh Generate**: Le mesh generate da vista singola (es. `real_fixture_paperino.glb`) risultano orientate verso $+Y$ anziché $-Y$, mentre il sistema di convenzioni ADR-03 assume che il fronte guardi verso $-Y$, causando l'inversione di braccio destro e sinistro.
@@ -45,3 +45,4 @@ Pixal3D (denominato internamente anche Falco3DGen) è un'applicazione web e pipe
 8. *Come deve essere risolta l'ambiguità fronte/retro su immagini di personaggi visti di spalle o di tre quarti?*
 9. *È richiesto il supporto a scheletri facciali (occhi, bocca, mascella) e dita delle mani (finger rigging)?*
 10. *Quale grado di interattività manuale deve avere l'utente sulla regolazione dei giunti prima dell'export finale?*
+

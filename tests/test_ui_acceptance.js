@@ -98,7 +98,7 @@ class CDPClient {
 }
 
 async function runAcceptanceTest() {
-    console.log("=== Pixal3D E2E Chrome Web UI Acceptance Test ===");
+    console.log("=== Falco3DGen E2E Chrome Web UI Acceptance Test ===");
     const chrome = spawn(CHROME_PATH, [
         `--headless=new`,
         `--remote-debugging-port=${PORT}`,
@@ -106,7 +106,7 @@ async function runAcceptanceTest() {
         `--disable-gpu`,
         `--no-first-run`,
         `--no-default-browser-check`,
-        `--user-data-dir=${path.join(process.env.TEMP || '.', 'cdp_pixal3d_test')}`,
+        `--user-data-dir=${path.join(process.env.TEMP || '.', 'cdp_falco3dgen_test')}`,
         TARGET_URL
     ], { stdio: 'ignore' });
 

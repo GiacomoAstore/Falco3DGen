@@ -1,5 +1,5 @@
 """
-Pixal3D multi-view inference: V posed views -> GLB.
+Falco3DGen multi-view inference: V posed views -> GLB.
 
 The single-view entry point (inference.py) takes one in-the-wild photo and has to
 guess its camera with MoGe-2. Here the cameras are given, so the input is a small
@@ -187,7 +187,7 @@ def to_cond_tensor(image: Image.Image, image_size: int) -> torch.Tensor:
 
 def load_views(views_dir: str, num_views: int = None, rembg=None, image_sizes=(512, 1024)) -> dict:
     """
-    Load a view directory into the bundle Pixal3DMVImageTo3DPipeline.run_mv wants.
+    Load a view directory into the bundle Falco3DGenMVImageTo3DPipeline.run_mv wants.
 
     Frame 0 is the main view. Each file is read (and matted, if needed) once and then
     resized to each distinct stage resolution -- 512 for SS / shape-512 and 1024 for
@@ -351,7 +351,7 @@ def run_inference(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Pixal3D Multi-View Inference: posed views to GLB")
+    parser = argparse.ArgumentParser(description="Falco3DGen Multi-View Inference: posed views to GLB")
     parser.add_argument("--views_dir", type=str, default=DEFAULT_VIEWS_DIR,
                         help=f"Directory with transforms.json + RGBA views (default: {DEFAULT_VIEWS_DIR})")
     parser.add_argument("--output", type=str, default="./output_mv.glb", help="Output GLB file path")

@@ -78,14 +78,14 @@ Il viewport 3D sfrutta la libreria standard Google `<model-viewer>` v4.0.0 (`ind
 Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono state acquisite tramite Chrome headless a risoluzione standard 1920x1080.
 
 ### 01. Panoramica Completa (`01_full_dashboard.png`)
-![01_full_dashboard](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/01_full_dashboard.png)
+![01_full_dashboard](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/01_full_dashboard.png)
 - **Controlli Visibili**:
   - *Header Superiore*: Logo vettoriale Falco3DGen, titolo applicazione, badge di release e `#server-status-pill`.
   - *Sidebar Sinistra*: Dropdown risoluzione (`512` / `1024`), input seed numerico (`42`), checkbox `#fov-auto` e pulsante collassato impostazioni avanzate.
   - *Main Content Destro*: Navigatore a tre step (Input Studio, Multi-View, 3D Studio), area di drop dell'immagine con slot di preview, tab switch tra Upload e Text Prompt, carosello inferiore dei campioni.
 
 ### 02. Input Studio (`02_input_studio.png`)
-![02_input_studio](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/02_input_studio.png)
+![02_input_studio](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/02_input_studio.png)
 - **Controlli Visibili**:
   - Selettore tab `#tab-upload` e `#tab-text`.
   - Box di trascinamento file con indicazione dei formati supportati (PNG, JPG, WEBP).
@@ -93,7 +93,7 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Carosello inferiore con anteprime 2D ed etichette cliccabili per caricamento rapido.
 
 ### 03. Pannello Impostazioni Avanzate (`03_settings_panel.png`)
-![03_settings_panel](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/03_settings_panel.png)
+![03_settings_panel](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/03_settings_panel.png)
 - **Controlli Visibili**:
   - Slider `SS Guidance` (`#ss_gs`, valore 7.5, min 1, max 10).
   - Slider `SS Sampling` (`#ss_steps`, valore 12, min 1, max 50).
@@ -102,21 +102,21 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Dropdown `Texture Resolution` (1024 o 2048).
 
 ### 04. Viewport 3D ed Export Controls (`04_viewport_export.png`)
-![04_viewport_export](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/04_viewport_export.png)
+![04_viewport_export](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/04_viewport_export.png)
 - **Controlli Visibili**:
   - Viewport centrale `<model-viewer>` su sfondo scuro con griglia circolare e watermark di navigazione 3D.
   - Overlay controlli viewport: bottone `#wireframe-btn` e pulsante di reset orientamento.
   - Sidebar inferiore sbloccata con controlli `#rig-controls`: dropdown tipo scheletro (`Humanoid`, `Prop`), preset animazione (`Walk`, `Run`, `Idle`), bottone primario `#rig-btn` e bottoni di download differenziati (`#download-glb-btn`, `#download-blend-btn`, `#download-fbx-btn`).
 
 ### 05. Suite Accettazione E2E Automatizzata (`05_e2e_acceptance_verified.png`)
-![05_e2e_acceptance_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/05_e2e_acceptance_verified.png)
+![05_e2e_acceptance_verified](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/05_e2e_acceptance_verified.png)
 - **Controlli e Flussi Verificati**:
   - Header con pulsante `#btn-clear-cache` e badge dimensione cache.
   - Step 3 attivo con rendering 3D WebGL PBR.
   - Controlli di rigging con selettore automatico `Auto-Detect (AI Morphology)` e download abilitati (`.fbx` Mecanim, `.blend`, `.glb`).
 
 ### 06. Collaudo Live Interattivo Subagent Browser (`06_browser_subagent_e2e_verified.png`)
-![06_browser_subagent_e2e_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/06_browser_subagent_e2e_verified.png)
+![06_browser_subagent_e2e_verified](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/06_browser_subagent_e2e_verified.png)
 - **Controlli e Flussi Verificati**:
   - Generazione completa Text-to-Image con prompt personalizzato ("cybernetic falcon warrior").
   - Estrazione mesh GLB ad alta fedeltà e caricamento automatico nella galleria modelli.
@@ -124,7 +124,7 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Disponibilità di tutti i download (Unity FBX con assi standard `Y-up/-Z-fwd`, Blender Scene `.blend`, GLB animato per web).
 
 ### 07. Collaudo Multi-View Image-to-3D della Villa a 4 Proiezioni (`07_villa_multiview_e2e_verified.png`)
-![07_villa_multiview_e2e_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/07_villa_multiview_e2e_verified.png)
+![07_villa_multiview_e2e_verified](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/07_villa_multiview_e2e_verified.png)
 - **Controlli e Flussi Verificati**:
   - Caricamento delle 4 proiezioni ortogonali nel Multi-View Perspective Studio: `fronte.png` (Front 0°), `destro.png` (Right 90°), `retro.png` (Back 180°), `sinistro.png` (Left 270°).
   - Matting BiRefNet su ciascuna proiezione con indicatore Angle Radar a `4 / 4 ANGLES (360°)`.
@@ -132,7 +132,7 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Morphology Router ha classificato automaticamente la Villa come oggetto rigido statico (`Prop / Rigid Object`) senza scheletro bipedico, abilitando i download Unity FBX e Blender Scene.
 
 ### 08. Collaudo Flag Umanoide con Scheletro a 19 Ossa e Animazione (`08_humanoid_flag_skeleton_e2e_verified.png`)
-![08_humanoid_flag_skeleton_e2e_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/08_humanoid_flag_skeleton_e2e_verified.png)
+![08_humanoid_flag_skeleton_e2e_verified](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/08_humanoid_flag_skeleton_e2e_verified.png)
 - **Controlli e Flussi Verificati**:
   - Nuovo controllo interattivo `#force-humanoid-check` ("Considera come Umanoide") con hint `#humanoid-flag-hint`.
   - Flag abilitato dall'utente per imporre la natura umanoide dell'asset ed escludere i falsi positivi dei classificatori AI.
@@ -140,7 +140,7 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Player 3D interattivo con ciclo di camminata attivo (`walk cycle`) e abilitazione dei download conformi a Unity (FBX animato) e Blender (`.blend` riggato).
 
 ### 09. Collaudo Animation Studio con Motore Biomeccanico e Fast Re-Bake (`09_animation_studio_biomechanic_motion_verified.png`)
-![09_animation_studio_biomechanic_motion_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/09_animation_studio_biomechanic_motion_verified.png)
+![09_animation_studio_biomechanic_motion_verified](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/09_animation_studio_biomechanic_motion_verified.png)
 - **Controlli e Flussi Verificati**:
   - Nuova card integrata **Animation Studio** (`#animation-studio-section`) con badge `FAST RE-BAKE ~1.5s`.
   - Dropdown preset `#studio-anim-preset` con preset specializzati: Walk, Run, Idle, Combat, Jump, Wave, Spin.
@@ -149,7 +149,7 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
   - Animazione naturale fluida con eliminazione della rigidità di busto/testa, contro-torsione del torace rispetto al bacino, stabilizzazione vestibolare dello sguardo e curve Auto-Bezier.
 
 ### 10. Collaudo Cinematica Perry Gait con Flessione Ginocchio 65° e Braccia Incrociate (`10_perry_gait_natural_motion_verified.png`)
-![10_perry_gait_natural_motion_verified](file:///c:/Users/Utente/Downloads/Pixal3D/docs/state/screenshots/10_perry_gait_natural_motion_verified.png)
+![10_perry_gait_natural_motion_verified](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/10_perry_gait_natural_motion_verified.png)
 - **Controlli e Flussi Verificati**:
   - Risoluzione definitiva dei difetti di iperestensione a bastone (ginocchia ora piegate a ~65° in swing e 20° in impatto), piede a spatola (pianta piana a 0°, contatto tallone morbido a -5.7°) e braccia immobili (oscillazione coordinata ±20° con gomiti flessi).
   - Visualizzazione in `<model-viewer>` del ciclo di camminata naturale e pronto per esportazione FBX Unity Mecanim e Blender.
@@ -168,3 +168,4 @@ Le schermate sono archiviate nella directory `docs/state/screenshots/` e sono st
    - Gli elementi iniettati dinamicamente da `/api/models` forzano un `max-width: 70px` con ellissi; nomi lunghi di file generati (es. `generation_1731845920.glb`) risultano completamente illeggibili prima del click.
 5. **Mancanza di Feedback sullo Stato di Inizializzazione Modelli**:
    - Quando i modelli AI sono in fase di caricamento background (`models_initializing: true`), la UI non mostra uno spinner sulla sidebar; l'utente può cliccare "Start Generation" prima che la pipeline sia allocata, provocando errori di connessione generici.
+

@@ -1,8 +1,11 @@
 import gc
+import hashlib
 import importlib
 import inspect
 import json
 import os
+import shutil
+import time
 import torch
 import torch.nn as nn
 
@@ -116,6 +119,17 @@ class DiskOffloadedModel(nn.Module):
                 pass
         return self.__dict__.get('_target_device', torch.device('cpu'))
 
+    def _get_fast_cache_path(self, dt_map: dict) -> str:
+        """Build deterministic path in native Linux filesystem for pre-cast native-dtype checkpoints."""
+        cache_dir = os.environ.get("FALCO_FAST_CKPT_CACHE", "/var/cache/falco3dgen_fast")
+        st = os.stat(self._model_file)
+        sig_h = hashlib.blake2b(digest_size=10)
+        sig_h.update(f"{self._model_file}|{st.st_size}|{int(st.st_mtime)}|".encode("utf-8"))
+        for k in sorted(dt_map.keys()):
+            sig_h.update(f"{k}:{dt_map[k]};".encode("utf-8"))
+        stem = os.path.splitext(os.path.basename(self._model_file))[0]
+        return os.path.join(cache_dir, f"{stem}_{sig_h.hexdigest()}.safetensors")
+
     def _materialize(self, device: torch.device) -> nn.Module:
         loaded = self.__dict__.get('_loaded_model')
         if loaded is not None:
@@ -126,7 +140,9 @@ class DiskOffloadedModel(nn.Module):
             return loaded
 
         from safetensors import safe_open
+        from safetensors.torch import save_file
 
+        t0 = time.perf_counter()
         model_cls = __getattr__(self._config['name'])
         init_kwargs = dict(self._init_kwargs)
         sig = inspect.signature(model_cls.__init__)
@@ -142,16 +158,79 @@ class DiskOffloadedModel(nn.Module):
         for n, b in real_model.named_buffers():
             dt_map[n] = b.dtype
 
+        use_fast_cache = os.environ.get("FALCO_DISABLE_FAST_CACHE", "0") != "1"
+        fast_path = self._get_fast_cache_path(dt_map) if use_fast_cache else None
+        cache_hit = bool(fast_path and os.path.isfile(fast_path))
+
         state_dict = {}
-        with safe_open(self._model_file, framework='pt', device='cpu') as f:
-            for k in f.keys():
-                target_dtype = dt_map.get(k)
-                tensor = f.get_tensor(k)
-                if target_dtype is not None and tensor.dtype != target_dtype:
-                    tensor = tensor.to(device=device, dtype=target_dtype)
-                else:
-                    tensor = tensor.to(device=device)
-                state_dict[k] = tensor
+        if cache_hit:
+            try:
+                load_dev = 'cuda:0' if device.type == 'cuda' else 'cpu'
+                if device.type == 'cuda' and device.index is not None:
+                    load_dev = f'cuda:{device.index}'
+                with safe_open(fast_path, framework='pt', device=load_dev) as f:
+                    for k in f.keys():
+                        target_dtype = dt_map.get(k)
+                        tensor = f.get_tensor(k)
+                        if (
+                            target_dtype is not None
+                            and tensor.dtype != target_dtype
+                            and not (tensor.is_complex() and not target_dtype.is_complex())
+                        ):
+                            tensor = tensor.to(device=device, dtype=target_dtype)
+                        elif tensor.device != device:
+                            tensor = tensor.to(device=device)
+                        state_dict[k] = tensor
+            except Exception as cache_exc:
+                print(f"[FastCache] Corrupt/unreadable cache {fast_path} ({cache_exc}), rebuilding from source...")
+                state_dict.clear()
+                cache_hit = False
+                try:
+                    os.remove(fast_path)
+                except OSError:
+                    pass
+
+        if not cache_hit:
+            cache_dir = os.path.dirname(fast_path) if fast_path else None
+            can_write_cache = False
+            if fast_path and cache_dir:
+                try:
+                    os.makedirs(cache_dir, exist_ok=True)
+                    free_bytes = shutil.disk_usage(cache_dir).free
+                    can_write_cache = free_bytes >= 12 * 1024**3
+                except OSError:
+                    can_write_cache = False
+
+            cast_dict = {} if can_write_cache else None
+            with safe_open(self._model_file, framework='pt', device='cpu') as f:
+                for k in f.keys():
+                    target_dtype = dt_map.get(k)
+                    tensor_cpu = f.get_tensor(k)
+                    if (
+                        target_dtype is not None
+                        and tensor_cpu.dtype != target_dtype
+                        and not (tensor_cpu.is_complex() and not target_dtype.is_complex())
+                    ):
+                        tensor_cpu = tensor_cpu.to(dtype=target_dtype)
+                    if cast_dict is not None:
+                        cast_dict[k] = tensor_cpu.contiguous()
+                    state_dict[k] = tensor_cpu.to(device=device)
+
+            if cast_dict is not None and fast_path:
+                tmp_fast = fast_path + f".tmp.{os.getpid()}"
+                try:
+                    save_file(cast_dict, tmp_fast)
+                    os.replace(tmp_fast, fast_path)
+                except Exception as save_exc:
+                    print(f"[FastCache] Warning writing {fast_path}: {save_exc}")
+                    try:
+                        if os.path.exists(tmp_fast):
+                            os.remove(tmp_fast)
+                    except OSError:
+                        pass
+                finally:
+                    cast_dict.clear()
+                    del cast_dict
 
         real_model.load_state_dict(state_dict, strict=False, assign=True)
         del state_dict
@@ -173,6 +252,9 @@ class DiskOffloadedModel(nn.Module):
 
         object.__setattr__(self, '_loaded_model', real_model)
         object.__setattr__(self, '_target_device', device)
+        dt = time.perf_counter() - t0
+        if fast_path:
+            print(f"[FastCache] Loaded {self._config['name']} ({'HIT' if cache_hit else 'BUILT'}) in {dt:.2f}s")
         return real_model
 
     def _offload(self) -> None:

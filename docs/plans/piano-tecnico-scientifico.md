@@ -1,4 +1,4 @@
-# Piano Tecnico Scientifico per il Completamento di Pixal3D
+# Piano Tecnico Scientifico per il Completamento di Falco3DGen
 **Data Redazione**: 17 Novembre 2026  
 **Autore / Ruolo**: Antigravity Assistant & Technical Architect  
 **Obiettivo Primario**: Sistema autonomo generativo 3D (da testo o immagine) con riconoscimento automatico di mobilità/rigidità, auto-rigging adattivo, prevenzione del cross-bleeding e pipeline di export verificata per Blender e Unity 3D.  
@@ -21,7 +21,7 @@ Tutti gli errori di localizzazione dei giunti $\mathbf{J}_k \in \mathbb{R}^3$ e 
 $$e_k = \frac{\|\mathbf{J}_k - \mathbf{J}_k^{\text{GT}}\|_2}{H} \times 100\%$$
 
 ### 1.2 Dati Empirici Misurati a Runtime (Benchmark Hardware & Algoritmico)
-I valori sottostanti sono stati misurati sperimentalmente sul sistema reale (NVIDIA GeForce RTX 5070 Ti, 16303 MiB VRAM, architettura Blackwell `sm_120`, PyTorch 2.11.0+cu130, container `pixal3d-pipeline`):
+I valori sottostanti sono stati misurati sperimentalmente sul sistema reale (NVIDIA GeForce RTX 5070 Ti, 16303 MiB VRAM, architettura Blackwell `sm_120`, PyTorch 2.11.0+cu130, container `Falco3DGen-pipeline`):
 
 | Parametro Operativo | Valore Medio Misurato | Deviazione Standard ($\sigma$) | Limite Critico di Sistema | Note di Riferimento |
 | :--- | :--- | :--- | :--- | :--- |
@@ -60,10 +60,10 @@ Per evitare qualsiasi circolarità algoritmica, l'orientamento viene determinato
    $$\alpha_{\text{front}} = \frac{1}{|\mathcal{V}_{\text{visible}}|} \sum_{\mathbf{v} \in \mathcal{V}_{\text{visible}}} v_y$$
    - Se $\alpha_{\text{front}} < \bar{v}_y$: il fronte anatomico guarda verso $-Y$.
    - Se $\alpha_{\text{front}} > \bar{v}_y$: il fronte anatomico guarda verso $+Y$.
-   Empiricamente, per tutte le generazioni Pixal3D con background standard, il fronte è generato lungo $+Y$.
+   Empiricamente, per tutte le generazioni Falco3DGen con background standard, il fronte è generato lungo $+Y$.
 
 3. **Matrice di Normalizzazione Rigida $\mathbf{T}_{\text{norm}} \in SE(3)$**:
-   Si applica una rotazione isometrica attorno all'asse $Z$ di angolo $\theta = \text{atan2}(v_{\text{front}, x}, v_{\text{front}, y})$ per allineare tassativamente il fronte anatomico a $+Y$ (convenzione unificata Pixal3D 2.0):
+   Si applica una rotazione isometrica attorno all'asse $Z$ di angolo $\theta = \text{atan2}(v_{\text{front}, x}, v_{\text{front}, y})$ per allineare tassativamente il fronte anatomico a $+Y$ (convenzione unificata Falco3DGen 2.0):
    $$\mathbf{v}' = \mathbf{R}_z(\pi - \theta) \mathbf{v}$$
    Garantendo che il semiasse $+X$ corrisponda matematicamente alla sinistra anatomica del modello e $-X$ alla destra.
 
@@ -240,7 +240,7 @@ Ogni fase deve superare tassativamente il rispettivo test quantitativo prima di 
 
 ```mermaid
 gantt
-    title Cronoprogramma di Completamento del Progetto Pixal3D
+    title Cronoprogramma di Completamento del Progetto Falco3DGen
     dateFormat  YYYY-MM-DD
     section Fase 1: Assi & Orientamento
     Formalizzazione ADR Convenzione +Y               :2026-11-18, 2d
@@ -274,3 +274,4 @@ gantt
 5. **Passo 5 (PBR & Export FBX/Blend)**: Aggiungere il baking delle normal maps tangenti e la matrice di trasformazione coordinate standard Unity ($Y$-up, $+Z$ forward) con texture impacchettate.
 6. **Passo 6 (Ramo Quadrupedi)**: Implementare l'armatura parametrica per animali ed esportarla come Rig Generic.
 7. **Passo 7 (Collaudo Web UI e Documentazione)**: Eseguire la suite di collaudo da browser web Chrome su `http://localhost:7860` verificando tutti i bottoni e aggiornare contestualmente tutti i documenti in `docs/state/` e `CHANGELOG.md` conformemente alla Regola 3.
+

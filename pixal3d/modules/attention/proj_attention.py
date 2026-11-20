@@ -1,5 +1,5 @@
 """
-View-Aligned Projection Attention Module for Pixal3D
+View-Aligned Projection Attention Module for Falco3DGen
 
 This module implements the projection-based attention mechanism that combines
 global cross-attention with view-aligned projected features.
