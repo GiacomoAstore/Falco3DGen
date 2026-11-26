@@ -358,6 +358,12 @@ async function runChromeE2E() {
             sel.value = 'crouch';
             sel.dispatchEvent(new Event('change'));
             document.getElementById('rig-btn').click();
+            const inp = document.getElementById('export-model-name-input');
+            if (inp) {
+                inp.value = 'ChromeStudioHero';
+                inp.dispatchEvent(new Event('input'));
+                document.getElementById('export-name-confirm-btn')?.click();
+            }
         })()`);
         let humRigOk = null;
         for (let i = 0; i < 120; i++) {
@@ -423,6 +429,12 @@ async function runChromeE2E() {
             sel.value = 'walk';
             sel.dispatchEvent(new Event('change'));
             document.getElementById('rig-btn').click();
+            const inp = document.getElementById('export-model-name-input');
+            if (inp) {
+                inp.value = 'ChromeStudioQuad';
+                inp.dispatchEvent(new Event('input'));
+                document.getElementById('export-name-confirm-btn')?.click();
+            }
         })()`);
 
         let quadRigOk = null;

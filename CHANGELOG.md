@@ -5,6 +5,19 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Modale Nome Modello Obbligatoria & Export Strutturati `exports/<nome>/{unity,blender}/` - 2026-11-26
+### Aggiunto & Migliorato
+- **Cartelle Auto-Contenute `unity/` e `blender/` & Auto-Suffisso `_v2`, `_v3`, ...** (`pixal3d/utils/rig_and_animate.py`, `app.py`):
+  - Ogni export ora crea `exports/<nome_modello>/unity/` (`*_unity.fbx`, `*_manifest.json`, `*_textures/`) e `exports/<nome_modello>/blender/` (`*_blender.blend`, `*_animated.glb`, `*_manifest.json`, `*_textures/`), con sanitizzazione sicura `sanitize_model_name()` e versionamento automatico `_v2`, `_v3`, ... (`resolve_unique_export_dir()`) in caso di omonimia.
+  - Aggiornati `_export_url()`, `/api/models` (scansione ricorsiva via `os.walk`) e `_resolve_glb_input()` in `app.py`.
+- **Modale Obbligatoria Nome Modello in Web UI** (`index.html`):
+  - Aggiunta `#export-name-modal` (`promptExportModelName()`) su `#rig-btn`, `#rebake-anim-btn` e all'avvio di `startOneClickPipeline()`, con pulsante *Conferma ed Esporta* disabilitato finché non viene inserito un nome valido e download nominati `<modello>_unity.fbx` / `<modello>_blender.blend`.
+- **Verifiche (`tests/test_export_organization_and_modal.py`, Chrome Web UI E2E)**:
+  - `unittest`: **8/8 OK** (`test_export_organization_and_modal.py`, `test_aaa_export_quality.py`, `test_phase_a_vram_hands_semaphore.py`).
+  - Chrome Web UI E2E (`0` errori JS/console): verificato blocco conferma su input vuoto, creazione `exports/ModalHero_*/{unity,blender}/`, auto-suffisso `_v2` su secondo export omonimo e visibilità in `/api/models`.
+
+---
+
 ## [Unreleased] - Ripristino Qualità AAA: Export PBR+AO 4K Bit-Exact, Tangenti Unity 4K URP, Default `1536` & `NAF 1024` `bf16` - 2026-11-26
 ### Corretto & Migliorato
 - **Export Blender 4K Bit-Exact, AO & Tangenti (`pixal3d/utils/blender_rig_pipeline.py`)**:

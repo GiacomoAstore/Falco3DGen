@@ -79,7 +79,7 @@ from falco3dgen.pipelines.samplers import (
 from falco3dgen.renderers import EnvMap
 from falco3dgen.utils import render_utils
 from falco3dgen.utils.multiview_synthesizer import synthesize_multiview_zero123plus
-from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
+from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate, sanitize_model_name
 from falco3dgen.utils.text_to_image import generate_image_from_text
 from falco3dgen.utils.mocap_retargeter import load_mocap_index
 from falco3dgen.rigging import (
@@ -842,7 +842,22 @@ def _resolve_glb_input(glb_ref: str) -> str:
         if any(cand.startswith(root + os.sep) for root in allowed_roots):
             if os.path.isfile(cand) and cand.lower().endswith(".glb"):
                 return cand
+
+    if raw and os.path.isdir(EXPORTS_DIR):
+        base = os.path.basename(raw)
+        if base.lower().endswith(".glb"):
+            for root_dir, _, files in os.walk(EXPORTS_DIR):
+                if base in files:
+                    cand = os.path.realpath(os.path.join(root_dir, base))
+                    if cand.startswith(os.path.realpath(EXPORTS_DIR) + os.sep) and os.path.isfile(cand):
+                        return cand
     raise FileNotFoundError(f"File GLB non trovato nella cartella di lavoro: {glb_ref}")
+
+
+def _export_url(path_str: str) -> str:
+    """Convert an exported artifact path under EXPORTS_DIR into a /exports/... relative URL."""
+    rel = os.path.relpath(os.path.abspath(path_str), os.path.abspath(EXPORTS_DIR)).replace("\\", "/")
+    return f"/exports/{rel}"
 
 @app.post("/api/text_to_image")
 async def api_text_to_image(request: Request):
@@ -924,13 +939,20 @@ async def api_rig_animate_export(request: Request):
     stop_on_editor_required = bool(payload.get("stop_on_editor_required", False))
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
     refine_hands = bool(payload.get("refine_hands", False))
+    raw_model_name = (payload.get("model_name") or "").strip() or None
+    if raw_model_name is not None:
+        clean_name = sanitize_model_name(raw_model_name, fallback="")
+        if not clean_name:
+            return JSONResponse({"error": "Nome del modello non valido."}, status_code=400)
+        job_prefix = clean_name
+    else:
+        job_prefix = f"falco3dgen_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
 
     try:
         input_glb = _resolve_glb_input(glb_ref)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
-    job_prefix = f"falco3dgen_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
     work_dir = os.path.join(TMP_DIR, f"rig_{uuid.uuid4().hex[:8]}")
     try:
         res = await asyncio.to_thread(
@@ -949,6 +971,7 @@ async def api_rig_animate_export(request: Request):
             stop_on_editor_required=stop_on_editor_required,
             use_procedural_fallback=use_procedural_fallback,
             refine_hands=refine_hands,
+            model_name=raw_model_name,
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -979,10 +1002,12 @@ async def api_rig_animate_export(request: Request):
 
     return JSONResponse({
         "requires_skeleton_editor": False,
-        "animated_glb_url": f"/exports/{os.path.basename(res['animated_glb'])}",
-        "unity_fbx_url": f"/exports/{os.path.basename(res['unity_fbx'])}",
-        "blender_blend_url": f"/exports/{os.path.basename(res['blender_blend'])}",
-        "manifest_url": f"/exports/{os.path.basename(res['manifest'])}",
+        "model_name": res.get("model_name"),
+        "export_folder": res.get("model_name"),
+        "animated_glb_url": _export_url(res["animated_glb"]),
+        "unity_fbx_url": _export_url(res["unity_fbx"]),
+        "blender_blend_url": _export_url(res["blender_blend"]),
+        "manifest_url": _export_url(res["manifest"]),
         "manifest": manifest_data,
         "morphology_detection": manifest_data.get("morphology_detection", {}),
         "rig_type": rig_type,
@@ -1012,13 +1037,20 @@ async def api_rebake_animation(request: Request):
         rig_type = "prop" if force_humanoid is False else "humanoid"
     template_type = payload.get("template_type")
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
+    raw_model_name = (payload.get("model_name") or "").strip() or None
+    if raw_model_name is not None:
+        clean_name = sanitize_model_name(raw_model_name, fallback="")
+        if not clean_name:
+            return JSONResponse({"error": "Nome del modello non valido."}, status_code=400)
+        job_prefix = clean_name
+    else:
+        job_prefix = f"falco3dgen_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
 
     try:
         input_glb = _resolve_glb_input(glb_ref)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
 
-    job_prefix = f"falco3dgen_{rig_type}_{animation}_{uuid.uuid4().hex[:8]}"
     work_dir = os.path.join(TMP_DIR, f"rebake_{uuid.uuid4().hex[:8]}")
     try:
         res = await asyncio.to_thread(
@@ -1034,6 +1066,7 @@ async def api_rebake_animation(request: Request):
             template_type=template_type,
             use_procedural_fallback=use_procedural_fallback,
             rebake_only=True,
+            model_name=raw_model_name,
         )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
@@ -1044,10 +1077,12 @@ async def api_rebake_animation(request: Request):
 
     manifest_data = res.get("manifest_data", {})
     return JSONResponse({
-        "animated_glb_url": f"/exports/{os.path.basename(res['animated_glb'])}",
-        "unity_fbx_url": f"/exports/{os.path.basename(res['unity_fbx'])}",
-        "blender_blend_url": f"/exports/{os.path.basename(res['blender_blend'])}",
-        "manifest_url": f"/exports/{os.path.basename(res['manifest'])}",
+        "model_name": res.get("model_name"),
+        "export_folder": res.get("model_name"),
+        "animated_glb_url": _export_url(res["animated_glb"]),
+        "unity_fbx_url": _export_url(res["unity_fbx"]),
+        "blender_blend_url": _export_url(res["blender_blend"]),
+        "manifest_url": _export_url(res["manifest"]),
         "manifest": manifest_data,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
     })
@@ -1985,24 +2020,29 @@ async def api_list_models():
     models = []
     seen = set()
     
-    # Check exports/
+    # Check exports/ recursively (supports exports/<model>/{unity,blender}/ and flat legacy exports)
     if os.path.exists(EXPORTS_DIR):
-        for fname in sorted(os.listdir(EXPORTS_DIR), reverse=True):
-            if fname.lower().endswith((".glb", ".gltf")):
-                fpath = os.path.join(EXPORTS_DIR, fname)
-                try:
-                    st = os.stat(fpath)
-                    models.append({
-                        "id": fname,
-                        "name": fname,
-                        "url": f"/exports/{fname}",
-                        "size_bytes": st.st_size,
-                        "modified": st.st_mtime,
-                        "source": "exports"
-                    })
-                    seen.add(fname)
-                except OSError:
-                    pass
+        abs_exp = os.path.abspath(EXPORTS_DIR)
+        for root_dir, _, files in os.walk(abs_exp):
+            for fname in sorted(files):
+                if fname.lower().endswith((".glb", ".gltf")):
+                    fpath = os.path.join(root_dir, fname)
+                    rel = os.path.relpath(fpath, abs_exp).replace("\\", "/")
+                    try:
+                        st = os.stat(fpath)
+                        models.append({
+                            "id": rel,
+                            "name": fname,
+                            "rel_path": f"exports/{rel}",
+                            "url": f"/exports/{rel}",
+                            "size_bytes": st.st_size,
+                            "modified": st.st_mtime,
+                            "source": "exports"
+                        })
+                        seen.add(rel)
+                    except OSError:
+                        pass
+        models.sort(key=lambda m: m.get("modified", 0), reverse=True)
                 
     # Check tmp/ for result_*.glb
     if os.path.exists(TMP_DIR):

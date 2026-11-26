@@ -66,8 +66,11 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
 
 ---
 
-## 4. Destinazione Unica degli Export: `exports/`
+## 4. Destinazione Unica & Struttura per Modello: `exports/<nome_modello>/{unity,blender}/`
 
-Tutti i file esportati dalla pipeline (FBX, GLB, BLEND, manifest JSON e relative cartelle texture PNG) risiedono rigorosamente ed **esclusivamente nella cartella `exports/` del progetto** (`C:\Users\Utente\Downloads\Falco3DGen\exports`). 
+Tutti i file esportati dalla pipeline risiedono rigorosamente ed **esclusivamente nella cartella `exports/` del progetto** (`C:\Users\Utente\Downloads\Falco3DGen\exports`), organizzati in una sottocartella dedicata al nome del modello inserito nella modale obbligatoria prima dell'export (con auto-suffisso `_v2`, `_v3`, ... in caso di omonimia):
+- **`exports/<nome_modello>/unity/`**: pacchetto autosufficiente copia-incolla per Unity (`<nome>_unity.fbx`, `<nome>_manifest.json`, `<nome>_textures/`).
+- **`exports/<nome_modello>/blender/`**: pacchetto autosufficiente per Blender (`<nome>_blender.blend`, `<nome>_animated.glb`, `<nome>_manifest.json`, `<nome>_textures/`).
+
 È tassativamente vietato da regola di progetto copiare, trasferire o disperdere automaticamente file in cartelle esterne (quali cartelle di progetti Unity esterni, Desktop o cartella Downloads di sistema). Il prelievo dei file è a gestione esclusiva dell'utente.
 

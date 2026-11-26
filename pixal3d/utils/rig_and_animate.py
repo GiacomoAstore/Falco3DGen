@@ -6,9 +6,10 @@ procedural animation baking, and direct Unity (.fbx) + Blender (.blend) export.
 import glob
 import json
 import os
+import re
 import shutil
 import subprocess
-from typing import Dict, Optional
+from typing import Dict, Optional, Tuple
 
 from pixal3d.rigging.skeleton_graph import (
     MECANIM_REQUIRED_SET,
@@ -54,6 +55,33 @@ def find_blender_executable() -> Optional[str]:
     return None
 
 
+def sanitize_model_name(raw_name: Optional[str], fallback: str = "falco3dgen_asset") -> str:
+    """Convert a user-provided model name into a safe filesystem folder/file slug."""
+    txt = (raw_name or "").strip()
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", txt)
+    slug = re.sub(r"_+", "_", slug).strip("_-")
+    slug = slug[:48].rstrip("_-")
+    if not slug or slug in (".", ".."):
+        return fallback
+    return slug
+
+
+def resolve_unique_export_dir(exports_dir: str, model_slug: str) -> Tuple[str, str]:
+    """Return a non-colliding (model_dir, final_name) under exports_dir using _v2, _v3... suffixes."""
+    abs_exp = os.path.abspath(exports_dir)
+    candidate_name = model_slug
+    candidate_dir = os.path.join(abs_exp, candidate_name)
+    if not os.path.exists(candidate_dir):
+        return candidate_dir, candidate_name
+    version = 2
+    while True:
+        candidate_name = f"{model_slug}_v{version}"
+        candidate_dir = os.path.join(abs_exp, candidate_name)
+        if not os.path.exists(candidate_dir):
+            return candidate_dir, candidate_name
+        version += 1
+
+
 def run_rig_and_animate(
     input_glb: str,
     output_dir: str,
@@ -73,6 +101,7 @@ def run_rig_and_animate(
     use_procedural_fallback: bool = False,
     refine_hands: bool = False,
     normalize_bind_pose: bool = False,
+    model_name: Optional[str] = None,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
     if rig_type not in VALID_RIG_TYPES:
@@ -488,17 +517,56 @@ def run_rig_and_animate(
         abs_out = os.path.abspath(output_dir)
         abs_exp = os.path.abspath(exports_dir)
         if abs_out != abs_exp:
-            for key in ("animated_glb", "unity_fbx", "blender_blend", "manifest"):
-                dst = os.path.join(abs_exp, os.path.basename(expected_files[key]))
-                shutil.copy2(expected_files[key], dst)
-                result_paths[key] = dst
+            if model_name is not None and str(model_name).strip():
+                base_slug = sanitize_model_name(model_name, fallback="")
+                if not base_slug:
+                    raise ValueError("Nome modello non valido: usa lettere o numeri.")
+            else:
+                base_slug = sanitize_model_name(prefix, fallback="falco3dgen_asset")
 
-            # Ensure extracted PNG textures folder is also copied to exports/
+            model_dir, final_model_name = resolve_unique_export_dir(abs_exp, base_slug)
+            unity_dir = os.path.join(model_dir, "unity")
+            blender_dir = os.path.join(model_dir, "blender")
+            os.makedirs(unity_dir, exist_ok=True)
+            os.makedirs(blender_dir, exist_ok=True)
+
+            manifest_data["model_name"] = final_model_name
+            manifest_data["export_folder"] = final_model_name
+            manifest_data["export_layout"] = "model_split_unity_blender"
+            try:
+                with open(expected_files["manifest"], "w", encoding="utf-8") as f:
+                    json.dump(manifest_data, f, indent=2)
+            except Exception:
+                pass
+
+            dst_fbx = os.path.join(unity_dir, f"{final_model_name}_unity.fbx")
+            dst_unity_manifest = os.path.join(unity_dir, f"{final_model_name}_manifest.json")
+            shutil.copy2(expected_files["unity_fbx"], dst_fbx)
+            shutil.copy2(expected_files["manifest"], dst_unity_manifest)
+
+            dst_blend = os.path.join(blender_dir, f"{final_model_name}_blender.blend")
+            dst_glb = os.path.join(blender_dir, f"{final_model_name}_animated.glb")
+            dst_blender_manifest = os.path.join(blender_dir, f"{final_model_name}_manifest.json")
+            shutil.copy2(expected_files["blender_blend"], dst_blend)
+            shutil.copy2(expected_files["animated_glb"], dst_glb)
+            shutil.copy2(expected_files["manifest"], dst_blender_manifest)
+
+            result_paths["unity_fbx"] = dst_fbx
+            result_paths["blender_blend"] = dst_blend
+            result_paths["animated_glb"] = dst_glb
+            result_paths["manifest"] = dst_unity_manifest
+            result_paths["unity_dir"] = unity_dir
+            result_paths["blender_dir"] = blender_dir
+            result_paths["model_dir"] = model_dir
+            result_paths["model_name"] = final_model_name
+
             src_tex_dir = os.path.join(abs_out, "textures_png")
             if os.path.isdir(src_tex_dir):
-                dst_tex_dir = os.path.join(abs_exp, f"{prefix}_textures")
-                shutil.copytree(src_tex_dir, dst_tex_dir, dirs_exist_ok=True)
-                result_paths["textures_dir"] = dst_tex_dir
+                dst_u_tex_dir = os.path.join(unity_dir, f"{final_model_name}_textures")
+                dst_b_tex_dir = os.path.join(blender_dir, f"{final_model_name}_textures")
+                shutil.copytree(src_tex_dir, dst_u_tex_dir, dirs_exist_ok=True)
+                shutil.copytree(src_tex_dir, dst_b_tex_dir, dirs_exist_ok=True)
+                result_paths["textures_dir"] = dst_u_tex_dir
 
     result_paths["manifest_data"] = manifest_data
     result_paths["requires_skeleton_editor"] = False

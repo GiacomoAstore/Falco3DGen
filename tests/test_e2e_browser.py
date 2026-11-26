@@ -389,15 +389,17 @@ async def run_full_acceptance_test() -> Dict[str, Any]:
         exports_dir = os.path.join(workspace_dir, "exports")
         tmp_dir = os.path.join(workspace_dir, "tmp")
 
-        # Find recent falco3dgen files created during this test
+        # Find recent files created during this test (supports exports/<model>/{unity,blender}/)
         recent_exports = []
-        for fname in os.listdir(exports_dir):
-            if fname.startswith("falco3dgen_"):
-                fpath = os.path.join(exports_dir, fname)
-                mtime = os.path.getmtime(fpath)
-                if mtime >= start_time - 30:
-                    sz = os.path.getsize(fpath)
-                    recent_exports.append((fname, sz))
+        for root_dir, _, files in os.walk(exports_dir):
+            for fname in files:
+                if fname.endswith((".glb", ".fbx", ".blend", ".json")):
+                    fpath = os.path.join(root_dir, fname)
+                    mtime = os.path.getmtime(fpath)
+                    if mtime >= start_time - 30:
+                        rel_name = os.path.relpath(fpath, exports_dir).replace("\\", "/")
+                        sz = os.path.getsize(fpath)
+                        recent_exports.append((rel_name, sz))
 
         assert len(recent_exports) >= 3, f"Expected at least 3 recent export files, found: {recent_exports}"
         extensions_found = set()

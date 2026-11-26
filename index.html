@@ -2190,6 +2190,24 @@
         </div>
     </div>
 
+    <div id="export-name-modal" style="display: none; position: fixed; inset: 0; background: rgba(5, 8, 20, 0.82); backdrop-filter: blur(8px); z-index: 1200; align-items: center; justify-content: center; padding: 1rem;">
+        <div style="width: 100%; max-width: 440px; background: #0f172a; border: 1px solid rgba(0, 235, 199, 0.35); border-radius: 14px; padding: 1.35rem; box-shadow: 0 20px 50px rgba(0,0,0,0.65); color: #e2e8f0;">
+            <h3 style="margin: 0 0 0.4rem 0; font-size: 1rem; color: #fff;">Nome del Modello per l'Export</h3>
+            <p style="margin: 0 0 0.9rem 0; font-size: 0.78rem; color: #94a3b8; line-height: 1.45;">
+                Obbligatorio: verrà creata la cartella <code style="color:#00ebc7;">exports/&lt;nome&gt;/</code> con sottocartelle separate <code style="color:#00ebc7;">unity/</code> e <code style="color:#f97316;">blender/</code> (auto-suffisso <code>_v2</code>, <code>_v3</code> se già esistente).
+            </p>
+            <input type="text" id="export-model-name-input" maxlength="48" placeholder="es. Stormtrooper_Mark4" autocomplete="off"
+                style="width: 100%; box-sizing: border-box; padding: 0.65rem 0.8rem; border-radius: 8px; border: 1px solid rgba(148, 163, 184, 0.35); background: #020617; color: #fff; font-size: 0.9rem; outline: none;">
+            <div id="export-name-preview" style="margin-top: 0.55rem; font-size: 0.72rem; font-family: monospace; color: #94a3b8;">
+                Inserisci un nome valido (lettere o numeri) per procedere.
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.15rem;">
+                <button type="button" class="btn btn-outline" id="export-name-cancel-btn" style="padding: 0.5rem 0.95rem;">Annulla</button>
+                <button type="button" class="btn btn-primary" id="export-name-confirm-btn" disabled style="padding: 0.5rem 1.05rem;">Conferma ed Esporta</button>
+            </div>
+        </div>
+    </div>
+
     <div class="lightbox-overlay" id="lightbox-overlay" onclick="closeLightbox()">
         <img id="lightbox-img" src="" alt="Anteprima ingrandita">
     </div>
@@ -2880,21 +2898,24 @@
                 if (!rigExports?.unity_fbx_url) return;
                 const link = document.createElement('a');
                 link.href = rigExports.unity_fbx_url;
-                link.download = "falco3dgen_unity.fbx";
+                const baseName = rigExports.model_name || 'falco3dgen';
+                link.download = `${baseName}_unity.fbx`;
                 link.click();
             };
             document.getElementById('download-blend-btn').onclick = () => {
                 if (!rigExports?.blender_blend_url) return;
                 const link = document.createElement('a');
                 link.href = rigExports.blender_blend_url;
-                link.download = "falco3dgen_blender.blend";
+                const baseName = rigExports.model_name || 'falco3dgen';
+                link.download = `${baseName}_blender.blend`;
                 link.click();
             };
             document.getElementById('download-anim-glb-btn').onclick = () => {
                 if (!rigExports?.animated_glb_url) return;
                 const link = document.createElement('a');
                 link.href = rigExports.animated_glb_url;
-                link.download = "falco3dgen_animated.glb";
+                const baseName = rigExports.model_name || 'falco3dgen';
+                link.download = `${baseName}_animated.glb`;
                 link.click();
             };
 
@@ -4089,9 +4110,80 @@
             return viewer;
         }
 
+        function sanitizeExportModelName(raw) {
+            return String(raw || '')
+                .trim()
+                .replace(/[^A-Za-z0-9_-]+/g, '_')
+                .replace(/_+/g, '_')
+                .replace(/^[_-]+|[_-]+$/g, '')
+                .slice(0, 48)
+                .replace(/[_-]+$/g, '');
+        }
+
+        function promptExportModelName() {
+            const modal = document.getElementById('export-name-modal');
+            const input = document.getElementById('export-model-name-input');
+            const preview = document.getElementById('export-name-preview');
+            const confirmBtn = document.getElementById('export-name-confirm-btn');
+            const cancelBtn = document.getElementById('export-name-cancel-btn');
+            if (!modal || !input || !confirmBtn || !cancelBtn) {
+                return Promise.resolve(null);
+            }
+            return new Promise((resolve) => {
+                const syncPreview = () => {
+                    const slug = sanitizeExportModelName(input.value);
+                    confirmBtn.disabled = !slug;
+                    if (preview) {
+                        preview.textContent = slug
+                            ? `Cartella: exports/${slug}/ (unity/ + blender/)`
+                            : 'Inserisci un nome valido (lettere o numeri) per procedere.';
+                        preview.style.color = slug ? '#00ebc7' : '#94a3b8';
+                    }
+                };
+                const cleanup = (result) => {
+                    modal.style.display = 'none';
+                    input.removeEventListener('input', syncPreview);
+                    input.removeEventListener('keydown', onKeyDown);
+                    confirmBtn.removeEventListener('click', onConfirm);
+                    cancelBtn.removeEventListener('click', onCancel);
+                    resolve(result);
+                };
+                const onConfirm = () => {
+                    const slug = sanitizeExportModelName(input.value);
+                    if (!slug) return;
+                    cleanup(slug);
+                };
+                const onCancel = () => cleanup(null);
+                const onKeyDown = (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        onConfirm();
+                    } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        onCancel();
+                    }
+                };
+                input.value = '';
+                syncPreview();
+                modal.style.display = 'flex';
+                input.addEventListener('input', syncPreview);
+                input.addEventListener('keydown', onKeyDown);
+                confirmBtn.addEventListener('click', onConfirm);
+                cancelBtn.addEventListener('click', onCancel);
+                setTimeout(() => input.focus(), 20);
+            });
+        }
+
         async function startRigAndAnimate(options = {}) {
             if (!extractedGlbPath) {
                 showToast("Estrai o carica prima un modello 3D GLB.");
+                return null;
+            }
+            const chosenModelName = (typeof options?.modelName === 'string' && sanitizeExportModelName(options.modelName))
+                ? sanitizeExportModelName(options.modelName)
+                : await promptExportModelName();
+            if (!chosenModelName) {
+                showToast("Export annullato: inserisci un nome modello per procedere.");
                 return null;
             }
             const skelEnabled = Boolean(document.getElementById('enable-skeleton-check')?.checked);
@@ -4110,6 +4202,7 @@
             try {
                 const bodyPayload = {
                     glb_path: extractedGlbPath,
+                    model_name: chosenModelName,
                     rig_type: rigType,
                     animation: animation,
                     anim_params: animParams,
@@ -4195,6 +4288,11 @@
                 showToast("Carica o genera prima un modello 3D.");
                 return;
             }
+            const chosenModelName = await promptExportModelName();
+            if (!chosenModelName) {
+                showToast("Re-bake annullato: inserisci un nome modello per procedere.");
+                return;
+            }
             const rigType = document.getElementById('rig-type')?.value || 'humanoid';
             const resolvedType = activeSkeletonGraph?.rig_type === 'generic' || rigType === 'manual' ? 'generic' : (rigType === 'prop' ? 'prop' : 'humanoid');
             const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'walk';
@@ -4210,6 +4308,7 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
                         glb_path: targetGlb,
+                        model_name: chosenModelName,
                         animation: animation,
                         anim_params: animParams,
                         rig_type: resolvedType,
@@ -4295,6 +4394,11 @@
                 showToast("Carica o seleziona prima un'immagine di riferimento.");
                 return;
             }
+            const chosenModelName = await promptExportModelName();
+            if (!chosenModelName) {
+                showToast("Pipeline 1-Click annullata: inserisci un nome modello.");
+                return;
+            }
 
             window.setTargetEngine(targetEngine);
             const targetLabel = targetEngine === 'unity' ? 'Unity 3D (.fbx)' : 'Blender (.blend)';
@@ -4321,7 +4425,7 @@
 
                 // Phase 3: Rig and export (stops and opens editor if router says non-humanoid / quality gate failed)
                 showToast(`[3/3] Analisi morfologia e rigging per ${targetLabel}...`);
-                const rigRes = await startRigAndAnimate({ stopOnEditorRequired: true });
+                const rigRes = await startRigAndAnimate({ stopOnEditorRequired: true, modelName: chosenModelName });
                 if (rigRes && rigRes.requires_skeleton_editor) {
                     showToast(`⚠️ Flusso 1-Click fermato: ${rigRes.fallback_reason || 'richiesto Editor Scheletro'}`);
                     return;
@@ -4329,16 +4433,17 @@
 
                 // Phase 4: Download trigger & celebration
                 if (rigExports) {
+                    const dlBase = rigExports.model_name || chosenModelName || 'falco3dgen';
                     if (targetEngine === 'unity' && rigExports.unity_fbx_url) {
                         const link = document.createElement('a');
                         link.href = rigExports.unity_fbx_url;
-                        link.download = "falco3dgen_unity.fbx";
+                        link.download = `${dlBase}_unity.fbx`;
                         link.click();
                         showToast("🎉 Modello Unity Mecanim (.fbx) generato e scaricato!");
                     } else if (targetEngine === 'blender' && rigExports.blender_blend_url) {
                         const link = document.createElement('a');
                         link.href = rigExports.blender_blend_url;
-                        link.download = "falco3dgen_blender.blend";
+                        link.download = `${dlBase}_blender.blend`;
                         link.click();
                         showToast("🎉 Progetto Blender (.blend) generato e scaricato!");
                     }
@@ -4379,7 +4484,7 @@
                                     <span style="font-size:0.55rem;color:var(--accent);font-family:monospace;">GLB 3D</span>
                                 </div>`;
                             div.onclick = () => {
-                                extractedGlbPath = m.name;
+                                extractedGlbPath = m.rel_path || m.name;
                                 rigExports = null;
                                 activeSkeletonGraph = null;
                                 activeSkeletonHistory = { undo: [], redo: [] };
