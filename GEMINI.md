@@ -33,6 +33,14 @@
 - **Regola Obbligatoria**: Tutte le modifiche, i test e i commit devono essere eseguiti **direttamente sul branch `main`**.
 - **Divieto Assoluto**: È tassativamente vietato creare o staccare nuovi branch (es. `git checkout -b`, `git switch -c`, `git branch <nome>`), salvo esplicita richiesta dell'utente.
 
+## 7. Zero Falsi Verdi su Rigging e Deformazione Animata
+- **Regola Obbligatoria**: Non dichiarare MAI superato (`PASS`) un export riggato o animato basandosi solo sul `quality_gate` statico (zero-area/NaN/texture) o su `avatarHuman=true` / `mappedBones>=19` di Unity.
+- **Criterio Minimo**: Un rig è accettabile solo se supera anche il controllo di deformazione e integrità anatomica post-skinning (`rig_integrity`: stretch animato degli edge, giunti/extra-bones dentro il volume SDF, assenza di contaminazione testa↔braccia e split bilaterale di singole componenti gamba) **e**, quando si valuta la qualità visiva o di rigging, previa ispezione dei fotogrammi/render animati.
+
+## 8. Override Trasparenti e Lookup Dinamico delle Metriche
+- **Override Non Distruttivi**: Quando un override manuale (es. `force_humanoid=true`) forza il rigging su una posa o geometria rifiutata dall'analisi automatica, il manifest e l'interfaccia NON devono falsificare `quality_gate_passed=true` né scartare `pose_analysis`, `fallback_reason` o `riggability.warnings`.
+- **Niente Indici Anatomici Hardcoded**: Negli script di verifica Unity/Blender, indici di muscoli, ossa o canali vanno risolti dinamicamente per nome (es. `HumanTrait.MuscleName`), mai con numeri magici fissi (caso storico: indice `44`/`53` letto come Forearm Twist invece di `Hand Down-Up`).
+
 
 
 
