@@ -75,6 +75,8 @@ def parse_args():
     parser.add_argument("--normalize_bind_pose", action="store_true", default=False, help="Normalize asymmetric humanoid arms toward relaxed A-pose before animation")
     parser.add_argument("--refine_hands", action="store_true", default=False, help="Procedurally refine and graft clean 5-finger hands for humanoid models")
     parser.add_argument("--no_refine_hands", dest="refine_hands", action="store_false", help="Disable procedural 5-finger hand refinement")
+    parser.add_argument("--include_fingers", action="store_true", default=False, help="Add non-destructive 30-bone Mecanim finger rig for humanoid models")
+    parser.add_argument("--include_face_rig", action="store_true", default=False, help="Add Jaw, LeftEye, RightEye bones and facial blendshapes for humanoid models")
     return parser.parse_args(argv)
 
 
@@ -2440,6 +2442,143 @@ def _animate_humanoid(arm_obj, animation: str, h: float, anim_params: dict = Non
             _set_bone_pose(arm_obj, "RightUpperArm", f, rot_xyz=(0.0, 0.0, -0.10))
 
 
+def apply_facial_blendshapes_to_mesh(mesh_obj, arm_obj, bounds: dict) -> list:
+    """
+    Non-destructively adds starter facial shape keys (Basis + Blink_L, Blink_R,
+    JawOpen, Smile, Frown) to a humanoid mesh without modifying topology.
+    """
+    if mesh_obj is None or mesh_obj.type != "MESH" or len(mesh_obj.data.vertices) == 0:
+        return []
+    from pixal3d.rigging.hand_face_rig import compute_facial_blendshape_deltas
+
+    n_verts = len(mesh_obj.data.vertices)
+    raw_co = np.empty(n_verts * 3, dtype=np.float64)
+    mesh_obj.data.vertices.foreach_get("co", raw_co)
+    pts_local = raw_co.reshape((-1, 3))
+
+    h = float(bounds.get("height_z", 1.8) or 1.8)
+    head_pos = np.array([0.0, 0.0, 0.85 * h], dtype=np.float64)
+    if arm_obj is not None and "Head" in arm_obj.data.bones:
+        hb = arm_obj.data.bones["Head"]
+        head_world = arm_obj.matrix_world @ hb.head_local
+        head_local = mesh_obj.matrix_world.inverted() @ head_world
+        head_pos = np.array([head_local.x, head_local.y, head_local.z], dtype=np.float64)
+
+    deltas = compute_facial_blendshape_deltas(
+        pts_local,
+        head_pos=head_pos,
+        height=h,
+        facing_axis=bounds.get("facing_axis", "-Y"),
+    )
+    if not deltas:
+        return []
+
+    if mesh_obj.data.shape_keys is None:
+        mesh_obj.shape_key_add(name="Basis", from_mix=False)
+
+    added = []
+    for sk_name, delta in deltas.items():
+        if sk_name in mesh_obj.data.shape_keys.key_blocks:
+            sk = mesh_obj.data.shape_keys.key_blocks[sk_name]
+        else:
+            sk = mesh_obj.shape_key_add(name=sk_name, from_mix=False)
+        sk.value = 0.0
+        target_co = (pts_local + delta).astype(np.float32).ravel()
+        sk.data.foreach_set("co", target_co)
+        added.append(sk_name)
+    mesh_obj.data.update()
+    return added
+
+
+def augment_humanoid_armature_hands_face(
+    arm_obj,
+    mesh_obj,
+    bounds: dict,
+    include_fingers: bool = False,
+    include_face_rig: bool = False,
+) -> dict:
+    """
+    Non-destructively appends 30 Mecanim finger bones and/or Jaw/LeftEye/RightEye
+    bones to an existing humanoid Blender armature in normalized armature space.
+    """
+    if arm_obj is None or (not include_fingers and not include_face_rig):
+        return {"finger_bones": [], "face_bones": []}
+
+    from pixal3d.rigging.skeleton_graph import BoneNode, SkeletonGraph
+    from pixal3d.rigging.hand_face_rig import (
+        append_humanoid_finger_bones,
+        append_humanoid_face_bones,
+        MECANIM_FACE_BONES,
+    )
+
+    n_verts = len(mesh_obj.data.vertices)
+    pts_arm = None
+    if n_verts > 0:
+        raw_co = np.empty(n_verts * 3, dtype=np.float64)
+        mesh_obj.data.vertices.foreach_get("co", raw_co)
+        co_local = raw_co.reshape((-1, 3))
+        arm_inv_mesh = arm_obj.matrix_world.inverted() @ mesh_obj.matrix_world
+        rot3 = np.array(arm_inv_mesh.to_3x3(), dtype=np.float64)
+        trans3 = np.array(arm_inv_mesh.translation[:], dtype=np.float64)
+        pts_arm = co_local @ rot3.T + trans3
+
+    existing_bones = []
+    for b in arm_obj.data.bones:
+        existing_bones.append(
+            BoneNode(
+                id=f"bone_{b.name.lower()}",
+                name=b.name,
+                parent=b.parent.name if b.parent else None,
+                head=[float(b.head_local.x), float(b.head_local.y), float(b.head_local.z)],
+                tail=[float(b.tail_local.x), float(b.tail_local.y), float(b.tail_local.z)],
+                connect=bool(b.use_connect),
+                deform=bool(b.use_deform),
+            )
+        )
+    graph = SkeletonGraph(
+        bones=existing_bones,
+        rig_type="humanoid",
+        template_type="humanoid",
+        facing_axis=bounds.get("facing_axis", "-Y"),
+    )
+    before_names = {b.name for b in graph.bones}
+
+    if include_fingers:
+        graph = append_humanoid_finger_bones(graph, vertices=pts_arm)
+    if include_face_rig:
+        graph = append_humanoid_face_bones(graph, vertices=pts_arm)
+
+    added_nodes = [b for b in graph.bones if b.name not in before_names]
+    if not added_nodes:
+        return {"finger_bones": [], "face_bones": []}
+
+    set_active_single(arm_obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        arm_data = arm_obj.data
+        created = {b.name for b in arm_data.edit_bones}
+        for bnode in added_nodes:
+            pname = bnode.parent if (bnode.parent and bnode.parent in created) else None
+            eb = _add_edit_bone(
+                arm_data,
+                bnode.name,
+                Vector(bnode.head),
+                Vector(bnode.tail),
+                parent_name=pname,
+                connect=bool(bnode.connect) and (pname is not None),
+                role=str(bnode.role or ""),
+            )
+            eb.use_deform = bool(bnode.deform)
+            created.add(bnode.name)
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    face_set = set(MECANIM_FACE_BONES)
+    finger_bones = [b.name for b in added_nodes if b.name not in face_set]
+    face_bones = [b.name for b in added_nodes if b.name in face_set]
+    return {"finger_bones": finger_bones, "face_bones": face_bones}
+
+
 def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_info: dict, bounds: dict = None):
     os.makedirs(output_dir, exist_ok=True)
     glb_out = os.path.abspath(os.path.join(output_dir, f"{prefix}_animated.glb"))
@@ -2469,6 +2608,7 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         export_animations=has_anim,
         export_nla_strips=multi_clip,
         export_skins=(arm_obj is not None),
+        export_morph=True,
         export_normals=True,
         export_tangents=True,
         export_yup=True,
@@ -2480,6 +2620,11 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         saved_active_action = arm_obj.animation_data.action
         arm_obj.animation_data.action = None
 
+    has_shape_keys = bool(
+        mesh_obj is not None
+        and mesh_obj.data.shape_keys is not None
+        and len(mesh_obj.data.shape_keys.key_blocks) > 1
+    )
     fbx_object_types = {"ARMATURE", "MESH"} if arm_obj is not None else {"MESH"}
     bpy.ops.export_scene.fbx(
         filepath=fbx_out,
@@ -2489,6 +2634,7 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         axis_forward="-Z",
         axis_up="Y",
         object_types=fbx_object_types,
+        use_mesh_modifiers=not has_shape_keys,
         mesh_smooth_type="FACE",
         use_tspace=True,
         use_armature_deform_only=(arm_obj is not None),
@@ -2666,6 +2812,8 @@ def main():
         joints_graph_data.get("template_type") if isinstance(joints_graph_data, dict) else None
     )
     bind_norm_res = None
+    extra_rig_res = {"finger_bones": [], "face_bones": []}
+    blendshapes_list = []
 
     if args.rig_type == "none":
         arm_obj = None
@@ -2691,6 +2839,21 @@ def main():
         else:
             arm_obj = build_prop_armature(bounds)
 
+        if args.rig_type == "humanoid" and (
+            getattr(args, "include_fingers", False) or getattr(args, "include_face_rig", False)
+        ):
+            extra_rig_res = augment_humanoid_armature_hands_face(
+                arm_obj,
+                mesh_obj,
+                bounds,
+                include_fingers=bool(getattr(args, "include_fingers", False)),
+                include_face_rig=bool(getattr(args, "include_face_rig", False)),
+            )
+            print(
+                f"[Blender Rig] Phase E non-destructive additions: "
+                f"fingers={len(extra_rig_res['finger_bones'])}, face={len(extra_rig_res['face_bones'])}"
+            )
+
         weighted_verts, used_fallback = skin_mesh_to_armature(
             mesh_obj, arm_obj, bounds, args.rig_type, template_type=template_type
         )
@@ -2701,6 +2864,9 @@ def main():
             except Exception as exc:
                 bind_norm_res = {"applied": False, "error": str(exc)}
                 print(f"[Blender Rig] Warning: bind-pose normalization failed ({exc})")
+        if args.rig_type == "humanoid" and getattr(args, "include_face_rig", False):
+            blendshapes_list = apply_facial_blendshapes_to_mesh(mesh_obj, arm_obj, bounds)
+            print(f"[Blender Rig] Facial blendshapes added: {blendshapes_list}")
         use_proc_fb = bool(getattr(args, "use_procedural_fallback", False))
         anim_meta = generate_animation(
             arm_obj,
@@ -2732,6 +2898,9 @@ def main():
         "used_fallback_skinning": used_fallback,
         "bind_pose_normalization": bind_norm_res or {"applied": False},
         "hand_refinement": hand_graft_res or {"enabled": False},
+        "finger_bones": extra_rig_res.get("finger_bones", []),
+        "face_bones": extra_rig_res.get("face_bones", []),
+        "blendshapes": blendshapes_list,
         "bones": bone_names_list,
         "extra_bones": extra_bones_list,
         "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},

@@ -101,6 +101,8 @@ def run_rig_and_animate(
     use_procedural_fallback: bool = False,
     refine_hands: bool = False,
     normalize_bind_pose: bool = False,
+    include_fingers: bool = False,
+    include_face_rig: bool = False,
     model_name: Optional[str] = None,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
@@ -447,6 +449,10 @@ def run_rig_and_animate(
         cmd.append("--normalize_bind_pose")
     if refine_hands:
         cmd.append("--refine_hands")
+    if include_fingers:
+        cmd.append("--include_fingers")
+    if include_face_rig:
+        cmd.append("--include_face_rig")
     if use_procedural_fallback:
         cmd.append("--use_procedural_fallback")
     if anim_params:

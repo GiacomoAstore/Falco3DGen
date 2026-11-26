@@ -5,6 +5,18 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase E: Mani 30 Ossa Non-Distruttive, Rig Facciale & Blendshapes - 2026-11-26
+### Aggiunto
+- **Mani 30 Ossa & Rig Facciale Non-Distruttivi (`pixal3d/rigging/hand_face_rig.py`, `pixal3d/utils/blender_rig_pipeline.py`)**:
+  - Aggiunto `append_humanoid_finger_bones()` (30 ossa Mecanim `Left/Right` × `Thumb/Index/Middle/Ring/Little` × `Proximal/Intermediate/Distal` adattate al volume della mano senza tagliare la mesh, `refine_hands=False` preservato) e `append_humanoid_face_bones()` (`Jaw`, `LeftEye`, `RightEye`).
+  - Aggiunto `compute_facial_blendshape_deltas()` / `apply_facial_blendshapes_to_mesh()` con 5 shape key/blendshape (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), esportazione FBX `use_mesh_modifiers=False` quando presenti shape key e `export_morph=True` su GLB.
+  - Aggiunti i toggle UI `#include-fingers-check` e `#include-face-check` (`index.html`) e i parametri API `include_fingers` / `include_face_rig` (`app.py`, `rig_and_animate.py`).
+- **Verifiche (`tests/test_phase_e_hands_face_blendshapes.py`, Chrome E2E, Unity 6 `6000.5.4f1`)**:
+  - `unittest`: **3/3 OK**; Chrome Web UI E2E (`PHASE_E_CHROME_E2E_OK`): `52` ossa, `30` finger bones, `3` face bones, `5` blendshape, `178,964` vtx invariati, `0` errori JS/console.
+  - Unity 6 `6000.5.4f1` URP (`FalcoPhaseEHumanoidVerifier`): `allPassed=true`, `mappedHumanBones=52`, `blendShapeCount=5`, clip `walk` (`twist=21.23°`, `spalle=45.54°`, `anche=6.18°`).
+
+---
+
 ## [Unreleased] - Modale Nome Modello Obbligatoria & Export Strutturati `exports/<nome>/{unity,blender}/` - 2026-11-26
 ### Aggiunto & Migliorato
 - **Cartelle Auto-Contenute `unity/` e `blender/` & Auto-Suffisso `_v2`, `_v3`, ...** (`pixal3d/utils/rig_and_animate.py`, `app.py`):

@@ -35,6 +35,19 @@ Suite automatizzata eseguita con `unity run` (`FalcoImportVerifier.RunVerificati
 | **`falco3dgen_humanoid_walk_131b7e24_unity.fbx`** | Fase D: Umanoide Web UI 23 ossa (19 + `Jaw`, `LeftEye`, `RightEye`, `ExtraTail`) | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **`22` Mecanim mappate** (`19 + Jaw + LeftEye + RightEye`), `26` Transform totali (`ExtraTail` preservato) | PBR fixture sintetica | **`walk`** (sub-asset `Scene`): campionata 17 step via `HumanPoseHandler` (twist/spalle/anche OK) | **PASS** |
 | **`falco3dgen_manual_walk_16c04da3_unity.fbx`** | Fase D: `mechanical_prop` Web UI (`asset_track=prop_mechanical`) | `Generic` (`CreateFromThisModel`) | `avatarValid=true`, `4` ossa (`RootBase`, `MainBody`, `MovablePart1`, `MovablePart2`), `nonRigidVertices=0 / 1200` | PBR fixture sintetica | **`walk`** (`generic_walk`, parti rigide oscillanti, radice statica) | **PASS** |
 | **`falco3dgen_none_none_10919e28_unity.fbx`** | Stormtrooper `1536` + `NAF 1024 bf16` (`250k` AAA Baker 4K) | `None` (`NoAvatar`), `importNormals=Import`, `importTangents=Import` | `179,295` vtx / `179,295` norm / `179,295` tangenti | `Universal Render Pipeline/Lit`: **`_BaseMap`, `_BumpMap` (`NormalMap`, Scale=1), `_MetallicGlossMap`, `_OcclusionMap` (`_ao`, Strength=1)** tutti **`4096×4096`** (`anisoLevel=8`) | `0` (`None`) | **PASS** |
+| **`PhaseE_Humanoid_Rig_unity.fbx`** | Fase E: Umanoide 52 ossa (19 + 30 dita non-distruttive + `Jaw`, `LeftEye`, `RightEye`) + 5 Blendshape | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **`52` Mecanim mappate** (`19 + 30 dita + 3 volto`), **`blendShapeCount=5`** (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`) | PBR 4K URP | **`walk`** (`Scene`, `1.967s`): campionata 24 step (`maxForearmTwistDeg=21.23°`, `maxShoulderDeltaDeg=45.54°`, `maxHipsDeltaDeg=6.18°`, `maxHipsBounceM=0.0002 m`) | **PASS** |
+
+### Prova Clip Humanoid Applicata in Unity 6 (`6000.5.4f1`) — Twist, Spalle, Anche, Dita & Volto (Fase E)
+
+Eseguita in Unity 6 `6000.5.4f1` URP (`FalcoPhaseEHumanoidVerifier.RunVerification` in `tmp/Falco3DGenVerify`, `allPassed=true`, `errors=[]`) su `exports/PhaseE_Humanoid_Rig/unity/PhaseE_Humanoid_Rig_unity.fbx` generato dalla Web UI Chrome (`tests/test_phase_e_chrome_e2e.js`, `0` errori console/JS, `178,964` vertici non modificati con `refine_hands=false`):
+
+| Distretto / Metrica Unity 6 (`6000.5.4f1`) | Valore Misurato Unity 6 | Esito |
+| :--- | :--- | :--- |
+| **Avatar & Ossa Mecanim (`HumanTrait.BoneName`)** | `mappedHumanBones=52` (`mappedFingerBones=30` 3 falangi/dito, `mappedFaceBones=3`: `Jaw`, `LeftEye`, `RightEye`) | **PASS** |
+| **Blendshapes (`SkinnedMeshRenderer.sharedMesh`)** | `blendShapeCount=5` (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`) | **PASS** |
+| **Twist Avambraccio/Mano (`walk` 24 campioni)** | `maxForearmTwistDeg = 21.23°` | **PASS** |
+| **Spalle (`LeftShoulder`/`RightShoulder`/`LeftUpperArm`)** | `maxShoulderDeltaDeg = 45.54°` | **PASS** |
+| **Anche / Bacino (`Hips`)** | `maxHipsDeltaDeg = 6.18°`, `maxHipsBounceM = 0.0002 m` | **PASS** |
 
 ### Prova Clip Humanoid Applicata in Unity 6 (`6000.5.4f1`) — Twist, Spalle, Anche (Fase D)
 

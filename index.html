@@ -1543,6 +1543,20 @@
                         </div>
                         <input type="checkbox" id="refine-hands-check" style="width: 16px; height: 16px; accent-color: #00ebc7; cursor: pointer;">
                     </div>
+                    <div class="input-wrapper" id="include-fingers-wrapper" style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
+                        <div style="display: flex; flex-direction: column;">
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Rig Dita Non-Distruttivo (30 ossa Mecanim)</span>
+                            <span style="font-size: 0.65rem; color: var(--text-dim);">Aggiunge 3 falangi per dito compatibili Unity Humanoid senza tagliare la mesh</span>
+                        </div>
+                        <input type="checkbox" id="include-fingers-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
+                    </div>
+                    <div class="input-wrapper" id="include-face-wrapper" style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
+                        <div style="display: flex; flex-direction: column;">
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Rig Facciale & Blendshapes (Jaw, Occhi, 5 Espressioni)</span>
+                            <span style="font-size: 0.65rem; color: var(--text-dim);">Aggiunge ossa Jaw/Occhi e shape key Blink_L/R, JawOpen, Smile, Frown</span>
+                        </div>
+                        <input type="checkbox" id="include-face-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
+                    </div>
                 </div>
 
                 <div class="control-group">
@@ -4208,6 +4222,8 @@
                     anim_params: animParams,
                     use_procedural_fallback: useProcFallback,
                     refine_hands: Boolean(document.getElementById('refine-hands-check')?.checked ?? false),
+                    include_fingers: Boolean(document.getElementById('include-fingers-check')?.checked ?? false),
+                    include_face_rig: Boolean(document.getElementById('include-face-check')?.checked ?? false),
                     stop_on_editor_required: Boolean(options.stopOnEditorRequired) && skelEnabled
                 };
                 if (skelEnabled) {

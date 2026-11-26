@@ -110,6 +110,7 @@ Le criticità storiche riportate sopra sono state risolte e verificate sui test 
   - `2536cc6f`: `AnimationType.Human`, `avatarValid=true`, `avatarIsHuman=true`, **19/19 ossa Mecanim**, **8 clip loop**, `textureCount=2`.
   - `a38751de`: `AnimationType.Generic`, `avatarValid=true`, 17 ossa deformanti, **4 clip loop**, `textureCount=2`.
 - **Override esplicito Umanoide (`rig_and_animate.py` & `blender_rig_pipeline.py`)**: forzando `rig_type="humanoid"`, il sistema costruisce sempre lo scheletro canonico a **19 ossa Mecanim** (`quality_gate_passed=true`) anziché ricadere silenziosamente sul grafo `prop` a 2 ossa in presenza di basamenti o mantelli.
+- **Fase E — Mani Non-Distruttive 30 Ossa, Rig Facciale & Blendshapes (`pixal3d/rigging/hand_face_rig.py`, `blender_rig_pipeline.py`)**: aggiunti i flag opt-in `include_fingers` (30 ossa Mecanim `{Left,Right}{Thumb,Index,Middle,Ring,Little}{Proximal,Intermediate,Distal}` adattate al volume locale della mano con `refine_hands=False`) e `include_face_rig` (`Jaw`, `LeftEye`, `RightEye` + 5 shape key/blendshape `Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown` preservate in FBX via `use_mesh_modifiers=False` e in GLB via `export_morph=True`). Verificato in Chrome E2E (`52` ossa, `178,964` vtx invariati) e Unity 6 `6000.5.4f1` (`allPassed=true`, `mappedHumanBones=52`, `blendShapeCount=5`).
 
 ---
 

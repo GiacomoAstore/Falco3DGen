@@ -939,6 +939,8 @@ async def api_rig_animate_export(request: Request):
     stop_on_editor_required = bool(payload.get("stop_on_editor_required", False))
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
     refine_hands = bool(payload.get("refine_hands", False))
+    include_fingers = bool(payload.get("include_fingers", False))
+    include_face_rig = bool(payload.get("include_face_rig", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
     if raw_model_name is not None:
         clean_name = sanitize_model_name(raw_model_name, fallback="")
@@ -971,6 +973,8 @@ async def api_rig_animate_export(request: Request):
             stop_on_editor_required=stop_on_editor_required,
             use_procedural_fallback=use_procedural_fallback,
             refine_hands=refine_hands,
+            include_fingers=include_fingers,
+            include_face_rig=include_face_rig,
             model_name=raw_model_name,
         )
     except ValueError as exc:
