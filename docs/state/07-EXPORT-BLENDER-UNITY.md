@@ -91,11 +91,12 @@ Entrambi i manifest generati in `exports/<nome>/unity/<nome>_manifest.json` ed `
 
 | Campo Manifest | Valori Tipici (Sidecar Presente) | Valore con Sidecar Scaduto/Assente | Significato |
 | :--- | :--- | :--- | :--- |
-| `extraction_report` | Oggetto telemetry (`schema_version: 1`, `oom_retried`, `remesh_used`, `topology_sanitized`, `fault_injected`, ...) | `"unavailable"` | Report completo di estrazione o marcatura esplicita di indisponibilità. |
+| `extraction_report` | Oggetto telemetry (`schema_version`, `glb_filename`, `created_at`, `baker_tier`, `degraded`, `oom_retried`, `texture_size_requested`, `texture_size_used`, `remesh_used`, `topology_sanitized`, `normal_source`, `ao_source`, `fallback_reason`, `fault_injected`, `quality_gate`) | `"unavailable"` | Report completo di estrazione (incl. `oom_retried`, `remesh_used`, `topology_sanitized`, `fault_injected` annidati) o marcatura esplicita di indisponibilità. |
 | `extraction_report_reason` | *(omesso)* | `"sidecar .meta.json scaduto o non trovato"` | Motivo esplicito dell'indisponibilità del report (es. scadenza TTL 30m in `tmp/`). |
 | `baker_tier` | `"tier1_aaa_full"`, `"tier2_aaa_oom_2048"`, `"tier2_aaa_no_remesh"`, `"tier3_ovoxel_fallback"` | `"unavailable"` | Tier effettivo del baker utilizzato per la mesh/texture. |
 | `degraded` | `false` (Tier 1) \| `true` (Tier 2/3) | `false` | Flag booleano di degrado rispetto al profilo AAA 4K richiesto. |
 | `texture_size_requested` / `texture_size_used` | Es. `4096` / `4096` oppure `4096` / `2048` | `null` / `null` | Confronto tra risoluzione PBR richiesta e risoluzione effettiva. |
 | `normal_source` / `ao_source` | `"aaa_high_to_low_rnm"` / `"aaa_geometric_cavity_dog"` (o `"fallback_albedo_approx"` / `"none"` in Tier 3) | `"unavailable"` / `"unavailable"` | Origine della Normal Map tangente e della Cavity AO. |
-| `baker_fallback_reason` / `fallback_reason` | `null` (Tier 1) \| stringa motivo degrado | `"sidecar .meta.json scaduto o non trovato"` | Motivazione tecnica di eventuale fallback o retry OOM. |
-| `quality_gate` | `{passed, status, warnings, errors, vertex_count, triangle_count, zero_area_faces, ...}` | *(omesso)* | Esito del quality gate eseguito sul GLB prima della scrittura su disco. |
+| `baker_fallback_reason` | `null` (Tier 1) \| stringa motivo degrado baker | `"sidecar .meta.json scaduto o non trovato"` | Motivazione tecnica di fallback/retry baker o assenza sidecar. |
+| `fallback_reason` | `null` \| motivo fallback rig (eredita `baker_fallback_reason` se quest'ultimo valorizzato e rig fallback `null`) | `null` (o eventuale motivo fallback rig) | Motivo fallback di rigging/estrazione. |
+| `quality_gate` | `{passed, status, warnings, errors, vertex_count, triangle_count, zero_area_faces, nan_or_inf_count, uv_present, textures}` | *(omesso)* | Esito del quality gate eseguito sul GLB prima della scrittura su disco. |

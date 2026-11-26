@@ -104,6 +104,7 @@ function assert(cond, msg) {
 
 const SCENARIO_EXPORT_NAMES = {
     tier1: "PhaseF_Tier1",
+    tier1_humanoid: "PhaseF_F1_Unity_Humanoid",
     oom_4096: "PhaseF_OOM_2048",
     remesh_error: "PhaseF_RemeshFallback",
     tier3_ovoxel: "PhaseF_Tier3_OVoxel",
@@ -272,7 +273,7 @@ async function main() {
             return { display: b ? getComputedStyle(b).display : 'missing', text: b ? b.textContent.trim() : '' };
         })()`);
 
-        if (scenario === "tier1" || scenario === "missing_sidecar") {
+        if (scenario === "tier1" || scenario === "tier1_humanoid" || scenario === "missing_sidecar") {
             assert(bannerCheck.display === "none", `Expected #fault-inject-banner hidden in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
         } else {
             assert(bannerCheck.display !== "none", `Expected #fault-inject-banner visible in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
@@ -349,6 +350,54 @@ async function main() {
                 }, null, 2));
             }
             console.log("SCENARIO_OK", { scenario, badge: extracted.badgeText, toasts: extracted.toasts, statePath, glbPath: extracted.glbPath });
+        } else if (scenario === "tier1_humanoid") {
+            assert(statePath, `--state-path required for ${scenario}`);
+            const prepped = await client.eval(`window.prepareExtractFromStatePath(${JSON.stringify(statePath)})`);
+            assert(prepped, "prepareExtractFromStatePath returned false");
+            await client.eval(`window.__fLiteToasts = []; document.getElementById('extract-btn').click()`);
+            extracted = await waitForExtractionResult(client, 300);
+
+            assert(extracted.badgeText === "Baker AAA 4096px · Tier 1",
+                `Expected strictly clean Tier 1 badge without warnings, got: ${extracted.badgeText}`);
+
+            await client.eval(`(() => {
+                const setCheck = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el && el.checked !== val) el.click();
+                };
+                setCheck('enable-skeleton-check', true);
+                setCheck('enable-animation-check', true);
+                setCheck('force-humanoid-check', true);
+                setCheck('include-fingers-check', true);
+                setCheck('include-face-check', true);
+                const rigSel = document.getElementById('rig-type');
+                if (rigSel) { rigSel.value = 'humanoid'; rigSel.dispatchEvent(new Event('change')); }
+                const animSel = document.getElementById('anim-preset');
+                if (animSel) { animSel.value = 'walk'; animSel.dispatchEvent(new Event('change')); }
+                const studioAnim = document.getElementById('studio-anim-preset');
+                if (studioAnim) { studioAnim.value = 'walk'; studioAnim.dispatchEvent(new Event('change')); }
+            })()`);
+
+            const { unityManifest, blenderManifest } = await waitForRigAndExport(client, exportName);
+            for (const m of [unityManifest, blenderManifest]) {
+                assert(m.extraction_report && typeof m.extraction_report === "object", `Expected extraction_report object`);
+                assert(m.baker_tier === "tier1_aaa_full", `Expected tier1_aaa_full, got ${m.baker_tier}`);
+                assert(m.degraded === false, `Expected degraded=false`);
+                assert(m.texture_size_requested === 4096 && m.texture_size_used === 4096);
+                assert(m.quality_gate?.status === "ok", `Expected quality_gate.status='ok', got ${JSON.stringify(m.quality_gate)}`);
+                assert(m.quality_gate?.zero_area_faces === 0, `Expected zero_area_faces=0, got ${m.quality_gate?.zero_area_faces}`);
+                assert(Array.isArray(m.quality_gate?.warnings) && m.quality_gate.warnings.length === 0, `Expected 0 warnings`);
+                assert(m.bones && m.bones.length >= 52, `Expected >=52 bones, got ${m.bones?.length}`);
+                assert(m.blendshapes && m.blendshapes.length === 5, `Expected 5 blendshapes, got ${m.blendshapes?.length}`);
+            }
+            console.log("SCENARIO_OK", {
+                scenario,
+                badge: extracted.badgeText,
+                quality_gate: unityManifest.quality_gate,
+                bones: unityManifest.bones.length,
+                blendshapes: unityManifest.blendshapes.length,
+                vertex_count: unityManifest.vertex_count,
+            });
         } else if (scenario === "oom_4096" || scenario === "remesh_error" || scenario === "tier3_ovoxel") {
             assert(statePath, `--state-path required for ${scenario}`);
             const prepped = await client.eval(`window.prepareExtractFromStatePath(${JSON.stringify(statePath)})`);

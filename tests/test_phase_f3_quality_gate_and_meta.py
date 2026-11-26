@@ -166,11 +166,29 @@ class TestPhaseF3QualityGateAndMeta(unittest.TestCase):
                     for p in (canon_glb, f"{canon_glb}.meta.json"):
                         if os.path.exists(p):
                             os.remove(p)
+
+                # 8. Orphan /tmp/gradio/<hash>/x.glb WITHOUT canonical copy in TMP_DIR -> MUST be rejected (400 / ValueError)
+                orphan_gradio_glb = os.path.join(gradio_subdir, "orphan_only_in_gradio.glb")
+                shutil.copyfile(valid_with_sidecar, orphan_gradio_glb)
+                with self.assertRaises(ValueError):
+                    app._resolve_glb_input(orphan_gradio_glb)
+                r_orphan = client.get("/api/extract_meta", params={"glb_path": orphan_gradio_glb})
+                self.assertEqual(r_orphan.status_code, 400)
             finally:
                 shutil.rmtree(gradio_subdir, ignore_errors=True)
         finally:
             shutil.rmtree(tmp_work, ignore_errors=True)
             shutil.rmtree(outside_dir, ignore_errors=True)
+
+    def test_validate_extracted_glb_clean_status_ok(self):
+        from pixal3d.utils.aaa_pbr_baker import validate_extracted_glb
+
+        clean_mesh = _make_pbr_glb_trimesh(size=256)
+        rep = validate_extracted_glb(clean_mesh, texture_size_requested=256)
+        self.assertTrue(rep["passed"])
+        self.assertEqual(rep["status"], "ok")
+        self.assertEqual(rep["zero_area_faces"], 0)
+        self.assertEqual(rep["warnings"], [])
 
     def test_manifest_propagates_sidecar_or_explicit_unavailable(self):
         from pixal3d.utils.rig_and_animate import find_blender_executable, run_rig_and_animate

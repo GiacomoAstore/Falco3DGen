@@ -1076,6 +1076,7 @@ def _resolve_glb_input(glb_ref: str) -> str:
             tmp_hit = _check_candidate(os.path.join(TMP_DIR, os.path.basename(real_p)))
             if tmp_hit:
                 return tmp_hit
+            raise ValueError(f"File Gradio cache privo di copia canonica in tmp: {glb_ref}")
         return real_p
 
     # Reject real filesystem paths outside allowed_roots before applying virtual web URL prefix mappings (/tmp/, /exports/, /assets/)

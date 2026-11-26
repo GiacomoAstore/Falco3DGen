@@ -700,6 +700,16 @@ def to_glb_aaa(
     uvs_np = out_uvs.cpu().numpy()
     normals_np = out_normals.cpu().numpy()
 
+    # Strip exact zero-area / degenerate triangles introduced by UV seam vertex unrolling
+    if len(faces_np) > 0:
+        v0 = vertices_np[faces_np[:, 0]].astype(np.float64, copy=False)
+        e1 = vertices_np[faces_np[:, 1]].astype(np.float64, copy=False) - v0
+        e2 = vertices_np[faces_np[:, 2]].astype(np.float64, copy=False) - v0
+        double_areas = np.linalg.norm(np.cross(e1, e2), axis=1)
+        valid_face_mask = np.isfinite(double_areas) & (double_areas >= 2e-12)
+        if np.any(valid_face_mask) and not np.all(valid_face_mask):
+            faces_np = faces_np[valid_face_mask]
+
     vertices_np[:, 1], vertices_np[:, 2] = vertices_np[:, 2], -vertices_np[:, 1]
     normals_np[:, 1], normals_np[:, 2] = normals_np[:, 2], -normals_np[:, 1]
     uvs_np[:, 1] = 1 - uvs_np[:, 1]
