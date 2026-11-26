@@ -120,6 +120,7 @@ class RiggabilityChecker:
             confidence_val: float = None,
             asset_track: str = None,
             pose_analysis: Dict[str, Any] = None,
+            alternatives_val: Optional[List[str]] = None,
         ) -> Dict[str, Any]:
             conf = avg_conf if confidence_val is None else float(confidence_val)
             if asset_track is None:
@@ -131,6 +132,11 @@ class RiggabilityChecker:
                     asset_track = "creature_generic"
                 else:
                     asset_track = "humanoid"
+            alts = list(alternatives_val) if alternatives_val is not None else (
+                ["static_export", "rigid_prop", "skeleton_studio"]
+                if (branch_val in ("c", "ambiguous") or not can_rig_val)
+                else []
+            )
             return {
                 "branch": branch_val,
                 "policy": policy_val,
@@ -145,35 +151,111 @@ class RiggabilityChecker:
                 "pose_analysis": pose_analysis or {"pose_severity": "not_applicable"},
                 "quality_gate_passed": bool(quality_gate_passed),
                 "requires_skeleton_editor": bool(requires_skeleton_editor),
+                "alternatives": alts,
                 "fallback_reason": fallback_reason,
                 "confidence": round(max(0.0, min(1.0, conf)), 4),
             }
 
-        # 1. Monolith Rejection: fused base with many contacts (>= 10)
+        # 1. Monolith / Fused Base Check (>= 10 low contacts):
+        #    Never return a dead-end rejection: distinguish upper-humanoid fused base (e.g. stylized characters),
+        #    shelled/stout quadrupeds, and non-riggable monoliths while always exposing structured alternatives.
         if len(low_tips) >= 10:
-            return _finalize(
-                "c",
-                "non_humanoid_or_non_riggable",
-                f"Geometria monoblocco fusa: {len(low_tips)} contatti indivisibili alla base.",
-                False,
-                suggested_template="prop",
-                resolved_rig_type="prop",
-                quality_gate_passed=True,
-                requires_skeleton_editor=False,
-                fallback_reason=None,
-                warnings_val=["Geometria non scheletrizzabile come umanoide: monoblocco fuso indivisibile."],
-                confidence_val=0.85,
-            )
+            joints_map = joints_data.get("joints", {}) if isinstance(joints_data, dict) else {}
+            has_upper_humanoid = ("head" in classified and "left_arm" in classified and "right_arm" in classified)
+            valid_upper_arms = False
+            if has_upper_humanoid:
+                arm_dx = abs(float(classified["left_arm"]["coord"][0]) - float(classified["right_arm"]["coord"][0]))
+                l_reach = (
+                    float(np.linalg.norm(np.array(joints_map["LeftHand"]) - np.array(joints_map["LeftUpperArm"])))
+                    if ("LeftHand" in joints_map and "LeftUpperArm" in joints_map)
+                    else 0.0
+                )
+                r_reach = (
+                    float(np.linalg.norm(np.array(joints_map["RightHand"]) - np.array(joints_map["RightUpperArm"])))
+                    if ("RightHand" in joints_map and "RightUpperArm" in joints_map)
+                    else 0.0
+                )
+                valid_upper_arms = (arm_dx >= 0.45 * height) and (min(l_reach, r_reach) >= 0.15 * height)
+
+            fused_alts = ["static_export", "rigid_prop", "skeleton_studio"]
+            if valid_upper_arms:
+                reason = (
+                    f"Base/gambe fuse indivisibili ({len(low_tips)} contatti alla base) con parte superiore umanoide: "
+                    "rig automatico gambe sconsigliato; scegli export statico, prop rigido o Skeleton Studio."
+                )
+                return _finalize(
+                    "c",
+                    "fused_base_humanoid_upper",
+                    reason,
+                    False,
+                    suggested_template="fused_base_humanoid_upper",
+                    resolved_rig_type="generic",
+                    asset_track="creature_generic",
+                    quality_gate_passed=False,
+                    requires_skeleton_editor=True,
+                    alternatives_val=fused_alts,
+                    fallback_reason=reason,
+                    warnings_val=[
+                        "Base o gambe fuse rilevate: il rig animato automatico delle gambe può strappare la mesh.",
+                        "Alternative disponibili: export statico, prop rigido oppure apertura manuale nello Skeleton Studio.",
+                    ],
+                    confidence_val=0.65,
+                )
+            elif len(ground_tips) >= 4 and extents[2] < 1.05 * max(extents[0], extents[1]):
+                reason = f"Creatura quadrupede a base compatta/corazzata ({len(low_tips)} contatti alla base)."
+                return _finalize(
+                    "c",
+                    "non_humanoid_quadruped",
+                    reason,
+                    False,
+                    suggested_template="quadruped",
+                    resolved_rig_type="generic",
+                    quality_gate_passed=False,
+                    requires_skeleton_editor=True,
+                    alternatives_val=fused_alts,
+                    fallback_reason=reason,
+                    warnings_val=["Modello identificato come quadrupede (guscio/base compatta): proposto Skeleton Studio o export statico."],
+                    confidence_val=0.75,
+                )
+            else:
+                reason = f"Geometria monoblocco fusa: {len(low_tips)} contatti indivisibili alla base."
+                return _finalize(
+                    "c",
+                    "non_humanoid_or_non_riggable",
+                    reason,
+                    False,
+                    suggested_template="prop",
+                    resolved_rig_type="prop",
+                    quality_gate_passed=False,
+                    requires_skeleton_editor=True,
+                    alternatives_val=fused_alts,
+                    fallback_reason=reason,
+                    warnings_val=["Geometria monoblocco fusa: esporta come statico/prop rigido oppure apri lo Skeleton Studio."],
+                    confidence_val=0.85,
+                )
 
         # 2. Quadruped vs Centaur vs Chair (4+ ground legs)
         if len(ground_tips) >= 4:
             y_span = max(b["tip_coord"][1] for b in ground_tips) - min(b["tip_coord"][1] for b in ground_tips)
             if y_span > 0.22 * height:
+                root_x = float(skeleton_data.get("root_coord", [0.0, 0.0, 0.0])[0])
+                if "left_arm" in classified and "right_arm" in classified:
+                    la = classified["left_arm"]["coord"]
+                    ra = classified["right_arm"]["coord"]
+                    arm_dx = abs(float(la[0]) - float(ra[0]))
+                    arm_dy = abs(float(la[1]) - float(ra[1]))
+                    opposing_x = ((float(la[0]) - root_x) * (float(ra[0]) - root_x)) < 0
+                else:
+                    la = ra = None
+                    arm_dx = arm_dy = 0.0
+                    opposing_x = False
                 has_human_arms = (
-                    "left_arm" in classified and "right_arm" in classified and
-                    (classified["left_arm"]["coord"][2] - z_min) > 0.65 * height and
-                    (classified["right_arm"]["coord"][2] - z_min) > 0.65 * height and
-                    np.linalg.norm(np.array(classified["left_arm"]["coord"]) - np.array(classified["right_arm"]["coord"])) > 0.45 * height
+                    la is not None and ra is not None and
+                    (la[2] - z_min) > 0.65 * height and
+                    (ra[2] - z_min) > 0.65 * height and
+                    arm_dx > 0.45 * height and
+                    arm_dx > arm_dy and
+                    opposing_x
                 )
                 is_furniture_prop = (not has_human_arms) and (
                     y_span < 0.45 * height and extents[0] < 0.48 * height and extents[1] < 0.48 * height

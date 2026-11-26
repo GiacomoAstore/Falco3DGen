@@ -133,6 +133,7 @@ def run_rig_and_animate(
     normalize_bind_pose: bool = False,
     include_fingers: bool = False,
     include_face_rig: bool = False,
+    flip_facing: bool = False,
     model_name: Optional[str] = None,
 ) -> Dict:
     """Run headless Blender to rig, animate, and export GLB / Unity FBX / BLEND."""
@@ -177,6 +178,14 @@ def run_rig_and_animate(
     requires_skeleton_editor = False
     suggested_template = resolved_template
     graph_obj: Optional[SkeletonGraph] = None
+    up_axis_val = "Y"
+    orientation_source_val = None
+    orientation_warning_val = None
+    alternatives_val = []
+    facing_confidence_val = None
+    facing_source_val = None
+    facing_low_confidence_val = False
+    facing_warning_val = None
 
     if joints_graph is not None and rig_type not in ("none", "prop_static"):
         graph_obj = SkeletonGraph.from_dict(joints_graph, default_rig_type=resolved_rig_type)
@@ -246,10 +255,22 @@ def run_rig_and_animate(
             if joints_data is None:
                 joints_data = engine_res.get("joints")
             riggability = engine_res.get("riggability", {})
+            up_axis_val = engine_res.get("up_axis") or up_axis_val
+            orientation_source_val = engine_res.get("orientation_source")
+            orientation_warning_val = engine_res.get("orientation_warning")
+            alternatives_val = list(riggability.get("alternatives", engine_res.get("alternatives", [])) or [])
+            facing_confidence_val = engine_res.get("facing_confidence")
+            facing_source_val = engine_res.get("facing_source")
+            facing_low_confidence_val = bool(engine_res.get("facing_low_confidence", False))
+            facing_warning_val = engine_res.get("facing_warning")
             pose_analysis = riggability.get("pose_analysis", pose_analysis)
             auto_qgate = bool(riggability.get("quality_gate_passed", True))
             auto_req_ed = bool(riggability.get("requires_skeleton_editor", False))
             auto_warnings = list(riggability.get("warnings", []))
+            if orientation_warning_val and orientation_warning_val not in auto_warnings:
+                auto_warnings.append(orientation_warning_val)
+            if facing_warning_val and facing_warning_val not in auto_warnings:
+                auto_warnings.append(facing_warning_val)
             auto_fallback = riggability.get("fallback_reason")
             auto_pinned = list(riggability.get("pinned_limbs", []))
             auto_recommended = riggability.get("resolved_rig_type", "humanoid")
@@ -356,6 +377,14 @@ def run_rig_and_animate(
             from pixal3d.rigging import estimate_humanoid_joints, propose_skeleton_for_mesh
             engine_res = estimate_humanoid_joints(input_glb)
             riggability = engine_res.get("riggability", {})
+            up_axis_val = engine_res.get("up_axis") or up_axis_val
+            orientation_source_val = engine_res.get("orientation_source")
+            orientation_warning_val = engine_res.get("orientation_warning")
+            alternatives_val = list(riggability.get("alternatives", engine_res.get("alternatives", [])) or [])
+            facing_confidence_val = engine_res.get("facing_confidence")
+            facing_source_val = engine_res.get("facing_source")
+            facing_low_confidence_val = bool(engine_res.get("facing_low_confidence", False))
+            facing_warning_val = engine_res.get("facing_warning")
             can_rig = bool(riggability.get("can_rig", False))
             branch = riggability.get("branch", "c")
             suggested_template = riggability.get("suggested_template", "prop")
@@ -380,6 +409,8 @@ def run_rig_and_animate(
                 "reason": riggability.get("reason", ""),
                 "can_rig": can_rig,
                 "pinned_limbs": riggability.get("pinned_limbs", []),
+                "auto_warnings": list(riggability.get("warnings", [])),
+                "alternatives": alternatives_val,
                 "num_primary_limbs": riggability.get("num_primary_limbs", 0),
                 "suggested_template": suggested_template,
                 "asset_track": asset_track,
@@ -387,6 +418,10 @@ def run_rig_and_animate(
                 "quality_gate_passed": quality_gate_passed,
                 "requires_skeleton_editor": requires_skeleton_editor,
             }
+            if orientation_warning_val and orientation_warning_val not in morphology_info["auto_warnings"]:
+                morphology_info["auto_warnings"].append(orientation_warning_val)
+            if facing_warning_val and facing_warning_val not in morphology_info["auto_warnings"]:
+                morphology_info["auto_warnings"].append(facing_warning_val)
 
             if resolved_rig_type == "generic" and suggested_template != "humanoid":
                 prop_res = propose_skeleton_for_mesh(input_glb, template_type=suggested_template)
@@ -417,6 +452,14 @@ def run_rig_and_animate(
             "confidence": round(confidence, 4),
             "quality_gate_passed": quality_gate_passed,
             "fallback_reason": fallback_reason or morphology_info.get("reason"),
+            "alternatives": alternatives_val,
+            "up_axis": up_axis_val,
+            "orientation_source": orientation_source_val,
+            "orientation_warning": orientation_warning_val,
+            "facing_confidence": facing_confidence_val,
+            "facing_source": facing_source_val,
+            "facing_low_confidence": facing_low_confidence_val,
+            "facing_warning": facing_warning_val,
             "joints_graph": graph_obj.to_dict() if graph_obj is not None else None,
             "morphology_detection": morphology_info,
             "manifest_data": {
@@ -429,6 +472,14 @@ def run_rig_and_animate(
                 "fallback_reason": fallback_reason or morphology_info.get("reason"),
                 "requires_skeleton_editor": True,
                 "suggested_template": suggested_template,
+                "alternatives": alternatives_val,
+                "up_axis": up_axis_val,
+                "orientation_source": orientation_source_val,
+                "orientation_warning": orientation_warning_val,
+                "facing_confidence": facing_confidence_val,
+                "facing_source": facing_source_val,
+                "facing_low_confidence": facing_low_confidence_val,
+                "facing_warning": facing_warning_val,
                 "morphology_detection": morphology_info,
             },
         }
@@ -504,6 +555,8 @@ def run_rig_and_animate(
         cmd.append("--include_face_rig")
     if use_procedural_fallback:
         cmd.append("--use_procedural_fallback")
+    if flip_facing:
+        cmd.append("--flip_facing")
     if anim_params:
         for p_name in ("anim_speed", "torso_dynamics", "hip_bounce", "head_stabilization", "arm_amplitude"):
             if p_name in anim_params and anim_params[p_name] is not None:
@@ -561,6 +614,46 @@ def run_rig_and_animate(
     manifest_data["quality_gate_passed"] = bool(quality_gate_passed)
     manifest_data["fallback_reason"] = fallback_reason
     manifest_data["requires_skeleton_editor"] = bool(requires_skeleton_editor)
+    manifest_data["alternatives"] = alternatives_val
+    manifest_data.setdefault("rig_engine", "none" if resolved_rig_type == "none" else ("prop" if resolved_rig_type == "prop" else "v2"))
+    manifest_data.setdefault("rig_engine_fallback_reason", None)
+    if facing_confidence_val is not None and "facing_confidence" not in manifest_data:
+        manifest_data["facing_confidence"] = facing_confidence_val
+    if facing_source_val is not None and "facing_source" not in manifest_data:
+        manifest_data["facing_source"] = facing_source_val
+    if "facing_low_confidence" not in manifest_data:
+        manifest_data["facing_low_confidence"] = facing_low_confidence_val
+    if "facing_warning" not in manifest_data:
+        manifest_data["facing_warning"] = facing_warning_val
+
+    ext_report = _load_extraction_report(input_glb)
+    if isinstance(ext_report, dict):
+        manifest_data["up_axis"] = ext_report.get("up_axis") or up_axis_val
+        if orientation_source_val is None:
+            orientation_source_val = "pipeline_meta" if ext_report.get("up_axis") else "gltf_spec"
+    else:
+        manifest_data["up_axis"] = up_axis_val
+        if orientation_source_val is None:
+            orientation_source_val = "gltf_spec"
+    manifest_data["orientation_source"] = orientation_source_val
+    manifest_data["orientation_warning"] = orientation_warning_val
+
+    visible_warnings = list(manifest_data.get("warnings") or [])
+    if manifest_data.get("rig_engine") == "legacy_bbox":
+        msg = manifest_data.get("rig_engine_fallback_reason") or "Ripiego sul rigger legacy_bbox."
+        if msg not in visible_warnings:
+            visible_warnings.append(msg)
+    if orientation_warning_val and orientation_warning_val not in visible_warnings:
+        visible_warnings.append(orientation_warning_val)
+    if manifest_data.get("facing_warning") and manifest_data["facing_warning"] not in visible_warnings:
+        visible_warnings.append(manifest_data["facing_warning"])
+    manifest_data["warnings"] = visible_warnings
+    if visible_warnings and isinstance(manifest_data.get("morphology_detection"), dict):
+        aw_list = list(manifest_data["morphology_detection"].get("auto_warnings") or [])
+        for w in visible_warnings:
+            if w not in aw_list:
+                aw_list.append(w)
+        manifest_data["morphology_detection"]["auto_warnings"] = aw_list
     if "extra_bones" not in manifest_data:
         bones_m = manifest_data.get("bones") or []
         manifest_data["extra_bones"] = [bn for bn in bones_m if bn not in MECANIM_REQUIRED_SET] if resolved_rig_type == "humanoid" else []

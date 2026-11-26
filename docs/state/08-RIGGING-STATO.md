@@ -177,3 +177,22 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 | **Manifest `{unity,blender}`** | **8** (`clips_baked`), `rig_integrity.passed=true` | **8** (`clips_baked`), `rig_integrity.passed=true` |
 | **Web UI (`<model-viewer>` + Switcher)** | N/A (unit) | **`8` animazioni + `9` bottoni switcher** (`Posa Base` + 8 clip) |
 | **Unity 6 (`6000.5.4f1` URP)** | Coperta in G0/G1 | **`clipCount=8`**, `mappedBones=52`, `ForearmTwist=16.33°` |
+
+---
+
+## 11. Fase G2a-1 — Orientamento Esplicito (`up_axis`), Fronte Caviglia, Fallback Visibile & Ricalibrazione Router
+
+1. **Orientamento Esplicito & Guardia Stretta Anti-Z-Up ([curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/curve_skeleton.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/engine.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py))**:
+   - `_write_extract_sidecar()` scrive `"up_axis": "Y"` in `<glb>.meta.json`; `RiggingEngineV2` legge il sidecar passando `orientation_source = "pipeline_meta"` senza euristiche.
+   - Per GLB caricati via `/api/upload_glb`, `resolve_up_axis_rotation()` adotta la specifica glTF (`"gltf_spec"`, Y-up) salvo guardia stretta anti-Z-up (`ext_Z > 2.5*ext_Y and ext_X > 2.0*ext_Y and |min_y+max_y| < 0.05*ext_Z and min_z >= -0.05*ext_Z` -> `"heuristic_zup_guard"` + warning), sicura contro falsi flip su creature lunghe orizzontali Y-up (serpente, coccodrillo, drago centrati o poggiati a terra).
+2. **Rilevamento Fronte a Due Livelli, Confidenza & Override Manuale `--flip_facing` ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+   - `detect_facing_direction_with_meta()` usa la fascia caviglia stretta (`6.5..14% H` con `n >= 20`, fallback `7.5..30% H` per mannequin low-poly) fissando la statua `real_fixture_object` (`+0.0686 H -> +Y`) senza alterare alcuna fixture non-umanoide (`0/8` cambi).
+   - Nota di validità: assume mesh allineata (`|yaw| <= 10°`); su mesh con yaw elevato (Homer `-35°`) va rieseguita dopo normalizzazione yaw (`G2a-2`).
+   - Manifest estesi con `facing_confidence`, `facing_source`, `facing_low_confidence`, `facing_warning`, `facing_manual_override` e checkbox UI `#flip-facing-check`.
+3. **Visibilità Fallback `legacy_bbox` & Ricalibrazione Principiata Router ([riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/riggability_checker.py))**:
+   - Ogni ripiego su `build_humanoid_armature()` senza giunti V2 espone `rig_engine: "legacy_bbox"` e `rig_engine_fallback_reason` nel manifest e toast UI `⚠️`.
+   - `RiggabilityChecker` (criteri **B1** span laterale X per centauro vs quadrupede e **B3** anti-vicolo cieco con `alternatives=["static_export","rigid_prop","skeleton_studio"]` e `fused_base_humanoid_upper` per basi fuse con braccia/testa reali; **zero B2**, **4/4 held-out invariati**).
+   - Nota: il punteggio storico `19/19` di `test_branch_classification.py` era misurato su `Trimesh` (non su path `.glb`); aggiornato ora al percorso `.glb` di produzione (`15/15` tuning + `4/4` held-out = `19/19`).
+4. **Licenze Mocap & `Paperino` in Unity 6**:
+   - Creato [assets/mocap/LICENSES.json](file:///c:/Users/Utente/Downloads/Falco3DGen/assets/mocap/LICENSES.json) (`CC0-1.0`, `cmu_mocap_used: false`).
+   - Con il solo fix di orientamento glTF Y-up (`rig_engine: legacy_bbox -> v2`), `Paperino` scende in Unity 6 (`6000.5.4f1`) da `Forearm Twist In-Out L = 118.68°` (max `96.16°`) a **`-8.40°` bind** (`max 14.91°`), e `periph` da `36.18% -> 3.08%`.

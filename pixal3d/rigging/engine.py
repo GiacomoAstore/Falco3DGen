@@ -35,8 +35,20 @@ class RiggingEngineV2:
         mem_start = process.memory_info().rss / (1024 * 1024)
 
         is_gltf_file = False
+        up_axis_meta = None
         if isinstance(mesh_or_path, str):
             is_gltf_file = mesh_or_path.lower().endswith((".glb", ".gltf"))
+            if is_gltf_file:
+                meta_path = f"{mesh_or_path}.meta.json"
+                if os.path.isfile(meta_path):
+                    try:
+                        import json as _json
+                        with open(meta_path, "r", encoding="utf-8") as mf:
+                            _meta = _json.load(mf)
+                        if isinstance(_meta, dict) and _meta.get("up_axis"):
+                            up_axis_meta = str(_meta["up_axis"])
+                    except Exception:
+                        pass
             loaded = trimesh.load(mesh_or_path)
             if isinstance(loaded, trimesh.Scene):
                 mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
@@ -45,8 +57,13 @@ class RiggingEngineV2:
         else:
             mesh = mesh_or_path
 
-        # 1. Geodesic volumetric curve skeleton (preserve calibrated orientation rule)
-        skeleton_data = self.skeleton_extractor.extract(mesh)
+        # 1. Geodesic volumetric curve skeleton (explicit metadata for pipeline GLBs,
+        #    glTF Y-up + narrow Z-up guard for external GLBs, legacy heuristic for raw Trimesh)
+        skeleton_data = self.skeleton_extractor.extract(
+            mesh,
+            is_gltf_file=is_gltf_file,
+            up_axis_meta=up_axis_meta,
+        )
         if isinstance(mesh_or_path, str):
             skeleton_data["filename"] = os.path.basename(mesh_or_path)
         
@@ -123,7 +140,15 @@ class RiggingEngineV2:
             "quality_gate_passed": quality_gate_passed,
             "fallback_reason": fallback_reason,
             "requires_skeleton_editor": bool(riggability.get("requires_skeleton_editor", False)),
+            "alternatives": riggability.get("alternatives", []),
+            "up_axis": skeleton_data.get("up_axis"),
+            "orientation_source": skeleton_data.get("orientation_source"),
+            "orientation_warning": skeleton_data.get("orientation_warning"),
             "facing_axis": facing_axis,
+            "facing_confidence": skeleton_data.get("facing_confidence", 0.0),
+            "facing_source": skeleton_data.get("facing_source", "default_fallback"),
+            "facing_low_confidence": skeleton_data.get("facing_low_confidence", False),
+            "facing_warning": skeleton_data.get("facing_warning"),
             "confidences": confidences,
             "pinned_mask": pinned_mask,
             "refinement_applied": raw_joints_data.get("refinement_applied", {}),

@@ -5,6 +5,24 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase G2a-1: Orientamento Esplicito `up_axis`, Fronte Caviglia, Fallback `legacy_bbox` Visibile & Ricalibrazione Router - 2026-11-26
+### Aggiunto & Corretto
+- **Orientamento Esplicito & Guardia Stretta Anti-Z-Up (`app.py`, `pixal3d/rigging/curve_skeleton.py`, `pixal3d/rigging/engine.py`)**:
+  - Aggiunto `"up_axis": "Y"` al sidecar `.meta.json` (`_write_extract_sidecar`) e lettura diretta in `RiggingEngineV2` (`orientation_source: "pipeline_meta" | "gltf_spec" | "heuristic_zup_guard"` + warning).
+  - La guardia anti-Z-up sui soli GLB caricati via `/api/upload_glb` non ruota male creature lunghe orizzontali Y-up (verificato su 6 casi procedurali: serpente, coccodrillo, drago centrati e poggiati a terra).
+- **Rilevamento Fronte Caviglia, Confidenza & Override Manuale (`curve_skeleton.py`, `blender_rig_pipeline.py`, `rig_and_animate.py`, `app.py`, `index.html`)**:
+  - Fascia caviglia a due livelli (`6.5..14% H` con `n >= 20`, fallback `7.5..30% H`) in `detect_facing_direction_with_meta()` con `facing_confidence`, `facing_source`, `facing_low_confidence`, `facing_warning` (risolve l'inversione sulla statua `real_fixture_object` con `0` regressioni sugli 8 non-umanoidi) e toggle manuale `#flip-facing-check` (`flip_facing` API + `--flip_facing` Blender). Documentato che il rilevamento presuppone `|yaw| <= 10°` (Homer `-35°` da riverificare dopo `G2a-2`).
+- **Visibilità Fallback `legacy_bbox` & Ricalibrazione Principiata Router (`riggability_checker.py`, `blender_rig_pipeline.py`, `index.html`)**:
+  - Esposti nel manifest e nei toast UI `rig_engine: "v2" | "legacy_bbox"` e `rig_engine_fallback_reason` su ogni ripiego su `build_humanoid_armature()`.
+  - Aggiunti criteri **B1** (span laterale X su centauro vs quadrupede) e **B3** (anti-vicolo cieco su basi fuse con `alternatives=["static_export","rigid_prop","skeleton_studio"]` e sottotipo provvisorio `fused_base_humanoid_upper`), scartato **B2**, **4/4 held-out** preservati. Aggiornato `test_branch_classification.py` al percorso `.glb` di produzione (`19/19 OK`; il `19/19` precedente era su `Trimesh`).
+- **Script Unity `$env:TEMP`, Documentazione & Licenze (`tests/test_phase_g0_unity_metrics.ps1`, `assets/mocap/LICENSES.json`, `docs/state/UNITY-CHECKLIST.md`)**:
+  - Spostato il progetto temporaneo Unity in `$env:TEMP` fuori dal bind-mount del GC Docker; aggiunto `assets/mocap/LICENSES.json` (`CC0-1.0` procedurale, `cmu_mocap_used: false`); annotate note storiche su `Homer` (`207,146` vertici, `48.69°` bug d'indice con origine non riprodotta, skinning difettoso G0b).
+### Verificato
+- **Unit Suite Docker**: `test_phase_g2a1_orientation_and_router.py` (**7/7**), `test_branch_classification.py` (**19/19** su `.glb`), `test_phase4_skeleton_editor.py` (**4/4**), `test_phase2a2_unified.py` (**OK**), `test_phase2_humanoid_quality.py` (**OK** con nota trasparente su `real_dense_203k`: `0.0%` precedente su `legacy_bbox` → `strict=8.437%, torso=6.2%, crouch=10.857x` con V2 Z-up).
+- **Chrome Web UI (`G2a1_Chrome_Verify`) & Unity 6 (`6000.5.4f1`)**: UI/manifest verificati con `0` errori console applicativi (`up_axis="Y"`, `orientation_source="gltf_spec"`, `rig_engine="v2"`, `52` ossa, `8` clip); `Paperino` scende in Unity 6 da `Forearm Twist bind L=118.68°` (max `96.16°`) a **`-8.40°` bind** (max `14.91°`).
+
+---
+
 ## [Unreleased] - Fase G1: Integrità delle 8 Clip (`all_standard`), Preservazione 52 Ossa/Blendshapes in Re-Bake & Verifica Unity 6 - 2026-11-26
 ### Aggiunto & Corretto
 - **Default `all_standard` Unificati (`app.py`, `index.html`, `pixal3d/utils/rig_and_animate.py`, `pixal3d/utils/blender_rig_pipeline.py`)**:

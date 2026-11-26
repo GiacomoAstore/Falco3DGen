@@ -1224,6 +1224,7 @@ async def api_rig_animate_export(request: Request):
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
     include_fingers = bool(payload.get("include_fingers", False))
     include_face_rig = bool(payload.get("include_face_rig", False))
+    flip_facing = bool(payload.get("flip_facing", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
     if raw_model_name is not None:
         clean_name = sanitize_model_name(raw_model_name, fallback="")
@@ -1258,6 +1259,7 @@ async def api_rig_animate_export(request: Request):
                 use_procedural_fallback=use_procedural_fallback,
                 include_fingers=include_fingers,
                 include_face_rig=include_face_rig,
+                flip_facing=flip_facing,
                 model_name=raw_model_name,
             )
     except ValueError as exc:
@@ -1287,6 +1289,14 @@ async def api_rig_animate_export(request: Request):
             "confidence": res.get("confidence", 0.0),
             "quality_gate_passed": res.get("quality_gate_passed", False),
             "fallback_reason": res.get("fallback_reason"),
+            "alternatives": res.get("alternatives", []),
+            "up_axis": manifest_data.get("up_axis"),
+            "orientation_source": manifest_data.get("orientation_source"),
+            "orientation_warning": manifest_data.get("orientation_warning"),
+            "facing_confidence": manifest_data.get("facing_confidence"),
+            "facing_source": manifest_data.get("facing_source"),
+            "facing_low_confidence": manifest_data.get("facing_low_confidence", False),
+            "facing_warning": manifest_data.get("facing_warning"),
             "joints_graph": res.get("joints_graph"),
         })
 
@@ -1302,6 +1312,16 @@ async def api_rig_animate_export(request: Request):
         "morphology_detection": manifest_data.get("morphology_detection", {}),
         "rig_type": rig_type,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
+        "rig_engine": manifest_data.get("rig_engine", "v2"),
+        "rig_engine_fallback_reason": manifest_data.get("rig_engine_fallback_reason"),
+        "up_axis": manifest_data.get("up_axis"),
+        "orientation_source": manifest_data.get("orientation_source"),
+        "orientation_warning": manifest_data.get("orientation_warning"),
+        "facing_confidence": manifest_data.get("facing_confidence"),
+        "facing_source": manifest_data.get("facing_source"),
+        "facing_low_confidence": manifest_data.get("facing_low_confidence", False),
+        "facing_warning": manifest_data.get("facing_warning"),
+        "alternatives": manifest_data.get("alternatives", []),
         "template_type": manifest_data.get("template_type"),
         "joints_origin": manifest_data.get("joints_origin", "auto"),
         "confidence": manifest_data.get("confidence", 1.0),
@@ -1330,6 +1350,7 @@ async def api_rebake_animation(request: Request):
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
     include_fingers = bool(payload.get("include_fingers", False))
     include_face_rig = bool(payload.get("include_face_rig", False))
+    flip_facing = bool(payload.get("flip_facing", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
     if raw_model_name is not None:
         clean_name = sanitize_model_name(raw_model_name, fallback="")
@@ -1361,6 +1382,7 @@ async def api_rebake_animation(request: Request):
                 use_procedural_fallback=use_procedural_fallback,
                 include_fingers=include_fingers,
                 include_face_rig=include_face_rig,
+                flip_facing=flip_facing,
                 rebake_only=True,
                 model_name=raw_model_name,
             )
@@ -1384,6 +1406,15 @@ async def api_rebake_animation(request: Request):
         "manifest_url": _export_url(res["manifest"]),
         "manifest": manifest_data,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
+        "rig_engine": manifest_data.get("rig_engine", "v2"),
+        "rig_engine_fallback_reason": manifest_data.get("rig_engine_fallback_reason"),
+        "up_axis": manifest_data.get("up_axis"),
+        "orientation_source": manifest_data.get("orientation_source"),
+        "orientation_warning": manifest_data.get("orientation_warning"),
+        "facing_confidence": manifest_data.get("facing_confidence"),
+        "facing_source": manifest_data.get("facing_source"),
+        "facing_low_confidence": manifest_data.get("facing_low_confidence", False),
+        "facing_warning": manifest_data.get("facing_warning"),
         "quality_gate_passed": manifest_data.get("quality_gate_passed", True),
         "rig_integrity": manifest_data.get("rig_integrity"),
         "fallback_reason": manifest_data.get("fallback_reason"),
@@ -2169,6 +2200,7 @@ def _write_extract_sidecar(glb_path: str, extract_meta: Dict[str, Any], quality_
     payload = {
         "schema_version": 1,
         "glb_filename": os.path.basename(glb_path),
+        "up_axis": "Y",
         "created_at": datetime.now().isoformat(),
         "baker_tier": extract_meta.get("baker_tier"),
         "degraded": bool(extract_meta.get("degraded", False)),

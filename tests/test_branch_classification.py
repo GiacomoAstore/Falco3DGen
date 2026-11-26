@@ -56,8 +56,8 @@ def evaluate_classification():
         path = os.path.join(FIXTURES_DIR, f"{name}.glb")
         if not os.path.exists(path):
             continue
-        mesh = trimesh.load(path, force="mesh")
-        res = estimate_humanoid_joints(mesh)
+        # Production path: pass .glb filepath so glTF Y-up / sidecar orientation is honored
+        res = estimate_humanoid_joints(path)
         rig = res["riggability"]
         actual_branch = rig["branch"]
 
@@ -108,12 +108,11 @@ def evaluate_classification():
     for name in held_out_files:
         path = os.path.join(HELD_OUT_DIR, f"{name}.glb")
         truth_path = os.path.join(HELD_OUT_DIR, f"{name}_truth.json")
-        mesh = trimesh.load(path, force="mesh")
         with open(truth_path) as f:
             gt = json.load(f)
         expected_branch = gt["expected_branch"]
 
-        res = estimate_humanoid_joints(mesh)
+        res = estimate_humanoid_joints(path)
         rig = res["riggability"]
         actual_branch = rig["branch"]
 

@@ -42,7 +42,7 @@ from scipy.spatial import cKDTree
 from mathutils import Euler, Matrix, Vector
 from mathutils.geometry import intersect_point_line
 
-from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices
+from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices, detect_facing_direction_with_meta
 from pixal3d.rigging.skeleton_graph import MECANIM_REQUIRED_SET
 
 
@@ -75,6 +75,7 @@ def parse_args():
     parser.add_argument("--normalize_bind_pose", action="store_true", default=False, help="Normalize asymmetric humanoid arms toward relaxed A-pose before animation")
     parser.add_argument("--include_fingers", action="store_true", default=False, help="Add non-destructive 30-bone Mecanim finger rig for humanoid models")
     parser.add_argument("--include_face_rig", action="store_true", default=False, help="Add Jaw, LeftEye, RightEye bones and facial blendshapes for humanoid models")
+    parser.add_argument("--flip_facing", action="store_true", default=False, help="Manually flip automatic 180-deg Z facing detection")
     return parser.parse_args(argv)
 
 
@@ -467,7 +468,7 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
             nt.links.new(res_out, bsdf.inputs["Base Color"])
 
 
-def import_and_prepare_mesh(input_glb: str, target_height: float):
+def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False):
     if not os.path.isfile(input_glb):
         raise FileNotFoundError(f"Input GLB not found: {input_glb}")
 
@@ -528,13 +529,14 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
     raw_coords = np.empty(len(verts) * 3, dtype=np.float64)
     verts.foreach_get("co", raw_coords)
     coords_np = raw_coords.reshape((-1, 3))
-    detected_facing = detect_facing_direction_vertices(coords_np)
-    facing_flipped_180 = False
-    if detected_facing == "+Y":
+    facing_meta = detect_facing_direction_with_meta(coords_np)
+    detected_facing = facing_meta["facing_axis"]
+    facing_manual_override = bool(flip_facing)
+    facing_flipped_180 = (detected_facing == "+Y") ^ facing_manual_override
+    if facing_flipped_180:
         mesh_obj.data.transform(Matrix.Rotation(math.pi, 4, "Z"))
         mesh_obj.data.update()
-        facing_flipped_180 = True
-        print(f"[Blender Rig] Normalized +Y facing mesh -> -Y via 180 deg Z rotation.")
+        print(f"[Blender Rig] Applied 180 deg Z rotation (detected={detected_facing}, manual_flip={facing_manual_override}).")
 
     # Recompute normalized bounds
     xs = [v.co.x for v in verts]
@@ -552,6 +554,11 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
         "height_z": max(zs) - min(zs),
         "facing_axis": detected_facing,
         "detected_facing_axis": detected_facing,
+        "facing_confidence": facing_meta["facing_confidence"],
+        "facing_source": facing_meta["facing_source"],
+        "facing_low_confidence": facing_meta["facing_low_confidence"],
+        "facing_warning": facing_meta["facing_warning"],
+        "facing_manual_override": facing_manual_override,
         "normalized_facing_axis": "-Y",
         "facing_flipped_180": facing_flipped_180,
         "transform_meta": {
@@ -3121,6 +3128,8 @@ def main():
                 manifest = {
                     "blender_version": bpy.app.version_string,
                     "rig_type": args.rig_type,
+                    "rig_engine": "v2",
+                    "rig_engine_fallback_reason": None,
                     "has_skeleton": True,
                     "has_animation": args.animation != "none",
                     "animation": args.animation,
@@ -3129,6 +3138,7 @@ def main():
                     "mocap_license": anim_meta.get("license"),
                     "anim_params": anim_params,
                     "rebake_only": True,
+                    "facing_manual_override": bool(getattr(args, "flip_facing", False)),
                     "vertex_count": len(mesh_obj.data.vertices),
                     "weighted_vertices": len(mesh_obj.data.vertices),
                     "finger_bones": finger_bones_list,
@@ -3152,7 +3162,11 @@ def main():
             reset_scene()
 
     target_height = 1.80 if args.rig_type == "humanoid" else (1.40 if args.rig_type == "generic" else 1.50)
-    mesh_obj, bounds = import_and_prepare_mesh(args.input_glb, target_height=target_height)
+    mesh_obj, bounds = import_and_prepare_mesh(
+        args.input_glb,
+        target_height=target_height,
+        flip_facing=bool(getattr(args, "flip_facing", False)),
+    )
 
     joints_dict = None
     joints_graph_data = None
@@ -3182,12 +3196,15 @@ def main():
     extra_rig_res = {"finger_bones": [], "face_bones": []}
     blendshapes_list = []
 
+    rig_engine = "none"
+    rig_engine_fallback_reason = None
     if args.rig_type == "none":
         arm_obj = None
         weighted_verts, used_fallback = 0, False
         anim_meta = {"animation_source": "none", "clips_baked": []}
     else:
         if args.rig_type == "prop":
+            rig_engine = "prop"
             arm_obj = build_prop_armature(bounds)
         elif (
             joints_graph_data is not None
@@ -3196,14 +3213,26 @@ def main():
             and coordinate_space != "trimesh_unrotated"
             and args.rig_type in ("humanoid", "generic")
         ):
+            rig_engine = "v2"
             arm_obj = build_armature_from_graph(
                 mesh_obj, bounds, joints_graph_data, rig_type=args.rig_type
             )
         elif args.rig_type in ("humanoid", "generic"):
+            if joints_dict and isinstance(joints_dict, dict) and coordinate_space != "trimesh_unrotated":
+                rig_engine = "v2"
+            else:
+                rig_engine = "legacy_bbox"
+                rig_engine_fallback_reason = (
+                    "coordinate_space == 'trimesh_unrotated': grafo giunti V2 scartato, ripiego su rigger legacy_bbox."
+                    if coordinate_space == "trimesh_unrotated"
+                    else "joints_json mancante o vuoto: ripiego su rigger legacy_bbox."
+                )
+                print(f"[Blender Rig] WARNING: fallback to legacy_bbox ({rig_engine_fallback_reason})")
             arm_obj = build_humanoid_armature(
                 mesh_obj, bounds, joints_dict=joints_dict, coordinate_space=coordinate_space
             )
         else:
+            rig_engine = "prop"
             arm_obj = build_prop_armature(bounds)
 
         if args.rig_type == "humanoid" and (
@@ -3253,6 +3282,8 @@ def main():
     manifest = {
         "blender_version": bpy.app.version_string,
         "rig_type": args.rig_type,
+        "rig_engine": rig_engine,
+        "rig_engine_fallback_reason": rig_engine_fallback_reason,
         "template_type": template_type,
         "has_skeleton": arm_obj is not None,
         "has_animation": (arm_obj is not None) and (args.animation != "none"),
@@ -3262,6 +3293,11 @@ def main():
         "mocap_license": anim_meta.get("license"),
         "anim_params": anim_params,
         "facing_axis": bounds.get("facing_axis", "-Y"),
+        "facing_confidence": bounds.get("facing_confidence", 0.0),
+        "facing_source": bounds.get("facing_source", "default_fallback"),
+        "facing_low_confidence": bool(bounds.get("facing_low_confidence", False)),
+        "facing_warning": bounds.get("facing_warning"),
+        "facing_manual_override": bool(bounds.get("facing_manual_override", False)),
         "facing_flipped_180": bool(bounds.get("facing_flipped_180", False)),
         "vertex_count": len(mesh_obj.data.vertices),
         "weighted_vertices": weighted_verts,

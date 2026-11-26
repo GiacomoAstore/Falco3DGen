@@ -15,7 +15,7 @@ if (-not (Test-Path $ModelsJson)) {
 }
 
 $repoRoot = (Resolve-Path ".").Path
-$templateProj = Join-Path $repoRoot "tmp\PhaseG0_UnityTemplate"
+$templateProj = Join-Path $env:TEMP "FalcoG0_UnityTemplate"
 $outAbs = Join-Path $repoRoot $OutDir
 
 Remove-Item -Recurse -Force $templateProj -ErrorAction SilentlyContinue
@@ -49,8 +49,8 @@ try {
         if (-not (Test-Path $fbxSrc)) { throw "Missing FBX for '$name': $fbxSrc" }
         if (-not (Test-Path $manSrc)) { throw "Missing manifest for '$name': $manSrc" }
 
-        # Clone pristine Pass 1 template per model so Unity AssetDatabase never sees stale deleted-asset state
-        $runProj = Join-Path $repoRoot "tmp\PhaseG0_Run_${name}"
+        # Clone pristine Pass 1 template per model in $env:TEMP (outside Docker /app/tmp GC bind-mount)
+        $runProj = Join-Path $env:TEMP "FalcoG0_Run_${name}"
         Remove-Item -Recurse -Force $runProj -ErrorAction SilentlyContinue
         robocopy $templateProj $runProj /E /NFL /NDL /NJH /NJS /NC /NS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) {

@@ -1,0 +1,17 @@
+{
+  "schema_version": "1.0.0",
+  "license_policy": "CC0-1.0",
+  "cmu_mocap_used": false,
+  "origin": "synthetic_procedural_falco3dgen",
+  "notes": "Tutte le 8 clip BVH standard generate da Falco3DGen (mocap_bvh_writer) sono sinusoidi/funzioni procedurali sintetiche in pubblico dominio CC0-1.0, NON registrazioni CMU Motion Capture.",
+  "clips": {
+    "idle": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "walk": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "run": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "jump": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "crouch": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "combat": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "wave": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null },
+    "spin": { "origin": "synthetic_procedural", "license": "CC0-1.0", "cmu_clip_id": null }
+  }
+}

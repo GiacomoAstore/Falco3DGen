@@ -1543,12 +1543,19 @@
                         </div>
                         <input type="checkbox" id="include-fingers-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
                     </div>
-                    <div class="input-wrapper" id="include-face-wrapper" style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
+                    <div class="input-wrapper" id="include-face-wrapper" style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
                         <div style="display: flex; flex-direction: column;">
                             <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Rig Facciale & Blendshapes (Jaw, Occhi, 5 Espressioni)</span>
                             <span style="font-size: 0.65rem; color: var(--text-dim);">Aggiunge ossa Jaw/Occhi e shape key Blink_L/R, JawOpen, Smile, Frown</span>
                         </div>
                         <input type="checkbox" id="include-face-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
+                    </div>
+                    <div class="input-wrapper" id="flip-facing-wrapper" style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(245, 158, 11, 0.3);">
+                        <div style="display: flex; flex-direction: column;">
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Inverti fronte 180° (Override manuale)</span>
+                            <span style="font-size: 0.65rem; color: var(--text-dim);">Ruota di 180° su Z se il rilevamento fronte/retro automatico risulta invertito</span>
+                        </div>
+                        <input type="checkbox" id="flip-facing-check" style="width: 16px; height: 16px; accent-color: #f59e0b; cursor: pointer;">
                     </div>
                 </div>
 
@@ -4450,6 +4457,7 @@
                     use_procedural_fallback: useProcFallback,
                     include_fingers: Boolean(document.getElementById('include-fingers-check')?.checked ?? false),
                     include_face_rig: Boolean(document.getElementById('include-face-check')?.checked ?? false),
+                    flip_facing: Boolean(document.getElementById('flip-facing-check')?.checked ?? false),
                     stop_on_editor_required: Boolean(options.stopOnEditorRequired) && skelEnabled
                 };
                 if (skelEnabled) {
@@ -4513,11 +4521,25 @@
                         : `Umanoide Confermato: Scheletro Mecanim ${bonesN} ossa + ${clipsN || 1} animazioni NLA esportate!`;
                 }
                 const rigInt = data.rig_integrity || data.manifest?.rig_integrity;
+                const manMeta = data.manifest || {};
+                const extraNotices = [];
+                if (manMeta.rig_engine === 'legacy_bbox') {
+                    extraNotices.push(manMeta.rig_engine_fallback_reason || 'riego su rigger legacy_bbox');
+                }
+                if (manMeta.orientation_source === 'heuristic_zup_guard') {
+                    extraNotices.push(manMeta.orientation_warning || 'guardia euristica anti-Z-up attivata su GLB esterno');
+                }
+                if (manMeta.facing_low_confidence) {
+                    extraNotices.push(manMeta.facing_warning || 'bassa confidenza rilevamento fronte');
+                }
                 if (rigInt && rigInt.passed === false) {
                     const errs = Array.isArray(rigInt.errors) && rigInt.errors.length
                         ? rigInt.errors.join(', ')
                         : 'deformazione anomala';
-                    showToast(`⚠️ Integrità rig non superata (${errs}): verifica posa/scheletro prima dell'uso in produzione.`);
+                    const tail = extraNotices.length ? ` [${extraNotices.join(' · ')}]` : '';
+                    showToast(`⚠️ Integrità rig non superata (${errs}): verifica posa/scheletro prima dell'uso in produzione.${tail}`);
+                } else if (extraNotices.length > 0) {
+                    showToast(`⚠️ ${rigMsg} — ${extraNotices.join(' · ')}`);
                 } else if (data.quality_gate_passed === false && data.fallback_reason) {
                     showToast(`⚠️ ${rigMsg} — ${data.fallback_reason}`);
                 } else {
@@ -4569,7 +4591,8 @@
                         template_type: activeSkeletonGraph?.template_type || undefined,
                         use_procedural_fallback: useProcFallback,
                         include_fingers: includeFingers,
-                        include_face_rig: includeFaceRig
+                        include_face_rig: includeFaceRig,
+                        flip_facing: Boolean(document.getElementById('flip-facing-check')?.checked ?? false)
                     })
                 });
                 const data = await resp.json();

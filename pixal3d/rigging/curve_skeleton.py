@@ -7,13 +7,25 @@ from typing import Dict, List, Any, Optional
 from .config import RiggingV2Config
 
 
-def detect_facing_direction_vertices(verts: np.ndarray) -> str:
+def detect_facing_direction_with_meta(verts: np.ndarray) -> Dict[str, Any]:
     """
     Detects whether a Z-up mesh faces canonical '-Y' (front) or inverted '+Y'
     using foot protrusion relative to the ankle/shin column and cranial tie-breaking.
+
+    IMPORTANT ASSUMPTION: Assumes the mesh is already approximately axis-aligned
+    in yaw (|yaw| <= 10 deg). On meshes with large yaw (e.g. Homer -35 deg),
+    Y projections are skewed; facing detection MUST be re-run AFTER yaw
+    normalization (Phase G2a-2), and results on |yaw| > 10 deg meshes are
+    non-conclusive until G2a-2 lands.
     """
     if verts is None or len(verts) < 12:
-        return "-Y"
+        return {
+            "facing_axis": "-Y",
+            "facing_confidence": 0.0,
+            "facing_source": "default_fallback",
+            "facing_low_confidence": True,
+            "facing_warning": "Pochi vertici per stimare il fronte: usato default '-Y'.",
+        }
     verts = np.asarray(verts, dtype=np.float64)
     z_min = float(verts[:, 2].min())
     z_max = float(verts[:, 2].max())
@@ -23,23 +35,42 @@ def detect_facing_direction_vertices(verts: np.ndarray) -> str:
     in_core_x = np.abs(verts[:, 0] - x_center) <= 0.30 * h
 
     sole_mask = in_core_x & (z_rel <= 0.065 * h)
+    # Two-level ankle reference band: narrow ankle slice when dense (>=20 verts),
+    # fallback to wider lower-leg slice for sparse low-poly mannequins.
+    ankle_mask = in_core_x & (z_rel >= 0.065 * h) & (z_rel <= 0.14 * h)
     leg_mask = in_core_x & (z_rel >= 0.075 * h) & (z_rel <= 0.30 * h)
-    if np.sum(sole_mask) >= 6 and np.sum(leg_mask) >= 6:
-        leg_y_arr = verts[leg_mask, 1]
+    use_ankle = int(np.sum(ankle_mask)) >= 20
+    ref_mask = ankle_mask if use_ankle else leg_mask
+    ref_source = "ankle_band" if use_ankle else "leg_band"
+
+    if np.sum(sole_mask) >= 6 and np.sum(ref_mask) >= 6:
+        ref_y_arr = verts[ref_mask, 1]
         sole_y = verts[sole_mask, 1]
         y_p02 = float(np.percentile(sole_y, 2))
         y_p98 = float(np.percentile(sole_y, 98))
-        l_p05 = float(np.percentile(leg_y_arr, 5))
-        l_p95 = float(np.percentile(leg_y_arr, 95))
+        l_p05 = float(np.percentile(ref_y_arr, 5))
+        l_p95 = float(np.percentile(ref_y_arr, 95))
         sole_span = y_p98 - y_p02
         leg_span = l_p95 - l_p05
         if 0.065 * h <= sole_span <= 0.38 * h and sole_span >= 0.95 * leg_span:
-            leg_y = float(np.median(leg_y_arr))
+            leg_y = float(np.median(ref_y_arr))
             foot_neg = leg_y - y_p02
             foot_pos = y_p98 - leg_y
             foot_score = foot_pos - foot_neg
-            if abs(foot_score) > 0.015 * h:
-                return "+Y" if foot_score > 0.0 else "-Y"
+            thresh = 0.015 * h
+            if abs(foot_score) > thresh:
+                conf = round(abs(foot_score) / thresh, 3)
+                low_conf = conf < 1.5
+                return {
+                    "facing_axis": "+Y" if foot_score > 0.0 else "-Y",
+                    "facing_confidence": conf,
+                    "facing_source": ref_source,
+                    "facing_low_confidence": low_conf,
+                    "facing_warning": (
+                        f"Bassa confidenza rilevamento fronte ({ref_source}, conf={conf:.2f}): verificare eventuale inversione 180°."
+                        if low_conf else None
+                    ),
+                }
 
     # Cranial / snout / beak / visor detector relative to trunk/neck core
     trunk_mask = (np.abs(verts[:, 0] - x_center) <= 0.25 * h) & (z_rel >= 0.38 * h) & (z_rel <= 0.76 * h)
@@ -50,17 +81,94 @@ def detect_facing_direction_vertices(verts: np.ndarray) -> str:
         head_neg = ref_y - float(np.percentile(head_y, 2))
         head_pos = float(np.percentile(head_y, 98)) - ref_y
         head_score = head_pos - head_neg
-        if abs(head_score) > 0.020 * h:
-            return "+Y" if head_score > 0.0 else "-Y"
+        thresh = 0.020 * h
+        if abs(head_score) > thresh:
+            conf = round(abs(head_score) / thresh, 3)
+            low_conf = conf < 1.5
+            return {
+                "facing_axis": "+Y" if head_score > 0.0 else "-Y",
+                "facing_confidence": conf,
+                "facing_source": "cranial_tiebreak",
+                "facing_low_confidence": low_conf,
+                "facing_warning": (
+                    f"Bassa confidenza rilevamento fronte (cranial_tiebreak, conf={conf:.2f}): verificare eventuale inversione 180°."
+                    if low_conf else None
+                ),
+            }
 
-    return "-Y"
+    return {
+        "facing_axis": "-Y",
+        "facing_confidence": 0.0,
+        "facing_source": "default_fallback",
+        "facing_low_confidence": True,
+        "facing_warning": "Fronte ambiguo (piedi/testa simmetrici): usato default '-Y'; usare 'Inverti fronte 180°' se il personaggio guarda indietro.",
+    }
+
+
+def detect_facing_direction_vertices(verts: np.ndarray) -> str:
+    """Backward-compatible wrapper returning '-Y' or '+Y'."""
+    return detect_facing_direction_with_meta(verts)["facing_axis"]
+
+
+def resolve_up_axis_rotation(
+    mesh: trimesh.Trimesh,
+    assume_gltf_yup: Optional[bool] = None,
+    is_gltf_file: bool = False,
+    up_axis_meta: Optional[str] = None,
+):
+    """
+    Determine whether a loaded mesh requires +90 deg X rotation (Y-up -> Z-up).
+    Returns: (should_rotate_y_to_z, orientation_source, orientation_warning)
+    - Pipeline GLBs with sidecar up_axis use 'pipeline_meta' without heuristics.
+    - User-uploaded GLBs without sidecar follow glTF 2.0 spec ('gltf_spec' Y-up),
+      guarded against tall thin synthetic Z-up fixtures ('heuristic_zup_guard').
+    - Raw Trimesh objects keep the calibrated 'trimesh_heuristic'.
+    """
+    if assume_gltf_yup is not None:
+        return bool(assume_gltf_yup), "explicit_override", None
+
+    if up_axis_meta is not None:
+        norm = str(up_axis_meta).strip().upper()
+        if norm in ("Y", "Y-UP", "Y_UP"):
+            return True, "pipeline_meta", None
+        if norm in ("Z", "Z-UP", "Z_UP"):
+            return False, "pipeline_meta", None
+
+    extents = np.asarray(mesh.bounds[1] - mesh.bounds[0], dtype=np.float64)
+    if is_gltf_file:
+        min_y, max_y = float(mesh.bounds[0][1]), float(mesh.bounds[1][1])
+        min_z = float(mesh.bounds[0][2])
+        # Narrow anti-Z-up guard: only matches tall upright Z-up biped meshes thin in depth Y
+        # (never triggers on long horizontal Y-up creatures like snake/crocodile/dragon).
+        is_legacy_zup = (
+            extents[2] > 2.5 * max(extents[1], 1e-4)
+            and extents[0] > 2.0 * max(extents[1], 1e-4)
+            and abs(min_y + max_y) < 0.05 * max(extents[2], 1e-4)
+            and min_z >= -0.05 * max(extents[2], 1e-4)
+        )
+        if is_legacy_zup:
+            return (
+                False,
+                "heuristic_zup_guard",
+                "GLB caricato senza sidecar rilevato come Z-up non standard (guardia euristica anti-Z-up attivata).",
+            )
+        return True, "gltf_spec", None
+
+    should_rot = bool(extents[1] > extents[2] * 1.3 and extents[0] > extents[2] * 0.95)
+    return should_rot, "trimesh_heuristic", None
 
 
 class CurveSkeletonExtractor:
     def __init__(self, config: RiggingV2Config = None):
         self.config = config or RiggingV2Config()
 
-    def extract(self, mesh: trimesh.Trimesh, assume_gltf_yup: Optional[bool] = None) -> Dict[str, Any]:
+    def extract(
+        self,
+        mesh: trimesh.Trimesh,
+        assume_gltf_yup: Optional[bool] = None,
+        is_gltf_file: bool = False,
+        up_axis_meta: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """
         Extracts volumetric medial curve skeleton from 3D voxel occupancy grid.
         Robust to disconnected primitives, non-manifold surfaces, and UV seams.
@@ -68,12 +176,12 @@ class CurveSkeletonExtractor:
         mesh_work = mesh.copy()
 
         # 1. Coordinate normalization: align height to Z
-        # Preserve calibrated heuristic unless assume_gltf_yup is explicitly True.
         extents = mesh_work.bounds[1] - mesh_work.bounds[0]
-        should_rotate = (
-            bool(assume_gltf_yup)
-            if assume_gltf_yup is not None
-            else (extents[1] > extents[2] * 1.3 and extents[0] > extents[2] * 0.95)
+        should_rotate, orientation_source, orientation_warning = resolve_up_axis_rotation(
+            mesh_work,
+            assume_gltf_yup=assume_gltf_yup,
+            is_gltf_file=is_gltf_file,
+            up_axis_meta=up_axis_meta,
         )
         rotated_y_to_z = False
         if should_rotate:
@@ -96,7 +204,8 @@ class CurveSkeletonExtractor:
                 -verts_for_facing[:, 2],
                 verts_for_facing[:, 1],
             ])
-        facing_axis = detect_facing_direction_vertices(verts_for_facing)
+        facing_meta = detect_facing_direction_with_meta(verts_for_facing)
+        facing_axis = facing_meta["facing_axis"]
 
         bounds = mesh_work.bounds
         height = float(extents[2])
@@ -216,5 +325,12 @@ class CurveSkeletonExtractor:
             "height": height,
             "bounds": bounds.tolist(),
             "rotated_y_to_z": rotated_y_to_z,
+            "up_axis": up_axis_meta or ("Y" if is_gltf_file and orientation_source != "heuristic_zup_guard" else ("Y" if rotated_y_to_z else "Z")),
+            "orientation_source": orientation_source,
+            "orientation_warning": orientation_warning,
             "facing_axis": facing_axis,
+            "facing_confidence": facing_meta["facing_confidence"],
+            "facing_source": facing_meta["facing_source"],
+            "facing_low_confidence": facing_meta["facing_low_confidence"],
+            "facing_warning": facing_meta["facing_warning"],
         }

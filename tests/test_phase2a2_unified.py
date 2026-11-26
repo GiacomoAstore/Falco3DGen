@@ -223,12 +223,14 @@ def main():
         glb_path = os.path.join(FIXTURES_DIR, f"{name}.glb")
         truth_path = os.path.join(FIXTURES_DIR, f"{name}_truth.json")
 
-        has_truth = os.path.exists(truth_path)
+        has_truth = False
         gt_joints = {}
-        if has_truth:
+        if os.path.exists(truth_path):
             with open(truth_path) as f:
                 tr = json.load(f)
-            gt_joints = tr.get("joints", tr)
+            if isinstance(tr.get("joints"), dict) and len(tr["joints"]) > 0:
+                has_truth = True
+                gt_joints = tr["joints"]
 
         # Legacy
         t0 = time.perf_counter()
