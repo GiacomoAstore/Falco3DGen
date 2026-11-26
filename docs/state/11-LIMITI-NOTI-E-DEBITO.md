@@ -39,6 +39,9 @@
 ### Bug 11: Degrado Geometrico "Melted" con Campionatore `AB2` & Bug Multi-View `extra_images`
 - **Stato**: **RISOLTO (19 Novembre 2026)** — L'integratore multi-step `AB2` del 2° ordine causava overshoot numerico e deriva fuori manifold sullo schedule crescente `rescale_t=5.0/3.0` (`CFG=7.5`); ripristinato `FlowEulerGuidanceIntervalSampler` come default in **`euler_aaa` (18 step)** con redirect dei preset legacy `ab2`/`ab2_fast` in `_apply_solver_mode()`. Corretto inoltre `generate_3d` in `app.py` per rispettare `extra_images` quando `views_metadata` omette `path` ed eseguita verifica E2E Multi-View su `assets/villa/` (`0` errori console).
 
+### Bug 12: Coerenza Multi-View (Inversione Azimut 90°/270°, Pesi `pipeline_mv.json` Mancanti, Trap `Hips` alle Caviglie & Export Singola Clip)
+- **Stato**: **RISOLTO (26 Novembre 2026)** — Corretta l'inversione azimut 180° Sinistra/Destra (`Left=90°`, `Right=270°` in `index.html`, `app.py`, `multiview_synthesizer.py`), caricate le 4 reti ufficiali multi-vista da `pipeline_mv.json` (`*_mv`) in `_get_or_create_mv_pipeline()` con `visibility_beta=0.0` (distribuzione uniforme di training), introdotta `normalize_multiview_rgba_views()` in singolo passaggio con rimozione righelli/speck e allineamento verticale Z tra le viste; risolti inoltre `_find_crotch_z` (banda `0.36..0.58*h`), `normalized_facing_axis="-Y"` per ossa facciali, export `all_standard` completo a 8 clip anche in procedurale/Blender `.blend`/Unity e `#viewer-anim-switcher` con `Posa Base (T-Pose)`. Verificato su Chrome E2E (`MV_ROBOT_8CLIPS_CHROME_E2E_OK`, 259k vtx, 52 ossa, 8 clip) e Unity 6 `6000.5.4f1` (`allPassed=true`, `clipCount=8`).
+
 ---
 
 ## 1b. Limiti Residui Osservati nei Test E2E & Sviluppi Futuri

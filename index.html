@@ -1897,16 +1897,16 @@
                                     <div class="mv-slot-status" id="status-front">✓ Pronta</div>
                                 </div>
 
-                                <!-- Slot 1: Profilo Destro (90°) -->
-                                <div class="mv-slot" id="slot-right" data-slot="right" data-azimuth="90">
-                                    <div class="mv-slot-badge">PROFILO DESTRO (90°)</div>
+                                <!-- Slot 1: Profilo Destro (270°) -->
+                                <div class="mv-slot" id="slot-right" data-slot="right" data-azimuth="270">
+                                    <div class="mv-slot-badge">PROFILO DESTRO (270°) · VOLTO ►</div>
                                     <button class="mv-slot-remove" data-slot="right" title="Rimuovi immagine">×</button>
                                     <div class="mv-slot-hint">
                                         <i data-lucide="arrow-right-circle"
                                             style="width: 28px; height: 28px; color: var(--text-dim);"></i>
                                         <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Profilo Destro
                                         </div>
-                                        <div>Clicca o trascina (90°)</div>
+                                        <div>Clicca o trascina (270°)</div>
                                     </div>
                                     <img id="preview-right" class="mv-slot-preview" src="" alt="Profilo Destro">
                                     <div class="mv-slot-status" id="status-right">✓ Pronta</div>
@@ -1927,16 +1927,16 @@
                                     <div class="mv-slot-status" id="status-back">✓ Pronta</div>
                                 </div>
 
-                                <!-- Slot 3: Profilo Sinistro (270°) -->
-                                <div class="mv-slot" id="slot-left" data-slot="left" data-azimuth="270">
-                                    <div class="mv-slot-badge">PROFILO SINISTRO (270°)</div>
+                                <!-- Slot 3: Profilo Sinistro (90°) -->
+                                <div class="mv-slot" id="slot-left" data-slot="left" data-azimuth="90">
+                                    <div class="mv-slot-badge">PROFILO SINISTRO (90°) · VOLTO ◄</div>
                                     <button class="mv-slot-remove" data-slot="left" title="Rimuovi immagine">×</button>
                                     <div class="mv-slot-hint">
                                         <i data-lucide="arrow-left-circle"
                                             style="width: 28px; height: 28px; color: var(--text-dim);"></i>
                                         <div style="font-weight: 600; font-size: 0.75rem; color: #fff;">Profilo Sinistro
                                         </div>
-                                        <div>Clicca o trascina (270°)</div>
+                                        <div>Clicca o trascina (90°)</div>
                                     </div>
                                     <img id="preview-left" class="mv-slot-preview" src="" alt="Profilo Sinistro">
                                     <div class="mv-slot-status" id="status-left">✓ Pronta</div>
@@ -2107,6 +2107,13 @@
                         <!-- Overlay Interattivo SVG 3D-su-2D Ossa -->
                         <svg id="skeleton-canvas-overlay"></svg>
 
+                        <!-- Barra Selezione Rapida Clip Esportate (<model-viewer>) -->
+                        <div id="viewer-anim-switcher"
+                            style="display: none; position: absolute; left: 1rem; right: 1rem; bottom: 4.1rem; z-index: 25; background: rgba(10, 15, 29, 0.88); backdrop-filter: blur(8px); border: 1px solid rgba(0, 235, 199, 0.35); border-radius: 10px; padding: 0.45rem 0.65rem; align-items: center; gap: 0.4rem; flex-wrap: wrap;">
+                            <span style="font-size: 0.68rem; font-weight: 700; color: #00ebc7; letter-spacing: 0.04em;">CLIP ESPORTATE:</span>
+                            <div id="viewer-anim-buttons" style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;"></div>
+                        </div>
+
                         <!-- Barra Inferiore Modifica Strutturale Scheletro -->
                         <div class="skeleton-structural-toolbar" id="skeleton-structural-toolbar">
                             <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
@@ -2245,17 +2252,17 @@
 
         let multiViews = {
             front: null,  // { file, preprocessed, azimuth: 0, elevation: 0, url }
-            right: null,  // { file, preprocessed, azimuth: 90, elevation: 0, url }
+            left: null,   // { file, preprocessed, azimuth: 90, elevation: 0, url }
             back: null,   // { file, preprocessed, azimuth: 180, elevation: 0, url }
-            left: null    // { file, preprocessed, azimuth: 270, elevation: 0, url }
+            right: null   // { file, preprocessed, azimuth: 270, elevation: 0, url }
         };
 
         function updateAngleRadar() {
             const nodes = {
                 front: document.getElementById('radar-node-0'),
-                right: document.getElementById('radar-node-90'),
+                left: document.getElementById('radar-node-90'),
                 back: document.getElementById('radar-node-180'),
-                left: document.getElementById('radar-node-270')
+                right: document.getElementById('radar-node-270')
             };
             let count = 0;
             for (const [key, node] of Object.entries(nodes)) {
@@ -2289,7 +2296,7 @@
             const statusEl = document.getElementById(`status-${slotKey}`);
             if (!slotEl || !previewEl) return;
 
-            const angles = { front: 0.0, right: 90.0, back: 180.0, left: 270.0 };
+            const angles = { front: 0.0, left: 90.0, back: 180.0, right: 270.0 };
             const localUrl = URL.createObjectURL(file);
             previewEl.src = localUrl;
             slotEl.classList.add('has-image');
@@ -2476,9 +2483,9 @@
             try {
                 const viewsInfo = [
                     { key: 'front', path: 'assets/mv_images/example/view00_azim000.png' },
-                    { key: 'right', path: 'assets/mv_images/example/view01_azim090.png' },
-                    { key: 'back', path: 'assets/mv_images/example/view02_azim180.png' },
-                    { key: 'left', path: 'assets/mv_images/example/view03_azim270.png' },
+                    { key: 'left',  path: 'assets/mv_images/example/view01_azim090.png' },
+                    { key: 'back',  path: 'assets/mv_images/example/view02_azim180.png' },
+                    { key: 'right', path: 'assets/mv_images/example/view03_azim270.png' },
                 ];
                 for (const v of viewsInfo) {
                     const res = await fetch(v.path);
@@ -3071,8 +3078,10 @@
 
             // Slider
             document.getElementById('angle-slider').oninput = (e) => {
-                currentFrame = parseInt(e.target.value);
-                document.getElementById('angle-display').textContent = (currentFrame * 22.5).toFixed(0).padStart(2, '0');
+                currentFrame = parseInt(e.target.value, 10) || 0;
+                const maxF = Math.max(1, (parseInt(e.target.max || '7', 10) || 7) + 1);
+                const deg = Math.round((currentFrame * (360.0 / maxF)) % 360);
+                document.getElementById('angle-display').textContent = String(deg).padStart(2, '0');
                 updateFrame();
             };
 
@@ -3314,10 +3323,14 @@
                 const extra_images = [];
                 const framesMeta = [{ name: "front", azimuth: 0.0, elevation: 0.0 }];
                 const extraSlotDefaults = [
-                    { key: "right", az: 90.0 },
+                    { key: "left",  az: 90.0 },
                     { key: "back",  az: 180.0 },
-                    { key: "left",  az: 270.0 },
+                    { key: "right", az: 270.0 },
                 ];
+                const hasMultipleViews = extraSlotDefaults.some(def => {
+                    const s = multiViews[def.key];
+                    return Boolean(s && (s.path || s.file || s.preprocessed));
+                });
 
                 for (const def of extraSlotDefaults) {
                     const slotData = multiViews[def.key];
@@ -3332,8 +3345,10 @@
                     }
                     if (slotData.path) {
                         frameMeta.path = slotData.path;
-                    } else if (slotData.preprocessed || slotData.file) {
-                        extra_images.push(handle_file(slotData.preprocessed || slotData.file));
+                    } else if (slotData.file || slotData.preprocessed) {
+                        // In multi-view mode pass the uncropped original file so backend aligns vertical height across views in one pass
+                        const chosen = (hasMultipleViews && slotData.file) ? slotData.file : (slotData.preprocessed || slotData.file);
+                        extra_images.push(handle_file(chosen));
                     } else {
                         continue;
                     }
@@ -3341,8 +3356,11 @@
                 }
 
                 const solverMode = document.getElementById('solver-mode')?.value || 'euler_aaa';
+                const frontUpload = (hasMultipleViews && frontObj.file)
+                    ? frontObj.file
+                    : (frontObj.preprocessed || frontObj.file);
                 const params = {
-                    image: frontObj.preprocessed ? handle_file(frontObj.preprocessed) : handle_file(frontObj.file),
+                    image: handle_file(frontUpload),
                     seed: parseInt(document.getElementById('seed').value),
                     resolution: parseInt(document.getElementById('resolution').value),
                     ss_guidance_strength: parseFloat(document.getElementById('ss_gs').value),
@@ -3541,6 +3559,8 @@
             } else {
                 container.appendChild(mv);
             }
+            const animSw = document.getElementById('viewer-anim-switcher');
+            if (animSw) animSw.style.display = 'none';
 
             syncViewerAutoRotate(mv);
             mv.addEventListener('camera-change', () => requestAnimationFrame(renderSkeletonOverlay));
@@ -4099,6 +4119,70 @@
             showToast("Parametri biomeccanici ripristinati a 1.0x (Standard)");
         }
 
+        function _formatClipLabel(rawName) {
+            return String(rawName || '')
+                .replace(/_Falco3DGen_Armature$/i, '')
+                .replace(/^Falco3DGen_Armature\|/i, '')
+                .replace(/_action$/i, '');
+        }
+
+        function renderViewerAnimSwitcher(viewer, anims) {
+            const switcher = document.getElementById('viewer-anim-switcher');
+            const btnsWrap = document.getElementById('viewer-anim-buttons');
+            if (!switcher || !btnsWrap) return;
+            btnsWrap.innerHTML = '';
+            if (!Array.isArray(anims) || anims.length === 0) {
+                switcher.style.display = 'none';
+                return;
+            }
+            const syncActiveBtn = () => {
+                const isRest = !viewer.animationName;
+                const restBtn = btnsWrap.querySelector('button[data-rest-pose="1"]');
+                if (restBtn) {
+                    restBtn.style.background = isRest ? 'rgba(0, 235, 199, 0.22)' : 'rgba(30, 41, 59, 0.85)';
+                    restBtn.style.borderColor = isRest ? '#00ebc7' : 'rgba(148, 163, 184, 0.35)';
+                    restBtn.style.color = isRest ? '#00ebc7' : '#e2e8f0';
+                }
+                btnsWrap.querySelectorAll('button[data-clip-name]').forEach((b) => {
+                    const isCur = !isRest && b.dataset.clipName === viewer.animationName;
+                    b.style.background = isCur ? 'rgba(0, 235, 199, 0.22)' : 'rgba(30, 41, 59, 0.85)';
+                    b.style.borderColor = isCur ? '#00ebc7' : 'rgba(148, 163, 184, 0.35)';
+                    b.style.color = isCur ? '#00ebc7' : '#e2e8f0';
+                });
+            };
+            const restBtn = document.createElement('button');
+            restBtn.type = 'button';
+            restBtn.dataset.restPose = '1';
+            restBtn.textContent = 'Posa Base (T-Pose)';
+            restBtn.style.cssText = 'padding: 0.22rem 0.55rem; border-radius: 6px; border: 1px solid rgba(148,163,184,0.35); background: rgba(30,41,59,0.85); color: #e2e8f0; font-size: 0.68rem; font-weight: 700; cursor: pointer;';
+            restBtn.onclick = () => {
+                if (typeof viewer.pause === 'function') {
+                    try { viewer.pause(); } catch (_) { }
+                }
+                viewer.animationName = '';
+                try { viewer.currentTime = 0; } catch (_) { }
+                syncActiveBtn();
+            };
+            btnsWrap.appendChild(restBtn);
+            anims.forEach((rawClip) => {
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.dataset.clipName = rawClip;
+                btn.textContent = _formatClipLabel(rawClip);
+                btn.style.cssText = 'padding: 0.22rem 0.55rem; border-radius: 6px; border: 1px solid rgba(148,163,184,0.35); background: rgba(30,41,59,0.85); color: #e2e8f0; font-size: 0.68rem; font-weight: 700; cursor: pointer; text-transform: capitalize;';
+                btn.onclick = () => {
+                    viewer.animationName = rawClip;
+                    if (typeof viewer.play === 'function') {
+                        try { viewer.play(); } catch (_) { }
+                    }
+                    syncActiveBtn();
+                };
+                btnsWrap.appendChild(btn);
+            });
+            switcher.style.display = 'flex';
+            syncActiveBtn();
+        }
+
         function setViewerAnimatedGlb(glbUrl, animation) {
             const viewer = resetModelViewer();
             viewer.setAttribute('camera-orbit', '0deg 90deg auto');
@@ -4107,17 +4191,22 @@
                 viewer.addEventListener('load', () => {
                     const anims = viewer.availableAnimations || [];
                     const targetName = animation !== 'all_standard' ? `${animation}_action` : '';
+                    const walkClip = anims.find((a) => _formatClipLabel(a).toLowerCase() === 'walk');
                     if (targetName && anims.includes(targetName)) {
                         viewer.animationName = targetName;
+                    } else if (walkClip) {
+                        viewer.animationName = walkClip;
                     } else if (anims.length > 0 && !viewer.animationName) {
                         viewer.animationName = anims[0];
                     }
                     if (typeof viewer.play === 'function') {
                         try { viewer.play(); } catch (_) { }
                     }
+                    renderViewerAnimSwitcher(viewer, anims);
                 }, { once: true });
             } else {
                 viewer.removeAttribute('autoplay');
+                renderViewerAnimSwitcher(viewer, []);
             }
             viewer.src = glbUrl + '?t=' + Date.now();
             viewer.style.visibility = 'visible';

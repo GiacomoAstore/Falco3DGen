@@ -365,22 +365,13 @@ class ProjGridMV(ProjGrid):
     behavior, so it is a strict superset of ProjGrid.
     """
 
-    def forward(
+    def _get_scaled_grid_points(
         self,
-        features_map: torch.Tensor,
-        camera_angle_x: torch.Tensor,
-        distance: torch.Tensor,
+        batch_size: int,
         mesh_scale: torch.Tensor,
-        transform_matrix: Optional[torch.Tensor] = None,
-        BHWC: bool = True,
         sparse_coords: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
-        if BHWC:
-            B, H, W, C = features_map.shape
-        else:
-            B, C, H, W = features_map.shape
-
-        if sparse_coords is not None and B == 1:
+        if sparse_coords is not None and batch_size == 1:
             R = self.grid_resolution
             coords_dev = sparse_coords.to(self.grid_points.device)
             flat_idx = (
@@ -390,8 +381,49 @@ class ProjGridMV(ProjGrid):
             )
             grid_points = self.grid_points[flat_idx].unsqueeze(0)
         else:
-            grid_points = self.grid_points.expand(B, -1, -1)
-        grid_points = grid_points / mesh_scale.unsqueeze(-1).unsqueeze(-1) / 2  # Scale alignment
+            grid_points = self.grid_points.expand(batch_size, -1, -1)
+        return grid_points / mesh_scale.unsqueeze(-1).unsqueeze(-1) / 2
+
+    def compute_visibility_score(
+        self,
+        camera_angle_x: torch.Tensor,
+        distance: torch.Tensor,
+        mesh_scale: torch.Tensor,
+        transform_matrix: Optional[torch.Tensor] = None,
+        batch_size: Optional[int] = None,
+        sparse_coords: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """Compute camera-facing hemisphere visibility score [B, K] for each 3D voxel."""
+        B = batch_size if batch_size is not None else mesh_scale.shape[0]
+        grid_points = self._get_scaled_grid_points(B, mesh_scale, sparse_coords=sparse_coords)
+        if transform_matrix is None:
+            transform_matrix = self.front_view_transform_matrix.expand(B, -1, -1).clone()
+            transform_matrix[:, 1, 3] = -distance
+        _, _, valid_mask = project_points_to_image_batch(
+            grid_points, transform_matrix, camera_angle_x, self.image_resolution
+        )
+        cam_pos = transform_matrix[:, :3, 3].float()
+        cam_dir = F.normalize(cam_pos, dim=-1).to(grid_points.dtype)
+        hemisphere = (grid_points * cam_dir.unsqueeze(1)).sum(dim=-1)
+        return torch.where(valid_mask, hemisphere, torch.full_like(hemisphere, -2.0))
+
+    def forward(
+        self,
+        features_map: torch.Tensor,
+        camera_angle_x: torch.Tensor,
+        distance: torch.Tensor,
+        mesh_scale: torch.Tensor,
+        transform_matrix: Optional[torch.Tensor] = None,
+        BHWC: bool = True,
+        sparse_coords: Optional[torch.Tensor] = None,
+        return_visibility: bool = False,
+    ) -> Union[torch.Tensor, Tuple[torch.Tensor, torch.Tensor]]:
+        if BHWC:
+            B, H, W, C = features_map.shape
+        else:
+            B, C, H, W = features_map.shape
+
+        grid_points = self._get_scaled_grid_points(B, mesh_scale, sparse_coords=sparse_coords)
 
         if transform_matrix is None:
             transform_matrix = self.front_view_transform_matrix
@@ -410,6 +442,12 @@ class ProjGridMV(ProjGrid):
 
         x = sample_features(features_map, image_points_norm)  # [B, C, K]
         x = x.permute(0, 2, 1)  # [B, K, C]
+        if return_visibility:
+            cam_pos = transform_matrix[:, :3, 3].float()
+            cam_dir = F.normalize(cam_pos, dim=-1).to(grid_points.dtype)
+            hemisphere = (grid_points * cam_dir.unsqueeze(1)).sum(dim=-1)
+            vis_score = torch.where(valid_mask, hemisphere, torch.full_like(hemisphere, -2.0))
+            return x, vis_score
         return x
 
 
@@ -863,11 +901,12 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
     per-block proj_linear / proj cross-attn weights are compatible with single-view.
     """
 
-    def __init__(self, *args, multiview_fusion: str = "average", **kwargs):
+    def __init__(self, *args, multiview_fusion: str = "average", visibility_beta: float = 0.0, **kwargs):
         super().__init__(*args, **kwargs)
         assert multiview_fusion in ("average", "attention"), \
             f"multiview_fusion must be 'average' or 'attention', got {multiview_fusion}"
         self.multiview_fusion = multiview_fusion
+        self.visibility_beta = float(visibility_beta)
         # Replace proj_grid with the multi-view variant that accepts calc_mat.
         self.proj_grid = ProjGridMV(
             grid_resolution=self.grid_resolution,
@@ -876,6 +915,34 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
         self._proj_grid_cache = {
             (self.grid_resolution, self.image_size): self.proj_grid
         }
+
+    def compute_multiview_visibility_weights(
+        self,
+        B: int,
+        V: int,
+        camera_angle_x_flat: torch.Tensor,
+        distance_flat: torch.Tensor,
+        mesh_scale_flat: torch.Tensor,
+        calc_mat_flat: torch.Tensor,
+        sparse_coords: Optional[torch.Tensor] = None,
+    ) -> torch.Tensor:
+        """Compute normalized per-voxel softmax weights [B, V, K] from camera-facing hemisphere."""
+        vis_list: List[torch.Tensor] = []
+        for v in range(V):
+            idx = torch.arange(v, B * V, V, device=calc_mat_flat.device)
+            vis_v = self.proj_grid.compute_visibility_score(
+                camera_angle_x_flat[idx],
+                distance_flat[idx],
+                mesh_scale_flat[idx],
+                calc_mat_flat[idx],
+                batch_size=B,
+                sparse_coords=sparse_coords,
+            )
+            if v == 0:
+                vis_v = vis_v + 0.05  # Canonical Front view tie-breaker near origin
+            vis_list.append(vis_v)
+        vis_stack = torch.stack(vis_list, dim=1)  # [B, V, K]
+        return torch.softmax(vis_stack.float() * self.visibility_beta, dim=1)
 
     def _project_single_view(self, z_patchtokens_spatial, image_for_naf,
                              camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v,
@@ -962,6 +1029,18 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
             # peak depend on N -- something the elastic memory controller models
             # purely from token count and therefore mispredicts).
             fuse_by_average = self.multiview_fusion == "average"
+            vis_weights: Optional[torch.Tensor] = None
+            if fuse_by_average and V > 1 and self.visibility_beta > 0.0:
+                vis_weights = self.compute_multiview_visibility_weights(
+                    B,
+                    V,
+                    camera_angle_x_flat,
+                    distance_flat,
+                    mesh_scale_flat,
+                    calc_mat_flat,
+                    sparse_coords=sparse_coords,
+                )
+
             z_proj_acc: Optional[torch.Tensor] = None             # average: running sum
             per_view_proj: List[torch.Tensor] = []                # attention: keep V
             for v in range(V):
@@ -977,6 +1056,9 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
                     sparse_coords=sparse_coords,
                 )
                 if fuse_by_average:
+                    if vis_weights is not None:
+                        w_v = vis_weights[:, v, :, None].to(device=z_view.device, dtype=z_view.dtype)
+                        z_view = z_view * w_v
                     if z_proj_acc is None:
                         # Without NAF the projection is a permuted view, so make the
                         # accumulator contiguous before adding into it in place.
@@ -998,8 +1080,17 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
 
             if fuse_by_average:
                 assert z_proj_acc is not None
-                z_proj = z_proj_acc.div_(V)                             # [B, R^3, C]
-                z_global = z_global_all.mean(dim=1)                     # [B, 1+num_reg, D]
+                if vis_weights is not None:
+                    z_proj = z_proj_acc                                 # already normalized (weights sum to 1)
+                    if V > 1:
+                        w_glob = torch.full((1, V, 1, 1), 0.5 / (V - 1), device=z_global_all.device, dtype=z_global_all.dtype)
+                        w_glob[:, 0] = 0.5
+                        z_global = (z_global_all * w_glob).sum(dim=1)
+                    else:
+                        z_global = z_global_all[:, 0]
+                else:
+                    z_proj = z_proj_acc.div_(V)                         # [B, R^3, C]
+                    z_global = z_global_all.mean(dim=1)                 # [B, 1+num_reg, D]
             else:  # attention
                 z_proj = torch.stack(per_view_proj, dim=2)  # [B, R^3, V, C]
                 z_global = z_global_all.reshape(B, V * z_global_all.shape[2], z_global_all.shape[3])

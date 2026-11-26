@@ -32,33 +32,46 @@ class JointEstimator:
         return point.copy(), False
 
     def _find_crotch_z(self, mesh: trimesh.Trimesh, z_min: float, height: float, seed_x: float, seed_y: float) -> float:
-        """Finds physiological crotch height where 2 bilateral legs merge into single torso."""
-        for z in np.linspace(z_min + 0.15 * height, z_min + 0.60 * height, 30):
+        """Finds physiological crotch height where bilateral legs merge into solid pelvis."""
+        min_z = z_min + 0.38 * height
+        max_z = z_min + 0.56 * height
+        consec_hits = 0
+        first_hit = None
+        for z in np.linspace(z_min + 0.36 * height, z_min + 0.58 * height, 24):
             sec = mesh.section(plane_origin=[seed_x, seed_y, z], plane_normal=[0.0, 0.0, 1.0])
-            if sec is not None and len(sec.vertices) >= 4:
+            if sec is not None and len(sec.vertices) >= 8:
                 xs = sec.vertices[:, 0] - seed_x
                 has_left = np.any(xs > 0.03 * height)
                 has_right = np.any(xs < -0.03 * height)
                 has_center = np.any(np.abs(xs) < 0.02 * height)
                 if has_left and has_right and has_center:
-                    return float(z)
+                    if float(z) >= z_min + 0.44 * height:
+                        return float(np.clip(z, min_z, max_z))
+                    consec_hits += 1
+                    if first_hit is None:
+                        first_hit = float(z)
+                    if consec_hits >= 2:
+                        return float(np.clip(first_hit, min_z, max_z))
+                    continue
+            consec_hits = 0
+            first_hit = None
         return float(z_min + 0.467 * height)
 
     def _find_neck_z(self, mesh: trimesh.Trimesh, crotch_z: float, z_min: float, height: float, seed_x: float, seed_y: float) -> float:
         """Finds physiological neck height by detecting horizontal narrowing below cranium."""
         v = mesh.vertices
         torso_v = v[np.abs(v[:, 1] - seed_y) < 0.20 * height]
-        z_levels = np.linspace(crotch_z + 0.10 * height, z_min + 0.95 * height, 35)
+        lo = max(crotch_z + 0.20 * height, z_min + 0.65 * height)
+        hi = z_min + 0.88 * height
+        z_levels = np.linspace(lo, max(lo + 0.02 * height, hi), 28)
         widths = []
         for z in z_levels:
             layer = torso_v[np.abs(torso_v[:, 2] - z) < 0.015 * height]
-            if len(layer) > 0:
-                widths.append((z, np.max(layer[:, 0]) - np.min(layer[:, 0])))
+            if len(layer) >= 4:
+                widths.append((float(z), float(np.max(layer[:, 0]) - np.min(layer[:, 0]))))
         if widths:
-            neck_cand = [w for w in widths if w[0] > crotch_z + 0.20 * height]
-            if neck_cand:
-                return float(min(neck_cand, key=lambda x: x[1])[0])
-            return float(min(widths, key=lambda x: x[1])[0])
+            best_z = float(min(widths, key=lambda x: x[1])[0])
+            return float(np.clip(best_z, z_min + 0.65 * height, z_min + 0.88 * height))
         return float(z_min + 0.813 * height)
 
     def estimate(self, skeleton_data: Dict[str, Any], classification: Dict[str, Any]) -> Dict[str, Any]:
@@ -101,7 +114,7 @@ class JointEstimator:
         chest_z = crotch_z + 0.70 * h_torso
         sh_z = crotch_z + 0.78 * h_torso
         neck_z = max(neck_z, sh_z + 0.05 * h_torso)
-        head_z = neck_z + 0.48 * (z_max - neck_z)
+        head_z = min(neck_z + 0.42 * (z_max - neck_z), z_max - 0.06 * height)
 
         # Refine neck first with narrow radius, then anchor axial torso stations cleanly along neck_xy
         p_neck, ref_neck = self.refine_cross_section_centroid(mesh, np.array([seed_x, seed_y, neck_z]), up, 0.15 * height)

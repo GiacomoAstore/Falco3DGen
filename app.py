@@ -240,8 +240,9 @@ def _apply_solver_mode(
 
 def _get_or_create_mv_pipeline() -> Pixal3DMVImageTo3DPipeline:
     """
-    Create `Falco3DGenMVImageTo3DPipeline` sharing all DiT/VAE checkpoints and DINOv3/NAF
-    backbones with `pipeline` (zero duplicated weights in RAM or VRAM).
+    Create `Falco3DGenMVImageTo3DPipeline` loading the official multi-view flow denoisers
+    from `pipeline_mv.json` (`*_mv`) while sharing the 3 VAE decoders and DINOv3/NAF backbones
+    with `pipeline` (`LOW_VRAM=1` uses DiskOffloadedModel proxies with 0 MB extra idle VRAM).
     """
     global mv_pipeline
     if mv_pipeline is not None:
@@ -250,24 +251,51 @@ def _get_or_create_mv_pipeline() -> Pixal3DMVImageTo3DPipeline:
         if mv_pipeline is not None:
             return mv_pipeline
         init_models()
+        from huggingface_hub import hf_hub_download
+        import pixal3d.models as pixal_models
+
+        model_path = "TencentARC/Pixal3D"
+        mv_models = dict(pipeline.models)
+        mv_args = dict(getattr(pipeline, "_pretrained_args", {}) or {})
+        mv_flow_keys = (
+            "sparse_structure_flow_model",
+            "shape_slat_flow_model_512",
+            "shape_slat_flow_model_1024",
+            "tex_slat_flow_model_1024",
+        )
+        try:
+            cfg_file = hf_hub_download(model_path, "pipeline_mv.json")
+            with open(cfg_file, "r", encoding="utf-8") as cf:
+                loaded_args = json.load(cf).get("args", {})
+            if loaded_args:
+                mv_args = loaded_args
+            ckpt_map = mv_args.get("models", {})
+            for k in mv_flow_keys:
+                ckpt_rel = ckpt_map.get(k)
+                if ckpt_rel:
+                    print(f"[Pipeline-MV] Loading official MV denoiser '{k}' -> {ckpt_rel}")
+                    mv_models[k] = pixal_models.from_pretrained(f"{model_path}/{ckpt_rel}")
+        except Exception as exc:
+            print(f"[Pipeline-MV] Warning: failed loading dedicated *_mv flow weights ({exc}); using single-view weights.")
+
         mv_pipe = Pixal3DMVImageTo3DPipeline()
-        mv_pipe.models = pipeline.models
+        mv_pipe.models = mv_models
         for m in mv_pipe.models.values():
             m.eval()
         mv_pipe.sparse_structure_sampler = pipeline.sparse_structure_sampler
         mv_pipe.shape_slat_sampler = pipeline.shape_slat_sampler
         mv_pipe.tex_slat_sampler = pipeline.tex_slat_sampler
-        mv_pipe.sparse_structure_sampler_params = pipeline.sparse_structure_sampler_params
-        mv_pipe.shape_slat_sampler_params = pipeline.shape_slat_sampler_params
-        mv_pipe.tex_slat_sampler_params = pipeline.tex_slat_sampler_params
-        mv_pipe.shape_slat_normalization = pipeline.shape_slat_normalization
-        mv_pipe.tex_slat_normalization = pipeline.tex_slat_normalization
+        mv_pipe.sparse_structure_sampler_params = mv_args.get("sparse_structure_sampler", {}).get("params", pipeline.sparse_structure_sampler_params)
+        mv_pipe.shape_slat_sampler_params = mv_args.get("shape_slat_sampler", {}).get("params", pipeline.shape_slat_sampler_params)
+        mv_pipe.tex_slat_sampler_params = mv_args.get("tex_slat_sampler", {}).get("params", pipeline.tex_slat_sampler_params)
+        mv_pipe.shape_slat_normalization = mv_args.get("shape_slat_normalization", pipeline.shape_slat_normalization)
+        mv_pipe.tex_slat_normalization = mv_args.get("tex_slat_normalization", pipeline.tex_slat_normalization)
         mv_pipe.rembg_model = pipeline.rembg_model
         mv_pipe.low_vram = pipeline.low_vram
-        mv_pipe.default_pipeline_type = pipeline.default_pipeline_type
+        mv_pipe.default_pipeline_type = mv_args.get("default_pipeline_type", pipeline.default_pipeline_type)
         mv_pipe.pbr_attr_layout = pipeline.pbr_attr_layout
         mv_pipe._device = pipeline._device
-        mv_pipe._pretrained_args = getattr(pipeline, "_pretrained_args", {})
+        mv_pipe._pretrained_args = mv_args
 
         print("[ImageCond-MV] Building shared DinoV3ProjMultiViewFeatureExtractor models (0 MB extra backbone)...")
         mv_pipe.image_cond_model_ss = build_mv_image_cond_model(IMAGE_COND_CONFIGS["ss"])
@@ -451,23 +479,157 @@ def build_c2w_matrix(azimuth_deg: float, elevation_deg: float, distance: float) 
     c2w[:3, 3] = pos
     return c2w
 
-def load_rgba_pil(image_input: Union[str, Image.Image], pipe) -> Image.Image:
-    """Read image as RGBA, matting it with rembg if no valid alpha channel."""
-    if isinstance(image_input, str):
-        im = Image.open(image_input)
-    else:
-        im = image_input
-    if im.mode == 'RGBA':
-        alpha = np.array(im.getchannel(3))
+def _clean_alpha_main_subject(alpha: np.ndarray, min_rel_area: float = 0.015) -> np.ndarray:
+    """Drop tiny disconnected segmentation specks (turnaround rulers, text, dots) from alpha."""
+    from scipy.ndimage import label
+
+    binary = alpha > 128
+    labeled, ncomp = label(binary)
+    if ncomp <= 1:
+        return alpha
+    counts = np.bincount(labeled.ravel())[1:]
+    max_area = int(counts.max()) if counts.size > 0 else 0
+    if max_area <= 0:
+        return alpha
+    thresh = max(32, int(max_area * float(min_rel_area)))
+    keep = np.zeros(ncomp + 1, dtype=bool)
+    for cid, area in enumerate(counts, start=1):
+        if int(area) >= thresh:
+            keep[cid] = True
+    cleaned = alpha.copy()
+    cleaned[~keep[labeled]] = 0
+    return cleaned
+
+
+def _extract_clean_rgba(image_input: Union[str, Image.Image], pipe, manage_vram: bool = True) -> Image.Image:
+    """
+    Extract a single-pass clean RGBA subject without double-matting black-canvas preprocessed PNGs
+    and without keeping turnaround ruler/text/dot artifacts.
+    """
+    im = Image.open(image_input) if isinstance(image_input, str) else image_input
+    max_size = max(im.size)
+    if max_size > 1024:
+        sc = 1024.0 / max_size
+        im = im.resize((max(1, int(im.width * sc)), max(1, int(im.height * sc))), Image.Resampling.LANCZOS)
+
+    if im.mode == "RGBA":
+        arr = np.array(im)
+        alpha = arr[:, :, 3]
         if not np.all(alpha == 255):
-            return im
-    # Matting
-    if pipe.low_vram:
+            arr[:, :, 3] = _clean_alpha_main_subject(alpha)
+            return Image.fromarray(arr, mode="RGBA")
+
+    rgb_im = im.convert("RGB")
+    rgb_np = np.array(rgb_im)
+    corners = np.concatenate([
+        rgb_np[:4, :4].reshape(-1, 3),
+        rgb_np[:4, -4:].reshape(-1, 3),
+        rgb_np[-4:, :4].reshape(-1, 3),
+        rgb_np[-4:, -4:].reshape(-1, 3),
+    ], axis=0)
+    # Recover alpha directly when input already comes from preprocess_image (black canvas), avoiding double matting
+    if int(corners.max()) <= 8 and int(rgb_np.max()) > 16:
+        from scipy.ndimage import binary_fill_holes
+
+        fg = rgb_np.max(axis=2) > 10
+        fg = binary_fill_holes(fg)
+        alpha = (fg.astype(np.uint8) * 255)
+        alpha = _clean_alpha_main_subject(alpha)
+        rgba_np = np.dstack([rgb_np, alpha])
+        return Image.fromarray(rgba_np, mode="RGBA")
+
+    if manage_vram and pipe.low_vram:
         pipe.rembg_model.to(pipe.device)
-    out = pipe.rembg_model(im.convert('RGB'))
-    if pipe.low_vram:
-        pipe.rembg_model.cpu()
-    return out.convert('RGBA')
+    try:
+        out = pipe.rembg_model(rgb_im)
+    finally:
+        if manage_vram and pipe.low_vram:
+            pipe.rembg_model.cpu()
+    arr = np.array(out.convert("RGBA"))
+    arr[:, :, 3] = _clean_alpha_main_subject(arr[:, :, 3])
+    return Image.fromarray(arr, mode="RGBA")
+
+
+def load_rgba_pil(image_input: Union[str, Image.Image], pipe) -> Image.Image:
+    """Read image as cleaned RGBA, matting once if no valid transparency or black-canvas mask."""
+    return _extract_clean_rgba(image_input, pipe, manage_vram=True)
+
+
+def _crop_center_rgba(rgba_img: Image.Image, target_h_frac: Optional[float] = None, keep_height_match: bool = True) -> Tuple[Image.Image, float]:
+    """
+    Center an RGBA subject on a square transparent canvas.
+    When target_h_frac is supplied (auxiliary multi-view angles near horizontal),
+    the square canvas size is locked so the subject's vertical Z-span matches View 0.
+    """
+    arr = np.array(rgba_img)
+    alpha = arr[:, :, 3]
+    ys, xs = np.where(alpha > 180)
+    if len(xs) == 0:
+        ys, xs = np.where(alpha > 20)
+    if len(xs) == 0:
+        sz = max(rgba_img.size)
+        canvas = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        canvas.paste(rgba_img, ((sz - rgba_img.width) // 2, (sz - rgba_img.height) // 2))
+        return canvas, 0.85
+
+    x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+    fg_w = max(x1 - x0 + 1, 1)
+    fg_h = max(y1 - y0 + 1, 1)
+    cx = 0.5 * (x0 + x1)
+    cy = 0.5 * (y0 + y1)
+
+    if target_h_frac is not None and keep_height_match:
+        size = int(round(max(fg_h / max(float(target_h_frac), 0.2), fg_w * 1.06)))
+    else:
+        size = int(round(max(fg_w, fg_h) * 1.10))
+    size = max(size, 32)
+
+    half = size // 2
+    crop_box = (
+        int(round(cx - half)),
+        int(round(cy - half)),
+        int(round(cx - half)) + size,
+        int(round(cy - half)) + size,
+    )
+    cropped = rgba_img.crop(crop_box)
+    h_frac = float(fg_h) / float(size)
+    return cropped, h_frac
+
+
+def normalize_multiview_rgba_views(views_list: List[Dict], pipe) -> List[Image.Image]:
+    """
+    Single-pass RGBA extraction & joint vertical-scale normalization across all turnaround views.
+    Ensures View 0 (Front) and auxiliary views share matching subject vertical height & centering.
+    """
+    if not views_list:
+        return []
+    use_low_vram = bool(getattr(pipe, "low_vram", False))
+    needs_rembg = any(
+        not (isinstance(v.get("image"), Image.Image) and v["image"].mode == "RGBA" and not np.all(np.array(v["image"])[:, :, 3] == 255))
+        for v in views_list
+    )
+    if use_low_vram and needs_rembg and getattr(pipe, "rembg_model", None) is not None:
+        pipe.rembg_model.to(pipe.device)
+    raw_rgbas: List[Image.Image] = []
+    try:
+        for v in views_list:
+            raw_rgbas.append(_extract_clean_rgba(v["image"], pipe, manage_vram=False))
+    finally:
+        if use_low_vram and needs_rembg and getattr(pipe, "rembg_model", None) is not None:
+            pipe.rembg_model.cpu()
+
+    front_norm, target_h_frac = _crop_center_rgba(raw_rgbas[0], target_h_frac=None, keep_height_match=False)
+    out = [front_norm]
+    for idx in range(1, len(raw_rgbas)):
+        elev = abs(float(views_list[idx].get("elevation", 0.0)))
+        norm_i, _ = _crop_center_rgba(
+            raw_rgbas[idx],
+            target_h_frac=target_h_frac,
+            keep_height_match=(elev <= 15.0),
+        )
+        out.append(norm_i)
+    return out
+
 
 def build_views_bundle(views_list: List[Dict], pipe, device="cuda") -> dict:
     """
@@ -478,17 +640,24 @@ def build_views_bundle(views_list: List[Dict], pipe, device="cuda") -> dict:
     ref_cam_angle = float(views_list[0].get("camera_angle_x", 0.34906585))
     mesh_scale = float(views_list[0].get("mesh_scale", 1.0))
 
+    already_normalized = all(
+        isinstance(v.get("image"), Image.Image) and v.get("normalized_rgba")
+        for v in views_list
+    )
+    rgba_images = (
+        [v["image"] for v in views_list]
+        if already_normalized
+        else normalize_multiview_rgba_views(views_list, pipe)
+    )
+
     c2w_matrices = []
     cam_angles = []
     cam_dists = []
-    rgba_images = []
 
     grid_point = torch.tensor([-1.0, 0.0, 0.0])
     target_point = torch.tensor([0 - WILD_EXTEND_PIXEL, WILD_IMAGE_RESOLUTION - 1 + WILD_EXTEND_PIXEL])
 
     for v in views_list:
-        im = load_rgba_pil(v["image"], pipe)
-        rgba_images.append(im)
         cam_angle_v = float(v.get("camera_angle_x", ref_cam_angle))
         if v.get("distance") is not None:
             dist = float(v["distance"])
@@ -1491,13 +1660,12 @@ def _run_3d_generation_impl(
                 max_num_tokens=CASCADE_MAX_NUM_TOKENS,
             )
         else:
-            if _needs_background_matting(main_img) and not (
-                main_img.mode == "RGBA" and not np.all(np.array(main_img)[:, :, 3] == 255)
-            ):
-                print("[Preprocess] Auto-matting & 1.1x centering raw front view for Multi-View coherence...")
-                main_img = pipeline.preprocess_image(main_img)
-            main_rgba = load_rgba_pil(main_img, pipeline)
-            main_v["image"] = main_rgba
+            print(f"[Preprocess-MV] Normalizing {len(views_list)} views with joint height alignment & stray-speck removal...")
+            norm_rgbas = normalize_multiview_rgba_views(views_list, pipeline)
+            for idx, rgba_im in enumerate(norm_rgbas):
+                views_list[idx]["image"] = rgba_im
+                views_list[idx]["normalized_rgba"] = True
+            main_rgba = norm_rgbas[0]
 
             if manual_fov > 0:
                 if fov_unit == "rad":
@@ -1515,11 +1683,24 @@ def _run_3d_generation_impl(
                 camera_params = {'camera_angle_x': camera_angle_x, 'distance': distance, 'mesh_scale': WILD_MESH_SCALE}
                 print(f"[Camera] Using manual FOV: {fov_deg:.2f}° ({camera_angle_x:.4f} rad), distance: {distance:.4f}")
             else:
+                # Flatten canonical RGBA onto pure black before MoGe-2 so background RGB never leaks
+                black_bg = Image.new("RGBA", main_rgba.size, (0, 0, 0, 255))
+                moge_front = Image.alpha_composite(black_bg, main_rgba).convert("RGB")
                 camera_params = get_camera_params_wild_moge(
-                    main_rgba, device="cuda",
+                    moge_front, device="cuda",
                     mesh_scale=WILD_MESH_SCALE, extend_pixel=WILD_EXTEND_PIXEL,
                     image_resolution=WILD_IMAGE_RESOLUTION,
                 )
+                clamped_fov = max(0.18, min(0.55, float(camera_params["camera_angle_x"])))
+                if abs(clamped_fov - float(camera_params["camera_angle_x"])) > 1e-6:
+                    grid_point = torch.tensor([-1.0, 0.0, 0.0])
+                    camera_params["camera_angle_x"] = clamped_fov
+                    camera_params["distance"] = distance_from_fov(
+                        clamped_fov, grid_point,
+                        torch.tensor([0 - WILD_EXTEND_PIXEL, WILD_IMAGE_RESOLUTION - 1 + WILD_EXTEND_PIXEL]),
+                        WILD_MESH_SCALE, WILD_IMAGE_RESOLUTION
+                    )["distance_from_x"]
+                    print(f"[Camera-MV] Clamped turnaround FOV to {math.degrees(clamped_fov):.2f}° ({clamped_fov:.4f} rad), dist={camera_params['distance']:.4f}")
 
             main_v["camera_angle_x"] = camera_params["camera_angle_x"]
             main_v["distance"] = camera_params["distance"]
@@ -1666,7 +1847,7 @@ def generate_3d(
     if non_front_frames:
         upload_cursor = 0
         default_angles = [90.0, 180.0, 270.0]
-        default_names = ["right", "back", "left"]
+        default_names = ["left", "back", "right"]
         for idx, fr in enumerate(non_front_frames):
             v_path = fr.get("path") or fr.get("file_path") or fr.get("image") or ""
             if isinstance(v_path, str) and v_path.startswith("/tmp/"):
@@ -1690,7 +1871,7 @@ def generate_3d(
                 views_list.append(entry)
     elif extra_images:
         angles = [90.0, 180.0, 270.0]
-        names = ["right", "back", "left"]
+        names = ["left", "back", "right"]
         for idx, extra_fd in enumerate(extra_images):
             extra_path = extra_fd["path"] if isinstance(extra_fd, dict) else str(extra_fd)
             if extra_path and os.path.exists(extra_path):

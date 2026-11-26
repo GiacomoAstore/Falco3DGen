@@ -5,6 +5,19 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fix Coerenza Multi-View (`pipeline_mv`), Azimut 90°/270°, Scheletro `Hips`/Volto & Export Tutte le 8 Clip - 2026-11-26
+### Corretto & Aggiunto
+- **Pipeline Multi-Vista (`app.py`, `pixal3d/utils/multiview_synthesizer.py`, `pixal3d/trainers/flow_matching/mixins/image_conditioned_proj.py`, `index.html`)**:
+  - Caricati i 4 denoiser ufficiali multi-vista `*_mv` da `pipeline_mv.json` in `_get_or_create_mv_pipeline()` condividendo i decoder VAE a 0 MB VRAM idle e mantenendo la fusione uniforme di training (`visibility_beta=0.0`).
+  - Corretta l'inversione azimut L/R (`Left=90°` Volto ◄, `Right=270°` Volto ►), aggiunto invio file grezzi multi-vista + `normalize_multiview_rgba_views()` in singolo passaggio con pulizia righelli/speck (`_clean_alpha_main_subject`), recupero alpha nero senza doppio matting, allineamento altezza verticale tra viste T-pose e clamp FOV MV `[0.18, 0.55]` rad.
+- **Scheletro Naturale & Tutte le 8 Animazioni (`pixal3d/rigging/joint_estimator.py`, `pixal3d/utils/blender_rig_pipeline.py`, `index.html`, `docs/state/UNITY-CHECKLIST.md`)**:
+  - Calibrato `_find_crotch_z()` nella fascia pelvica `[0.38, 0.56]*h` ignorando cavi/detriti alle caviglie (`0.311m` -> `0.779m` sul robot turnaround) e aggiunto `normalized_facing_axis="-Y"` per orientare sempre in avanti `Jaw`/`LeftEye`/`RightEye` e blendshape.
+  - Aggiunto `_bake_procedural_humanoid_pack()` per emettere tutte le **8 clip** anche su fallback procedurale, isolamento solo traccia `walk` in `.blend`, switcher UI `#viewer-anim-switcher` con `Posa Base (T-Pose)` + 8 clip, fix display angolo turntable `360/maxF` e filtro clip `Key|*` + strip prefisso in `Falco3DGenAssetPostprocessor.cs`.
+- **Verifiche (`tests/test_multiview_coherence_and_all_clips.py`, Chrome E2E, Unity 6 `6000.5.4f1`)**:
+  - Unit suite (`11/11 OK` su MV coherence, Fase E, Fase 2 `hand_on_hip_19`); Chrome E2E (`MV_ROBOT_8CLIPS_CHROME_E2E_OK`: robot Front+Back+Left coerente fronte/retro, `259,498` vtx, `52` ossa, `8/8` clip UI/manifest, `0` errori console); Unity 6 `6000.5.4f1` (`allPassed=true`, `mappedHumanBones=52`, `blendShapeCount=5`, `clipCount=8`).
+
+---
+
 ## [Unreleased] - Fase E: Mani 30 Ossa Non-Distruttive, Rig Facciale & Blendshapes - 2026-11-26
 ### Aggiunto
 - **Mani 30 Ossa & Rig Facciale Non-Distruttivi (`pixal3d/rigging/hand_face_rig.py`, `pixal3d/utils/blender_rig_pipeline.py`)**:

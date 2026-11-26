@@ -553,6 +553,8 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
         "depth_y": max(ys) - min(ys),
         "height_z": max(zs) - min(zs),
         "facing_axis": detected_facing,
+        "detected_facing_axis": detected_facing,
+        "normalized_facing_axis": "-Y",
         "facing_flipped_180": facing_flipped_180,
         "transform_meta": {
             "center_x": center_x,
@@ -1984,6 +1986,54 @@ def _animate_generic_skeleton(arm_obj, animation: str, h: float, joints_graph_da
     return {"animation_source": f"generic_{animation}", "clips_baked": [animation]}
 
 
+def _smooth_action_fcurves(act):
+    fcurves = []
+    if hasattr(act, "fcurves"):
+        fcurves = list(act.fcurves)
+    elif hasattr(act, "layers"):
+        for lyr in act.layers:
+            for strip in getattr(lyr, "strips", []):
+                for cbag in getattr(strip, "channelbags", []):
+                    fcurves.extend(getattr(cbag, "fcurves", []))
+    for fc in fcurves:
+        for pt in fc.keyframe_points:
+            pt.interpolation = "BEZIER"
+            pt.handle_left_type = "AUTO"
+            pt.handle_right_type = "AUTO"
+
+
+def _bake_procedural_humanoid_pack(arm_obj, h: float, anim_params: dict = None) -> dict:
+    """Bake all 8 standard humanoid clips into separate Actions and NLA tracks."""
+    pack_ids = ["idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin"]
+    while arm_obj.animation_data.nla_tracks:
+        arm_obj.animation_data.nla_tracks.remove(arm_obj.animation_data.nla_tracks[0])
+
+    baked_actions = []
+    for cid in pack_ids:
+        for pb in arm_obj.pose.bones:
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (0.0, 0.0, 0.0)
+            pb.location = (0.0, 0.0, 0.0)
+        act = bpy.data.actions.new(name=f"{cid}_action")
+        arm_obj.animation_data.action = act
+        _animate_humanoid(arm_obj, cid, h, anim_params=anim_params)
+        _smooth_action_fcurves(act)
+        act.use_fake_user = True
+        track = arm_obj.animation_data.nla_tracks.new()
+        track.name = cid
+        strip = track.strips.new(cid, 0, act)
+        strip.name = cid
+        baked_actions.append((cid, act))
+
+    preview_act = next((a for cid, a in baked_actions if cid == "walk"), baked_actions[0][1])
+    arm_obj.animation_data.action = preview_act
+    return {
+        "animation_source": "procedural_all_standard",
+        "clips_baked": [cid for cid, _ in baked_actions],
+        "nla_tracks": [t.name for t in arm_obj.animation_data.nla_tracks],
+    }
+
+
 def generate_animation(
     arm_obj,
     rig_type: str,
@@ -2091,17 +2141,22 @@ def generate_animation(
                 print(f"[Blender Rig] Mocap retargeting fallback to procedural ({exc})")
                 set_active_single(arm_obj)
                 bpy.ops.object.mode_set(mode="POSE")
-                fallback_clip = "walk" if animation == "all_standard" else animation
-                action = bpy.data.actions.new(name=f"{fallback_clip}_action")
-                arm_obj.animation_data.action = action
-                _animate_humanoid(arm_obj, fallback_clip, h, anim_params=anim_params)
-                anim_meta = {"animation_source": f"procedural_fallback:{exc}", "clips_baked": [fallback_clip]}
+                if animation == "all_standard":
+                    anim_meta = _bake_procedural_humanoid_pack(arm_obj, h, anim_params=anim_params)
+                    anim_meta["animation_source"] = f"procedural_all_standard:{exc}"
+                else:
+                    action = bpy.data.actions.new(name=f"{animation}_action")
+                    arm_obj.animation_data.action = action
+                    _animate_humanoid(arm_obj, animation, h, anim_params=anim_params)
+                    anim_meta = {"animation_source": f"procedural_fallback:{exc}", "clips_baked": [animation]}
         else:
-            fallback_clip = "walk" if animation == "all_standard" else animation
-            action = bpy.data.actions.new(name=f"{fallback_clip}_action")
-            arm_obj.animation_data.action = action
-            _animate_humanoid(arm_obj, fallback_clip, h, anim_params=anim_params)
-            anim_meta = {"animation_source": "procedural_fallback", "clips_baked": [fallback_clip]}
+            if animation == "all_standard":
+                anim_meta = _bake_procedural_humanoid_pack(arm_obj, h, anim_params=anim_params)
+            else:
+                action = bpy.data.actions.new(name=f"{animation}_action")
+                arm_obj.animation_data.action = action
+                _animate_humanoid(arm_obj, animation, h, anim_params=anim_params)
+                anim_meta = {"animation_source": "procedural_fallback", "clips_baked": [animation]}
 
         # Smooth all F-Curves with Auto-Bezier handles for seamless loops
         if arm_obj.animation_data and arm_obj.animation_data.action:
@@ -2468,7 +2523,7 @@ def apply_facial_blendshapes_to_mesh(mesh_obj, arm_obj, bounds: dict) -> list:
         pts_local,
         head_pos=head_pos,
         height=h,
-        facing_axis=bounds.get("facing_axis", "-Y"),
+        facing_axis=bounds.get("normalized_facing_axis", "-Y"),
     )
     if not deltas:
         return []
@@ -2539,7 +2594,7 @@ def augment_humanoid_armature_hands_face(
         bones=existing_bones,
         rig_type="humanoid",
         template_type="humanoid",
-        facing_axis=bounds.get("facing_axis", "-Y"),
+        facing_axis=bounds.get("normalized_facing_axis", "-Y"),
     )
     before_names = {b.name for b in graph.bones}
 
@@ -2598,8 +2653,22 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
     else:
         bpy.context.view_layer.objects.active = mesh_obj
 
-    multi_clip = (arm_obj is not None) and (manifest_info.get("animation") == "all_standard")
+    nla_count = (
+        len(arm_obj.animation_data.nla_tracks)
+        if (arm_obj is not None and arm_obj.animation_data)
+        else 0
+    )
+    multi_clip = (arm_obj is not None) and (
+        nla_count > 1 or (manifest_info.get("animation") == "all_standard" and nla_count > 0)
+    )
     has_anim = (arm_obj is not None) and (manifest_info.get("animation") != "none")
+
+    saved_active_action = None
+    if multi_clip and arm_obj is not None and arm_obj.animation_data:
+        saved_active_action = arm_obj.animation_data.action
+        arm_obj.animation_data.action = None
+        for trk in arm_obj.animation_data.nla_tracks:
+            trk.mute = False
 
     # 1. Animated or static GLB (playable in browser <model-viewer>)
     bpy.ops.export_scene.gltf(
@@ -2615,11 +2684,6 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
     )
 
     # 2. Unity 3D FBX (-Z forward, Y up, no extra leaf bones, embedded PNG textures, MikkTSpace tangents)
-    saved_active_action = None
-    if multi_clip and arm_obj is not None and arm_obj.animation_data:
-        saved_active_action = arm_obj.animation_data.action
-        arm_obj.animation_data.action = None
-
     has_shape_keys = bool(
         mesh_obj is not None
         and mesh_obj.data.shape_keys is not None
@@ -2649,10 +2713,17 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         embed_textures=True,
     )
 
-    if multi_clip and arm_obj is not None and arm_obj.animation_data and saved_active_action is not None:
+    # 3. Studio lights, HDRI World & AgX view transform + packed PNGs for native Blender .blend
+    if multi_clip and arm_obj is not None and arm_obj.animation_data:
+        # Leave only the primary preview track active in .blend NLA Editor while preserving all 8 Actions/tracks cleanly
+        tracks = list(arm_obj.animation_data.nla_tracks)
+        default_track = next((t.name for t in tracks if t.name == "walk"), (tracks[0].name if tracks else None))
+        for trk in tracks:
+            trk.mute = (trk.name != default_track)
+        arm_obj.animation_data.action = None
+    elif arm_obj is not None and arm_obj.animation_data and saved_active_action is not None:
         arm_obj.animation_data.action = saved_active_action
 
-    # 3. Studio lights, HDRI World & AgX view transform + packed PNGs for native Blender .blend
     if bounds is None:
         bbox_corners = [mesh_obj.matrix_world @ mathutils.Vector(c) for c in mesh_obj.bound_box]
         zs = [v.z for v in bbox_corners]

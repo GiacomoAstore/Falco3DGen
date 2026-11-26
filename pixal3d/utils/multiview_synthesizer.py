@@ -37,12 +37,12 @@ ZERO123_FOV_RAD = math.radians(30.0)
 
 # Official 3x2 row-major tile metadata (640x960 grid -> 320x320 per tile)
 ZERO123_TILES: List[Dict[str, Any]] = [
-    {"row": 0, "col": 0, "name": "front_right", "slot": None,    "azimuth": 30.0,  "elevation": 20.0},
-    {"row": 0, "col": 1, "name": "right",       "slot": "right", "azimuth": 90.0,  "elevation": -10.0},
-    {"row": 1, "col": 0, "name": "back_right",  "slot": None,    "azimuth": 150.0, "elevation": 20.0},
+    {"row": 0, "col": 0, "name": "front_left",  "slot": None,    "azimuth": 30.0,  "elevation": 20.0},
+    {"row": 0, "col": 1, "name": "left",        "slot": "left",  "azimuth": 90.0,  "elevation": -10.0},
+    {"row": 1, "col": 0, "name": "back_left",   "slot": None,    "azimuth": 150.0, "elevation": 20.0},
     {"row": 1, "col": 1, "name": "back",        "slot": "back",  "azimuth": 210.0, "elevation": -10.0},
-    {"row": 2, "col": 0, "name": "left",        "slot": "left",  "azimuth": 270.0, "elevation": 20.0},
-    {"row": 2, "col": 1, "name": "front_left",  "slot": None,    "azimuth": 330.0, "elevation": -10.0},
+    {"row": 2, "col": 0, "name": "right",       "slot": "right", "azimuth": 270.0, "elevation": 20.0},
+    {"row": 2, "col": 1, "name": "front_right", "slot": None,    "azimuth": 330.0, "elevation": -10.0},
 ]
 
 _SYNTH_LOCK = threading.Lock()

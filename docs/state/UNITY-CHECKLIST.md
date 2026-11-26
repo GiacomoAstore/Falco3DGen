@@ -36,6 +36,7 @@ Suite automatizzata eseguita con `unity run` (`FalcoImportVerifier.RunVerificati
 | **`falco3dgen_manual_walk_16c04da3_unity.fbx`** | Fase D: `mechanical_prop` Web UI (`asset_track=prop_mechanical`) | `Generic` (`CreateFromThisModel`) | `avatarValid=true`, `4` ossa (`RootBase`, `MainBody`, `MovablePart1`, `MovablePart2`), `nonRigidVertices=0 / 1200` | PBR fixture sintetica | **`walk`** (`generic_walk`, parti rigide oscillanti, radice statica) | **PASS** |
 | **`falco3dgen_none_none_10919e28_unity.fbx`** | Stormtrooper `1536` + `NAF 1024 bf16` (`250k` AAA Baker 4K) | `None` (`NoAvatar`), `importNormals=Import`, `importTangents=Import` | `179,295` vtx / `179,295` norm / `179,295` tangenti | `Universal Render Pipeline/Lit`: **`_BaseMap`, `_BumpMap` (`NormalMap`, Scale=1), `_MetallicGlossMap`, `_OcclusionMap` (`_ao`, Strength=1)** tutti **`4096×4096`** (`anisoLevel=8`) | `0` (`None`) | **PASS** |
 | **`PhaseE_Humanoid_Rig_unity.fbx`** | Fase E: Umanoide 52 ossa (19 + 30 dita non-distruttive + `Jaw`, `LeftEye`, `RightEye`) + 5 Blendshape | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **`52` Mecanim mappate** (`19 + 30 dita + 3 volto`), **`blendShapeCount=5`** (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`) | PBR 4K URP | **`walk`** (`Scene`, `1.967s`): campionata 24 step (`maxForearmTwistDeg=21.23°`, `maxShoulderDeltaDeg=45.54°`, `maxHipsDeltaDeg=6.18°`, `maxHipsBounceM=0.0002 m`) | **PASS** |
+| **`RobotTurnaround_MV_unity.fbx`** | Multi-View 3 viste reali (`Front`+`Back`+`Left` `90°`, `pipeline_mv.json` `*_mv`) + 52 ossa + 5 Blendshape | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **`52` Mecanim mappate** (`30` dita + `3` volto), **`blendShapeCount=5`** (`259k` vtx) | `Material_0` PBR 4K (`_albedo`, `_ao`, `_metallic`, `_normal`, `_roughness`) | **8 clip NLA** (`combat`, `crouch`, `idle`, `jump`, `run`, `spin`, `walk`, `wave`, `0` `Key\|*`) · `walk` `maxForearmTwistDeg=20.04°`, `maxShoulderDeltaDeg=43.58°`, `maxHipsDeltaDeg=6.19°` | **PASS** |
 
 ### Prova Clip Humanoid Applicata in Unity 6 (`6000.5.4f1`) — Twist, Spalle, Anche, Dita & Volto (Fase E)
 
@@ -364,14 +365,21 @@ namespace Falco3DGen.Editor
             bool shouldLoop = !string.Equals(manifest.animation, "none", StringComparison.OrdinalIgnoreCase)
                               && !string.Equals(manifest.animation_source, "bind_pose_only", StringComparison.OrdinalIgnoreCase);
 
+            var cleaned = new List<ModelImporterClipAnimation>();
             for (int i = 0; i < clips.Length; i++)
             {
-                clips[i].loopTime = shouldLoop;
-                clips[i].lockRootRotation = true;
-                clips[i].lockRootPositionXZ = true;
-                clips[i].keepOriginalOrientation = true;
+                var c = clips[i];
+                if (!string.IsNullOrEmpty(c.name) && c.name.StartsWith("Key|", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!string.IsNullOrEmpty(c.name) && c.name.StartsWith("Falco3DGen_Armature|", StringComparison.OrdinalIgnoreCase))
+                    c.name = c.name.Substring("Falco3DGen_Armature|".Length);
+                c.loopTime = shouldLoop;
+                c.lockRootRotation = true;
+                c.lockRootPositionXZ = true;
+                c.keepOriginalOrientation = true;
+                cleaned.Add(c);
             }
-            importer.clipAnimations = clips;
+            importer.clipAnimations = (cleaned.Count > 0 ? cleaned.ToArray() : clips);
         }
 
         private static bool EnsureTextureImportSettings(string texAssetPath, bool isNormal, bool isLinearMask)
