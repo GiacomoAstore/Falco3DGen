@@ -22,6 +22,8 @@ Remove-Item -Recurse -Force $templateProj -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path "$templateProj\Assets\Editor" | Out-Null
 New-Item -ItemType Directory -Force -Path "$templateProj\Logs" | Out-Null
 New-Item -ItemType Directory -Force -Path $outAbs | Out-Null
+# Keep a marker file so background tmp GC never prunes the empty report directory during Unity Pass 1
+Set-Content -Path (Join-Path $outAbs ".active") -Value "active" -Encoding Ascii
 
 Copy-Item (Join-Path $repoRoot "tests\unity\Falco3DGenAssetPostprocessor.cs") "$templateProj\Assets\Editor\Falco3DGenAssetPostprocessor.cs" -Force
 Copy-Item (Join-Path $repoRoot "tests\unity\FalcoPhaseGUnityVerifier.cs") "$templateProj\Assets\Editor\FalcoPhaseGUnityVerifier.cs" -Force
@@ -75,8 +77,11 @@ try {
             $pass2Log = Join-Path $runProj "Logs\pass2_${name}.log"
             $p2 = Start-Process -FilePath $UnityExe -ArgumentList "-batchmode -projectPath `"$runProj`" -executeMethod Falco3DGen.Editor.FalcoPhaseGUnityVerifier.RunSingle -quit -logFile `"$pass2Log`"" -PassThru -Wait
             if ($p2.ExitCode -ne 0) {
-                Copy-Item $pass2Log (Join-Path $outAbs "pass2_${name}.log") -Force -ErrorAction SilentlyContinue
-                Get-Content $pass2Log -Tail 60
+                New-Item -ItemType Directory -Force -Path $outAbs | Out-Null
+                if (Test-Path $pass2Log) {
+                    Copy-Item $pass2Log (Join-Path $outAbs "pass2_${name}.log") -Force -ErrorAction SilentlyContinue
+                    Get-Content $pass2Log -Tail 60
+                }
                 throw "Unity Pass 2 verify failed for '$name' with exit code $($p2.ExitCode)"
             }
 

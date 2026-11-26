@@ -113,6 +113,7 @@ const SCENARIO_EXPORT_NAMES = {
     tier3_ovoxel: "PhaseF_Tier3_OVoxel",
     missing_sidecar: "PhaseF_MissingSidecar",
     rebake_integrity_pass: "PhaseG0b_RobotMV_Pass",
+    g1_all_clips_rebake: "PhaseG1_AllClips_Check",
 };
 
 async function installToastObserver(client) {
@@ -277,7 +278,7 @@ async function main() {
             return { display: b ? getComputedStyle(b).display : 'missing', text: b ? b.textContent.trim() : '' };
         })()`);
 
-        if (scenario === "tier1" || scenario === "tier1_humanoid" || scenario === "missing_sidecar" || scenario === "rebake_integrity_pass") {
+        if (scenario === "tier1" || scenario === "tier1_humanoid" || scenario === "missing_sidecar" || scenario === "rebake_integrity_pass" || scenario === "g1_all_clips_rebake") {
             assert(bannerCheck.display === "none", `Expected #fault-inject-banner hidden in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
         } else {
             assert(bannerCheck.display !== "none", `Expected #fault-inject-banner visible in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
@@ -543,6 +544,101 @@ async function main() {
             }
             assert(!postToasts.some((t) => t.includes("Integrità rig non superata")), `Unexpected failure toast: ${JSON.stringify(postToasts)}`);
             console.log("SCENARIO_OK", { scenario, exportName, rig_integrity: unityManifest.rig_integrity, toasts: postToasts });
+        } else if (scenario === "g1_all_clips_rebake") {
+            const glbPathArg = args.glbPath || "/app/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb";
+            const glbUrlArg = args.glbUrl || "/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb";
+            const meta = await client.eval(`window.prepareMissingSidecarStudio(${JSON.stringify(glbPathArg)}, ${JSON.stringify(glbUrlArg)})`);
+            assert(meta, "prepareMissingSidecarStudio returned falsy");
+
+            // Verify defaults are `all_standard` without touching preset dropdowns; enable fingers & face checkboxes
+            const defaultState = await client.eval(`(() => {
+                window.__fLiteToasts = [];
+                const animSel = document.getElementById('anim-preset');
+                const studioSel = document.getElementById('studio-anim-preset');
+                const setCheck = (id, val) => {
+                    const el = document.getElementById(id);
+                    if (el && el.checked !== val) el.click();
+                };
+                setCheck('include-fingers-check', true);
+                setCheck('include-face-check', true);
+                return {
+                    animDefault: animSel ? animSel.value : null,
+                    studioDefault: studioSel ? studioSel.value : null,
+                };
+            })()`);
+            assert(defaultState.animDefault === "all_standard", `Expected #anim-preset default 'all_standard', got ${defaultState.animDefault}`);
+            assert(defaultState.studioDefault === "all_standard", `Expected #studio-anim-preset default 'all_standard', got ${defaultState.studioDefault}`);
+
+            await client.eval(`document.getElementById('rebake-anim-btn').click()`);
+            await delay(400);
+            const modalVisible = await client.eval(`getComputedStyle(document.getElementById('export-name-modal')).display !== 'none'`);
+            assert(modalVisible, "#export-name-modal did not open for #rebake-anim-btn");
+            await client.eval(`(() => {
+                const inp = document.getElementById('export-model-name-input');
+                inp.value = ${JSON.stringify(exportName)};
+                inp.dispatchEvent(new Event('input'));
+                document.getElementById('export-name-confirm-btn').click();
+            })()`);
+
+            const uManPath = path.join(expectedDir, "unity", `${exportName}_manifest.json`);
+            const bManPath = path.join(expectedDir, "blender", `${exportName}_manifest.json`);
+            let done = false;
+            for (let i = 0; i < 180; i++) {
+                const rbDisabled = await client.eval(`document.getElementById('rebake-anim-btn')?.disabled`);
+                if (fs.existsSync(uManPath) && fs.existsSync(bManPath) && !rbDisabled) {
+                    done = true;
+                    break;
+                }
+                await delay(1000);
+            }
+            assert(done, `Timed out waiting for G1 rebake manifests in exports/${exportName}`);
+
+            // Wait for <model-viewer> GLB load & #viewer-anim-switcher buttons (T-Pose + 8 clips = 9 buttons)
+            let viewerUi = null;
+            for (let i = 0; i < 30; i++) {
+                const st = await client.eval(`(() => {
+                    const mv = document.getElementById('main-3d-viewer');
+                    const btns = Array.from(document.querySelectorAll('#viewer-anim-switcher button')).map(b => b.textContent.trim());
+                    return {
+                        anims: mv && Array.isArray(mv.availableAnimations) ? mv.availableAnimations : [],
+                        buttons: btns,
+                    };
+                })()`);
+                if (st.anims.length === 8 && st.buttons.length === 9) {
+                    viewerUi = st;
+                    break;
+                }
+                await delay(500);
+            }
+            assert(viewerUi, "Timed out waiting for <model-viewer> 8 animations & 9 switcher buttons");
+
+            const unityManifest = JSON.parse(fs.readFileSync(uManPath, "utf8"));
+            const blenderManifest = JSON.parse(fs.readFileSync(bManPath, "utf8"));
+            const postToasts = await client.eval(`window.__fLiteToasts || []`);
+
+            for (const m of [unityManifest, blenderManifest]) {
+                assert(m.animation === "all_standard", `Expected animation='all_standard', got ${m.animation}`);
+                assert(Array.isArray(m.clips_baked) && m.clips_baked.length === 8, `Expected 8 clips_baked, got ${JSON.stringify(m.clips_baked)}`);
+                assert(Array.isArray(m.bones) && m.bones.length === 52, `Expected 52 bones, got ${m.bones?.length}`);
+                assert(Array.isArray(m.finger_bones) && m.finger_bones.length === 30, `Expected 30 finger_bones, got ${m.finger_bones?.length}`);
+                assert(Array.isArray(m.face_bones) && m.face_bones.length === 3, `Expected 3 face_bones, got ${m.face_bones?.length}`);
+                assert(Array.isArray(m.blendshapes) && m.blendshapes.length === 5, `Expected 5 blendshapes, got ${m.blendshapes?.length}`);
+                assert(m.rig_integrity && m.rig_integrity.passed === true, `Expected rig_integrity.passed=true, got ${JSON.stringify(m.rig_integrity)}`);
+            }
+            assert(!postToasts.some((t) => t.includes("Integrità rig non superata")), `Unexpected failure toast: ${JSON.stringify(postToasts)}`);
+            console.log("SCENARIO_OK", {
+                scenario,
+                exportName,
+                clips_baked: unityManifest.clips_baked,
+                viewerAnimsCount: viewerUi.anims.length,
+                switcherButtonsCount: viewerUi.buttons.length,
+                bones: unityManifest.bones.length,
+                finger_bones: unityManifest.finger_bones.length,
+                face_bones: unityManifest.face_bones.length,
+                blendshapes: unityManifest.blendshapes.length,
+                rig_integrity: unityManifest.rig_integrity,
+                toasts: postToasts,
+            });
         }
 
         assert(client.exceptions.length === 0, `JS exceptions detected: ${JSON.stringify(client.exceptions)}`);

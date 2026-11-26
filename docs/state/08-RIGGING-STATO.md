@@ -160,3 +160,20 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
    - **Homer (`PhaseG0b_Homer_Rig`, posa estrema forzata)**: `rig_integrity.passed=false` (`7` errori: `p99=8.08x`, `max=122.30x`, `3388` edge `>10x`, `head_arm_bleed=58%` pre-raffinamento / `15.89%` distale, `ankle_sep=2.54%`, `leg_split=42.93%`, `periph=6.5%`), `quality_gate_passed=false`, toast UI verificato.
    - **Cavaliere Single-View (`PhaseG0b_Knight_Rig`, pre-G2/G5)**: intercettati difetti reali pre-G2/G5 (`p99=1.87x`, `max=45.62x`, `86` edge `>10x`, `UpperArm` a `Y=+0.271` con `periph=4.54%`) — zero falsi verdi; bug schedulati in **G2+G3** e **G5**.
    - **Cavaliere Turnaround MV (`PhaseG0b_RobotMV_Pass`, Chrome `rebake_integrity_pass`)**: **`rig_integrity.passed=true`**, `errors=[]`, `p95=1.0569x`, `p99=1.2363x`, `max=7.2254x`, `edges_over_10x=0`, `head_arm_bleed=0%`, `ankle_sep=19.17%`, `leg_split=0%`, `periph=1.78%`.
+
+---
+
+## 10. Fase G1 — Integrità delle 8 Clip (`all_standard`) & Preservazione Re-Bake
+
+1. **Unificazione Default `all_standard` e Inoltro Flag Fase E**:
+   - Allineato il fallback/default da `"walk"` ad **`"all_standard"`** in `app.py` (`/api/rig_animate_export` e `/api/rebake_animation`), `index.html` (`rebakeAnimation()`), `rig_and_animate.py` (`run_rig_and_animate`) e `blender_rig_pipeline.py` (`--animation`).
+   - `/api/rebake_animation` inoltra `include_fingers`/`include_face_rig` e `--rebake_only` popola integralmente `finger_bones` (30), `face_bones` (3), `blendshapes` (5), `extra_bones` e `bounds` studio.
+2. **Verifica Catena Completa a 8 Clip (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`)**:
+
+| Stadio Pipeline | `fixture_canonical_tpose` (52 ossa, default `all_standard`) | Re-Bake `52 ossa` (`test_phase_g1` / Chrome `PhaseG1_AllClips_Check`) |
+| :--- | :--- | :--- |
+| **Blender `.blend` NLA** | **8 tracce** (`walk` sola attiva) | **8 tracce** (`walk` sola attiva) |
+| **GLB Animato (`animations`)** | **8 clip** (`bones=52`, `blendshapes=5`) | **8 clip** (`bones=52`, `finger=30`, `face=3`, `blendshapes=5`) |
+| **Manifest `{unity,blender}`** | **8** (`clips_baked`), `rig_integrity.passed=true` | **8** (`clips_baked`), `rig_integrity.passed=true` |
+| **Web UI (`<model-viewer>` + Switcher)** | N/A (unit) | **`8` animazioni + `9` bottoni switcher** (`Posa Base` + 8 clip) |
+| **Unity 6 (`6000.5.4f1` URP)** | Coperta in G0/G1 | **`clipCount=8`**, `mappedBones=52`, `ForearmTwist=16.33°` |

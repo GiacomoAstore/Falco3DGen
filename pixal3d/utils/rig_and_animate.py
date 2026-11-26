@@ -119,7 +119,7 @@ def run_rig_and_animate(
     exports_dir: Optional[str] = None,
     prefix: str = "falco3dgen_asset",
     rig_type: str = "auto",
-    animation: str = "walk",
+    animation: str = "all_standard",
     joints_data: Optional[Dict] = None,
     timeout: int = 180,
     force_humanoid: Optional[bool] = None,

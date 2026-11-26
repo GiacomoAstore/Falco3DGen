@@ -71,8 +71,8 @@ Tutte le esportazioni supportano sia l'export **statico senza scheletro/animazio
 6. **Fase D — Ossa Extra Umanoidi & Prop Meccanici Rigidi**:
    - Gli export Humanoid preservano tutte le ossa extra del `joints_graph` (verificato via Web UI + Unity 6 su rig 23 ossa -> `mappedHumanBones=22`, `totalTransforms=26`, twist max `15.29°`).
    - I prop meccanici (`prop_mechanical` / `mechanical_prop`) esportano verso Unity come `Generic` con pesi rigidi 100% (`nonRigidVertices=0 / 1200`).
-7. **Fase E — Mani 30 Ossa Non-Distruttive & Blendshapes Facciali**:
-   - Con `include_fingers=True` e `include_face_rig=True`, l'FBX imposta `use_mesh_modifiers=False` per preservare le shape key e il GLB abilita `export_morph=True`; verificato end-to-end in Unity 6 `6000.5.4f1` (`52` ossa Mecanim mappate + `5` blendshapes, `allPassed=true`).
+7. **Fase E + G1 — Mani 30 Ossa Non-Distruttive, Blendshapes Facciali & Preservazione Re-Bake**:
+   - Con `include_fingers=True` e `include_face_rig=True`, l'FBX imposta `use_mesh_modifiers=False` per preservare le shape key e il GLB abilita `export_morph=True`; tutti i percorsi (export manuale, 1-Click, `/api/rig_animate_export`, `/api/rebake_animation` e `--animation` default) utilizzano `all_standard` (**8 clip NLA**) e il ramo `--rebake_only` preserva integralmente `bones` (52), `finger_bones` (30), `face_bones` (3), `blendshapes` (5), `bounds` e `rig_integrity` (`clipCount=8`, `mappedBones=52`, `allPassed=true` in Unity 6 `6000.5.4f1`).
 
 ---
 

@@ -1215,7 +1215,7 @@ async def api_rig_animate_export(request: Request):
         else:
             rig_type = "auto"
 
-    animation = payload.get("animation", "walk")
+    animation = payload.get("animation") or "all_standard"
     anim_params = payload.get("anim_params", None)
     joints_graph = payload.get("joints_graph", None)
     template_type = payload.get("template_type", None)
@@ -1320,7 +1320,7 @@ async def api_rebake_animation(request: Request):
         return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
 
     glb_ref = payload.get("glb_path") or ""
-    animation = payload.get("animation", "walk")
+    animation = payload.get("animation") or "all_standard"
     anim_params = payload.get("anim_params", {})
     force_humanoid = payload.get("force_humanoid", None)
     rig_type = payload.get("rig_type")
@@ -1328,6 +1328,8 @@ async def api_rebake_animation(request: Request):
         rig_type = "prop" if force_humanoid is False else "humanoid"
     template_type = payload.get("template_type")
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
+    include_fingers = bool(payload.get("include_fingers", False))
+    include_face_rig = bool(payload.get("include_face_rig", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
     if raw_model_name is not None:
         clean_name = sanitize_model_name(raw_model_name, fallback="")
@@ -1357,6 +1359,8 @@ async def api_rebake_animation(request: Request):
                 anim_params=anim_params,
                 template_type=template_type,
                 use_procedural_fallback=use_procedural_fallback,
+                include_fingers=include_fingers,
+                include_face_rig=include_face_rig,
                 rebake_only=True,
                 model_name=raw_model_name,
             )

@@ -63,7 +63,7 @@ def parse_args():
     parser.add_argument("--prefix", default="falco3dgen_asset", help="Output filename prefix")
     parser.add_argument("--rig_type", choices=RIG_TYPES, default="humanoid", help="Armature preset")
     parser.add_argument("--template_type", default=None, help="Optional skeleton template type (e.g. mechanical_prop, quadruped)")
-    parser.add_argument("--animation", choices=ANIMATION_PRESETS, default="walk", help="Animation preset")
+    parser.add_argument("--animation", choices=ANIMATION_PRESETS, default="all_standard", help="Animation preset")
     parser.add_argument("--joints_json", default=None, help="Optional path to computed 3D joints/graph JSON")
     parser.add_argument("--anim_speed", type=float, default=1.0, help="Animation speed multiplier")
     parser.add_argument("--torso_dynamics", type=float, default=1.0, help="Torso & spine counter-rotation dynamics")
@@ -3107,21 +3107,40 @@ def main():
                 rig_integrity = compute_rig_deformation_integrity(
                     mesh_obj, arm_obj, bounds, rig_type=args.rig_type
                 )
+                bone_names_list = [b.name for b in arm_obj.data.bones]
+                face_set = {"Jaw", "LeftEye", "RightEye"}
+                finger_kws = ("Thumb", "Index", "Middle", "Ring", "Little")
+                finger_bones_list = [bn for bn in bone_names_list if any(kw in bn for kw in finger_kws)]
+                face_bones_list = [bn for bn in bone_names_list if bn in face_set]
+                extra_bones_list = [bn for bn in bone_names_list if bn not in MECANIM_REQUIRED_SET] if args.rig_type == "humanoid" else []
+                blendshapes_list = (
+                    [kb.name for kb in mesh_obj.data.shape_keys.key_blocks[1:]]
+                    if (getattr(mesh_obj.data, "shape_keys", None) and len(mesh_obj.data.shape_keys.key_blocks) > 1)
+                    else []
+                )
                 manifest = {
                     "blender_version": bpy.app.version_string,
                     "rig_type": args.rig_type,
+                    "has_skeleton": True,
+                    "has_animation": args.animation != "none",
                     "animation": args.animation,
                     "animation_source": anim_meta.get("animation_source", "mocap_bvh"),
                     "clips_baked": anim_meta.get("clips_baked", [args.animation]),
+                    "mocap_license": anim_meta.get("license"),
                     "anim_params": anim_params,
                     "rebake_only": True,
                     "vertex_count": len(mesh_obj.data.vertices),
-                    "bones": [b.name for b in arm_obj.data.bones],
+                    "weighted_vertices": len(mesh_obj.data.vertices),
+                    "finger_bones": finger_bones_list,
+                    "face_bones": face_bones_list,
+                    "blendshapes": blendshapes_list,
+                    "bones": bone_names_list,
+                    "extra_bones": extra_bones_list,
                     "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
                     "rig_integrity": rig_integrity,
                 }
                 glb_out, fbx_out, blend_out, manifest_out = export_outputs(
-                    arm_obj, mesh_obj, args.output_dir, args.prefix, manifest
+                    arm_obj, mesh_obj, args.output_dir, args.prefix, manifest, bounds=bounds
                 )
                 print(f"[Falco3DGen Blender Fast Rebake] Exported GLB: {glb_out}")
                 print(f"[Falco3DGen Blender Fast Rebake] Exported Unity FBX: {fbx_out}")

@@ -5,6 +5,19 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase G1: Integrità delle 8 Clip (`all_standard`), Preservazione 52 Ossa/Blendshapes in Re-Bake & Verifica Unity 6 - 2026-11-26
+### Aggiunto & Corretto
+- **Default `all_standard` Unificati (`app.py`, `index.html`, `pixal3d/utils/rig_and_animate.py`, `pixal3d/utils/blender_rig_pipeline.py`)**:
+  - Sostituito il default/fallback `"walk"` con `"all_standard"` su `/api/rig_animate_export`, `/api/rebake_animation`, `rebakeAnimation()` in `index.html`, `run_rig_and_animate()` e `--animation` in `blender_rig_pipeline.py`.
+  - `/api/rebake_animation` e `rebakeAnimation()` inoltrano `include_fingers` e `include_face_rig`; il ramo `rebake_only` preserva `bones`, `finger_bones`, `face_bones`, `extra_bones`, `blendshapes`, `mocap_license` e `bounds` studio in `export_outputs()`.
+  - Aggiunta guardia `.active` in `tests/test_phase_g0_unity_metrics.ps1` affinché il daemon GC `/app/tmp` non rimuova la directory vuota dei report durante il Pass 1 Unity.
+- **Test & Verifiche E2E (`tests/test_phase_g1_clip_integrity.py`, `tests/test_phase_f_lite_chrome_e2e.js`)**:
+  - **`13/13` unit test verdi** in `falco3d-pipeline` (`41.299s`), inclusa la catena end-to-end default `all_standard` + `--rebake_only` su 52 ossa + 5 blendshapes (`8` clip in `.glb`, `8` tracce NLA in `.blend`).
+  - **Chrome Web UI E2E (`g1_all_clips_rebake`)**: verificati i selettori di default su `all_standard`, `8` clip su `<model-viewer>`, `9` bottoni su `#viewer-anim-switcher`, `52` ossa + `30` finger + `3` face + `5` blendshapes e `rig_integrity.passed=true` (`0` errori console).
+  - **Unity 6 (`6000.5.4f1` URP)**: `OK PhaseG1_AllClips_Check` con `mapped=52`, **`clips=8`**, `ForearmTwist=16.33° (delta=11.29°)`, `HandDownUp=0.25°`.
+
+---
+
 ## [Unreleased] - Fase G0b: Gate Hard-Fail Integrità Rig & Deformazione Animata, Trasparenza `force_humanoid` - 2026-11-26
 ### Aggiunto & Corretto
 - **Gate Post-Skinning/Animazione `compute_rig_deformation_integrity()` (`pixal3d/utils/blender_rig_pipeline.py`)**:

@@ -4547,9 +4547,11 @@
             }
             const rigType = document.getElementById('rig-type')?.value || 'humanoid';
             const resolvedType = activeSkeletonGraph?.rig_type === 'generic' || rigType === 'manual' ? 'generic' : (rigType === 'prop' ? 'prop' : 'humanoid');
-            const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'walk';
+            const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'all_standard';
             const animParams = getAnimationParams();
             const useProcFallback = Boolean(document.getElementById('procedural-fallback-check')?.checked);
+            const includeFingers = Boolean(document.getElementById('include-fingers-check')?.checked ?? false);
+            const includeFaceRig = Boolean(document.getElementById('include-face-check')?.checked ?? false);
             const rebakeBtn = document.getElementById('rebake-anim-btn');
             if (rebakeBtn) rebakeBtn.disabled = true;
             showLoading();
@@ -4565,7 +4567,9 @@
                         anim_params: animParams,
                         rig_type: resolvedType,
                         template_type: activeSkeletonGraph?.template_type || undefined,
-                        use_procedural_fallback: useProcFallback
+                        use_procedural_fallback: useProcFallback,
+                        include_fingers: includeFingers,
+                        include_face_rig: includeFaceRig
                     })
                 });
                 const data = await resp.json();
@@ -4577,6 +4581,7 @@
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 const dt = ((performance.now() - t0) / 1000).toFixed(1);
+                const clipsN = (data.manifest?.clips_baked || []).length;
                 const rigInt = data.rig_integrity || data.manifest?.rig_integrity;
                 if (rigInt && rigInt.passed === false) {
                     const errs = Array.isArray(rigInt.errors) && rigInt.errors.length
@@ -4584,7 +4589,10 @@
                         : 'deformazione anomala';
                     showToast(`⚠️ Re-bake completato in ${dt}s ma integrità rig non superata (${errs})`);
                 } else {
-                    showToast(`Animazione '${animation}' ricalcolata in ${dt}s!`);
+                    const msg = animation === 'all_standard' && clipsN > 0
+                        ? `Tutte le ${clipsN} animazioni NLA ricalcolate in ${dt}s!`
+                        : `Animazione '${animation}' ricalcolata in ${dt}s!`;
+                    showToast(msg);
                 }
             } catch (err) {
                 console.error(err);
