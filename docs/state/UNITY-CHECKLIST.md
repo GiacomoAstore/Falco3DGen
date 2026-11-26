@@ -46,7 +46,7 @@ Suite automatizzata eseguita con `unity run` (`FalcoImportVerifier.RunVerificati
 - **Confronto A/B `F1_ON` vs `F1_OFF` su `maxForearmTwistDeg` (Unity 6 `6000.5.4f1`, Homer `250k`, 52 ossa, `walk` 24 campioni)**:
   - Con `F1_ON` (`208,060` vtx, `231,123` tri): `maxForearmTwistDeg = 0.0839°` (`L=0.0404°`, `R=0.0839°`, `maxShoulderDeltaDeg=27.43°`, `maxHipsBounceM=0.0228m`).
   - Con `F1_OFF` (`222,570` vtx, `237,090` tri): `maxForearmTwistDeg = 0.0853°` (`L=0.0419°`, `R=0.0853°`, `maxShoulderDeltaDeg=27.42°`, `maxHipsBounceM=0.0229m`).
-  - Scarto **`Δ = 0.0014°`**: conferma che il picco `48.69°` osservato sul singolo export `PhaseF_F1_Unity_Humanoid` è proprietà del rig/posa asimmetrica del modello generato e del retargeting Humanoid, non un effetto introdotto dalla sanitizzazione F1.
+  - Scarto **`Δ = 0.0014°`**: conferma che il picco `48.69°` osservato sul singolo export `PhaseF_F1_Unity_Humanoid` non è attribuibile alla sanitizzazione F1; causa non determinata, da indagare nella Fase G.
 
 ### Prova Clip Humanoid Applicata in Unity 6 (`6000.5.4f1`) — Twist, Spalle, Anche, Dita & Volto (Fase E)
 
