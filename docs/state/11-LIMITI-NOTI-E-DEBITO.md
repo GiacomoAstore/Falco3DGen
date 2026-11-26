@@ -1,5 +1,5 @@
 # 11. Limiti Noti, Debito Tecnico e Rischi di Sistema
-**Data Snapshot**: 19 Novembre 2026 | **Branch**: `main`
+**Data Snapshot**: 26 Novembre 2026 | **Branch**: `main`
 
 ---
 
@@ -12,7 +12,7 @@
 - **Stato**: **RISOLTO (Fasi 2 & 4)** — Sostituito il fallback euclideo con `assign_defensive_geodesic_weights` agnostico ai nomi delle ossa, saldatura preventiva dei vertici coincidenti (`weld_inv`), barriere mediali/bilaterali e copertura garantita del `100%` dei vertici (`weighted_verts < len(verts)` in `skin_mesh_to_armature`).
 
 ### Bug 3: Accumulo Incontrollato di Cache su Disco, Export/Clip Residui e Repository Appesantito
-- **Stato**: **RISOLTO (Aggiornato 19 Novembre 2026)** tramite `purge_system_cache()` in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) (scope `"all"` per `tmp/`, `exports/`, clip runtime `.bvh`/`index.json` in `assets/mocap/` e VRAM GPU), pulsanti UI `#btn-clear-cache` (*Pulisci File*) e `#btn-clean-gallery` (*Pulisci Tutti i File*), endpoint `GET /api/samples` zero-404 e rimozione da Git (`.gitignore`) di tutti i PNG demo, screenshot, artefatti di test e clip `.bvh` autorigeneranti (nel repository restano tracciati esclusivamente codice, configurazioni, documenti e i 3 HDRI `.exr` richiesti a runtime).
+- **Stato**: **RISOLTO (Aggiornato 19–26 Novembre 2026)** tramite `purge_system_cache()` in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) (scope `"all"` per `tmp/`, `exports/`, clip runtime `.bvh`/`index.json` in `assets/mocap/` e VRAM GPU), pulsanti UI `#btn-clear-cache` (*Pulisci File*) e `#btn-clean-gallery` (*Pulisci Tutti i File*), endpoint `GET /api/samples` zero-404, rimozione da Git (`.gitignore`) di tutti gli artefatti runtime/test e automazione GC/quota su `/app/tmp` (vedi Bug 13).
 
 ### Bug 4: Roll L/R Asimmetrici e Gomiti A-Pose in Retargeting
 - **Stato**: **RISOLTO (Fasi 2 & 3)** — Roll deterministico specchiato in `_compute_stable_roll_target`, trasferimento rest-pose compensato in `mocap_retargeter.py` e propagazione gerarchica degli angoli relativi di gomito e polso.
@@ -21,26 +21,33 @@
 - **Stato**: **RISOLTO (19 Novembre 2026)** — Proiezione sparsa diretta sulle sole coordinate attive (`sparse_coords` in `ProjGrid`/`ProjGridMV`/`DinoV3ProjFeatureExtractor` — calo picco da ~14.5 GB a ~0.4 GB), cache `_LAST_DINO_EXTRACTION` indicizzata via `hashlib.blake2b` dei byte immagine con pulizia garantita nel blocco `finally:` di `run()` e auto-matting preventivo (`_needs_background_matting`) su immagini non scontornate.
 
 ### Bug 6: Perdita Qualità PBR, Shift sRGB, Perdita AO & Tangenti in `.blend` / `.fbx` / Unity 6
-- **Stato**: **RISOLTO (19–26 Novembre 2026)** — `extract_glb_api(..., extension_webp=False)` per PNG lossless; `prepare_pbr_materials_for_export` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) esporta PNG 4096×4096 **bit-exact** tramite `img.save()` diretto su `_albedo` (`max_diff = 0.0`), estrae `Material_0_ao.png` preservandola su `.glb` (`glTF Material Output`), `.blend` (`Falco3DGen_AO_Multiply`) e `exports/<prefix>_textures/`, applica `mesh.transform(Matrix...)` per non corrompere le split normals e abilita `use_tspace=True` / `mesh_smooth_type="FACE"` su FBX ed `export_tangents=True` su GLB. Lato Unity 6 URP, `Falco3DGenAssetPostprocessor.cs` imposta `maxTextureSize=4096`, `anisoLevel=8`, `importTangents=Import` e collega `_OcclusionMap` (verificato `allPassed=true` in `6000.5.4f1`).
+- **Stato**: **RISOLTO (19–26 Novembre 2026)** — `extract_glb_api(..., extension_webp=False)` per PNG lossless; `prepare_pbr_materials_for_export` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) esporta PNG 4096×4096 **bit-exact** tramite `img.save()` diretto su `_albedo` (`max_diff = 0.0`), estrae `Material_0_ao.png` preservandola su `.glb` (`glTF Material Output`), `.blend` (`Falco3DGen_AO_Multiply`) e `exports/<nome>/{unity,blender}/*_textures/`, applica `mesh.transform(Matrix...)` per non corrompere le split normals e abilita `use_tspace=True` / `mesh_smooth_type="FACE"` su FBX ed `export_tangents=True` su GLB. Lato Unity 6 URP, `Falco3DGenAssetPostprocessor.cs` imposta `maxTextureSize=4096`, `anisoLevel=8`, `importTangents=Import` e collega `_OcclusionMap` (verificato `allPassed=true` in `6000.5.4f1`).
 
 ### Bug 7: Fallback Silenzioso a `prop` (2 ossa) su Umanoide Forzato & Mapping `HumanTrait.BoneName` in Unity 6
-- **Stato**: **RISOLTO (19 Novembre 2026)** — Override esplicito `rig_type="humanoid"` ricostruisce sempre le 19 ossa Mecanim in `rig_and_animate.py` / `blender_rig_pipeline.py`; in `Falco3DGenAssetPostprocessor.cs` la mappatura usa `UnityEngine.HumanTrait.BoneName` (senza spazi) + pulizia `"(Clone)"` tramite `SerializedObject`. Verificato in Unity `6000.5.4f1` URP (`allPassed=true`, `count=3`).
+- **Stato**: **RISOLTO (19 Novembre 2026)** — Override esplicito `rig_type="humanoid"` ricostruisce sempre le ossa Mecanim in `rig_and_animate.py` / `blender_rig_pipeline.py`; in `Falco3DGenAssetPostprocessor.cs` la mappatura usa `UnityEngine.HumanTrait.BoneName` (senza spazi) + pulizia `"(Clone)"` tramite `SerializedObject`. Verificato in Unity `6000.5.4f1` URP (`allPassed=true`).
 
-### Bug 8: Dita Fuse / Manopola su Umanoidi (Paddle Hands) & Limiti del Grafting Procedurale
-- **Stato**: **ANALIZZATO & DISATTIVATO DI DEFAULT (19 Novembre 2026)** — Le mesh volumetriche generate via AI (Marching Cubes a risoluzione standard) producono estremità a manopola ("paddle hands") per via della griglia di campionamento neurale. È stato sperimentato un modulo di innesto procedurale BMesh (`hand_generator.py` / `hand_grafting.py`), ma la sintesi geometrica a base di prismi e anelli estrusi risulta troppo rigida, sproporzionata e visivamente stridente rispetto al corpo organico dello sculpt neurale (generando un effetto "mano robotica a rastrello").
-- **Soluzione adottata**: il flag `--refine_hands` (`#refine-hands-check`) e l'endpoint `POST /api/rig_animate_export` ([app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py)) sono allineati su **OFF (`False`) di default** su tutti e 4 i livelli (UI HTML, API FastAPI, `rig_and_animate.py`, `blender_rig_pipeline.py`), preservando la mesh nativa integra e le proporzioni originali (verificato in Fase A sia da UI Chrome che da API con chiave `refine_hands` omessa -> `hand_refinement.enabled=false`). La separazione non distruttiva delle dita tramite rig scheletrico dedicato sarà affrontata in Fase E. Aggiunta piena compatibilità con Blender 5.2.3 LTS per le slotted actions durante il mocap retargeting.
+### Bug 8: Dita Fuse / Manopola su Umanoidi (Paddle Hands) & Rimozione del Grafting Distruttivo
+- **Stato**: **RISOLTO (26 Novembre 2026 — Fase E + Rimozione `pixal3d/anatomy/` & `refine_hands`)** — Il vecchio approccio di grafting geometrico distruttivo (`pixal3d/anatomy/` e il vecchio flag/controllo `refine_hands`) è stato **completamente rimosso** dal codebase, dalla UI e dalle API.
+- **Soluzione adottata**: introdotto [hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py) che costruisce in modo **non distruttivo** (zero modifiche alla topologia/vertici della mesh originale) **30 ossa dita Mecanim** (`Thumb`/`Index`/`Middle`/`Ring`/`Little` × 3 falangi × L/R) adattate al volume reale della mano + **3 ossa facciali** (`Jaw`, `LeftEye`, `RightEye`) + **5 blendshapes** (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), controllabili tramite i toggle UI `#include-fingers-check` e `#include-face-check`. Verificato end-to-end in Chrome (`PHASE_E_CHROME_E2E_OK`, `178,964` vertici invariati, `0` errori console) e in **Unity 6 `6000.5.4f1`** (`FalcoPhaseEHumanoidVerifier`: `allPassed=true`, `mappedHumanBones=52`, `blendShapeCount=5`). Mantenuta piena compatibilità con Blender 5.2.3 LTS per le slotted actions durante il mocap retargeting.
 
 ### Bug 9: Saturazione VRAM (16.00/16.30 GB) in `LOW_VRAM=0`, Cap `1024`/`NAF 512` e Protezione Concorrenza GPU
-- **Stato**: **RISOLTO (26 Novembre 2026)** — `LOW_VRAM=1` safe-by-default (`--no_low_vram` opzionale) e `GpuExecutionGate(max_concurrent=1)` (`pixal3d/utils/gpu_semaphore.py`) con protezione `409 Busy` su `/api/clean_cache`. Su GPU `>= 12 GB` (RTX 5070 Ti `15.89 GB`), la UI ripristina **`1536`** di default e `_run_naf_upsample()` esegue **`NAF 1024` in `torch.bfloat16`** (~2.14 GiB invece di 4.29 GiB fp32) con offload CPU immediato (`cap 512` solo sotto `< 12 GB` o fallback OOM). Verificato end-to-end su Chrome con `02_stormtrooper_movie.jpg` a `1536` (`1.40 it/s` su texture SLat, nessun OOM) e baker 4K `to_glb_aaa`.
+- **Stato**: **RISOLTO (26 Novembre 2026)** — `LOW_VRAM=1` safe-by-default (`--no_low_vram` opzionale) e `GpuExecutionGate(max_concurrent=1)` ([gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/gpu_semaphore.py)) con protezione `409 Busy` su `/api/clean_cache`. Su GPU `>= 12 GB` (RTX 5070 Ti `15.89 GB`), la UI imposta **`1536`** di default e `_run_naf_upsample()` esegue **`NAF 1024` in `torch.bfloat16`** (~2.14 GiB invece di 4.29 GiB fp32) con offload CPU immediato (`cap 512` solo sotto `< 12 GB` o fallback OOM). Verificato end-to-end su Chrome con `02_stormtrooper_movie.jpg` a `1536` (`1.40 it/s` su texture SLat, nessun OOM) e baker 4K `to_glb_aaa`.
 
 ### Bug 10: Lentezza Caricamento Bind Mount (`14s–52s`) & OOM Linux Consecutivo (`exitCode=137`) su Container `15.16 GiB`
 - **Stato**: **RISOLTO (19 Novembre 2026)** — Introdotto `FastCache` atomico pre-cast in `/var/cache/falco3dgen_fast` su volume Docker nativo Linux (`falco3d_fastcache`), portando i tempi di load a **0.4s–4.1s (`HIT`)** con identità bit-esatta (`max_diff=0.0`, preservazione `complex64` `rope_phases`). Isolata inoltre la causa dell'OOM sulle generazioni consecutive (frammentazione arena `glibc ptmalloc2` fino a `10.39 GiB` `Pss_Anon`, zero leak di tensori PyTorch) e risolta con `MALLOC_ARENA_MAX=2`, `MALLOC_MMAP_THRESHOLD_=131072`, `MALLOC_TRIM_THRESHOLD_=131072` e `_release_host_ram()` (`malloc_trim(0)`). Verificato su doppia run consecutiva in Chrome senza riavvio container (`RestartCount=0`, `RssAnon` stabile a `6.05 GiB`).
 
 ### Bug 11: Degrado Geometrico "Melted" con Campionatore `AB2` & Bug Multi-View `extra_images`
-- **Stato**: **RISOLTO (19 Novembre 2026)** — L'integratore multi-step `AB2` del 2° ordine causava overshoot numerico e deriva fuori manifold sullo schedule crescente `rescale_t=5.0/3.0` (`CFG=7.5`); ripristinato `FlowEulerGuidanceIntervalSampler` come default in **`euler_aaa` (18 step)** con redirect dei preset legacy `ab2`/`ab2_fast` in `_apply_solver_mode()`. Corretto inoltre `generate_3d` in `app.py` per rispettare `extra_images` quando `views_metadata` omette `path` ed eseguita verifica E2E Multi-View su `assets/villa/` (`0` errori console).
+- **Stato**: **RISOLTO (19–26 Novembre 2026)** — L'integratore multi-step `AB2` del 2° ordine causava overshoot numerico e deriva fuori manifold sullo schedule crescente `rescale_t=5.0/3.0` (`CFG=7.5`); le classi morte `FlowAB2*` / `_samplers_ab2` sono state **rimosse definitivamente** dal codice nella pulizia del 26 Novembre 2026. Resta attivo `FlowEulerGuidanceIntervalSampler` come solutore canonico (`euler_aaa` 18 step default, `euler` 12 step, `euler_ultra` 24 step) con solo redirect di compatibilità sulle stringhe legacy `"ab2"`/`"ab2_fast"` in `_apply_solver_mode()`. Corretto inoltre `generate_3d` in `app.py` per rispettare `extra_images` quando `views_metadata` omette `path`.
 
 ### Bug 12: Coerenza Multi-View (Inversione Azimut 90°/270°, Pesi `pipeline_mv.json` Mancanti, Trap `Hips` alle Caviglie & Export Singola Clip)
 - **Stato**: **RISOLTO (26 Novembre 2026)** — Corretta l'inversione azimut 180° Sinistra/Destra (`Left=90°`, `Right=270°` in `index.html`, `app.py`, `multiview_synthesizer.py`), caricate le 4 reti ufficiali multi-vista da `pipeline_mv.json` (`*_mv`) in `_get_or_create_mv_pipeline()` con `visibility_beta=0.0` (distribuzione uniforme di training), introdotta `normalize_multiview_rgba_views()` in singolo passaggio con rimozione righelli/speck e allineamento verticale Z tra le viste; risolti inoltre `_find_crotch_z` (banda `0.36..0.58*h`), `normalized_facing_axis="-Y"` per ossa facciali, export `all_standard` completo a 8 clip anche in procedurale/Blender `.blend`/Unity e `#viewer-anim-switcher` con `Posa Base (T-Pose)`. Verificato su Chrome E2E (`MV_ROBOT_8CLIPS_CHROME_E2E_OK`, 259k vtx, 52 ossa, 8 clip) e Unity 6 `6000.5.4f1` (`allPassed=true`, `clipCount=8`).
+
+### Bug 13: Saturazione dello Storage Temporaneo (`/app/tmp` e `/tmp/gradio`)
+- **Stato**: **RISOLTO (26 Novembre 2026)** — Rimosso l'accumulo incontrollato di file temporanei e cartelle orfane di lavoro su disco tramite quattro livelli coordinati:
+  1. **Rimozione immediata `work_dir` in `finally:`**: [app.py:1192](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L1192) (`tmp/rig_*`) e [app.py:1291](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L1291) (`tmp/rebake_*`) eliminano la directory di lavoro appena l'export/re-bake termina (anche in caso di eccezione).
+  2. **Modulo GC & Quota Disco ([tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py))**: TTL automatico di **`1800s` (30 minuti)** (`FALCO_TMP_MAX_AGE_SEC`), quota LRU di **`1024 MB`** (`FALCO_TMP_MAX_MB`) con isteresi **`85%`** (`target_ratio=0.85`), finestra di protezione file recenti **`180s`** (`FALCO_TMP_PROTECT_RECENT_SEC`) + `ActivePathRegistry` per non toccare mai input/output di job in corso, sweep automatico anche su `/tmp/gradio` e fix del bug `st_mtime` sulle directory vuote (`prune_empty_dirs()` bottom-up).
+  3. **Demone Periodico & Startup Sweep**: thread demone `falco3d-tmp-gc` avviato in [app.py:2284](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L2284) con sweep immediato allo startup e ciclo periodico ogni **`300s`** (`FALCO_TMP_GC_INTERVAL_SEC`).
+  4. **Verifica Misurata**: `10/10` unit test PASS in [test_tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/test_tmp_storage_gc.py); in ambiente Docker `falco3d-pipeline`, l'occupazione di `/app/tmp` è scesa da **`2,683.32 MB`** -> **`875.3 MB`** allo startup -> **`403.74 MB`** dopo il test Chrome E2E Fase E (`PHASE_E_CHROME_E2E_OK`) con **`0`** nuove cartelle `rig_*` residue.
 
 ---
 
@@ -48,68 +55,61 @@
 
 0. **Ambito d'Uso di `✨ Viste 360° AI (Beta)` (`Zero123++ v1.2`)**:
    - Verificato funzionante end-to-end in Chrome (`39.33s` su RTX 5070 Ti), ma le viste laterali sintetiche (`320×320`) in fusione equa multi-vista sono indicate principalmente per soggetti su viste studio frontali piatte; su fotografie reali angolate o in forte controluce è preferibile la generazione **Singola Vista (`euler_aaa`)** o il caricamento di **4 foto reali** negli slot prospettici.
-
 1. **Influenza di Basamenti / Drappeggi sui Giunti e sul Router `auto`**:
-   - Su soggetti generati sopra un piedistallo o base solida (es. drappeggio blu sotto i piedi di Spider-Man `2536cc6f`, piedistallo Stormtrooper), il router automatico `auto` può classificare il modello come `prop` oppure accorciare la stima dei giunti gamba/bacino (`Hips` spostato verso il basso). La selezione manuale `Umanoide` (`#rig-type = humanoid`) costruisce regolarmente tutte e 19 le ossa Mecanim e supera l'importazione Unity (`avatarValid=true, avatarIsHuman=true`).
+   - Su soggetti generati sopra un piedistallo o base solida (es. drappeggio blu sotto i piedi di Spider-Man `2536cc6f`, piedistallo Stormtrooper), il router automatico `auto` può classificare il modello come `prop` oppure accorciare la stima dei giunti gamba/bacino (`Hips` spostato verso il basso). La selezione manuale `Umanoide` (`#rig-type = humanoid`) costruisce regolarmente tutte le ossa Mecanim e supera l'importazione Unity (`avatarValid=true, avatarIsHuman=true`).
    - Sugli arti aderenti al torace nella foto di partenza (es. Spider-Man `2536cc6f`), l'animazione `walk` mostra una lieve pinzatura locale sull'avambraccio destro vicino al busto; su personaggi cartoon con scarpe grandi sporgenti (es. Homer Simpson) la modalità `auto` dello Studio può suggerire `quadruped` finché l'utente non seleziona `humanoid`.
-2. **Verifica Unity Editor & Blender Studio**:
-   - **VERIFICATO (19 Novembre 2026)**: validazione completata in **Unity 6 (`6000.5.4f1` URP)** (`unity_verify_report.json` — `allPassed=true`, `count=3` su statico, umanoide 19 ossa/8 clip e `Generic` non-umanoide 17 ossa/4 clip) e **Blender 5.2.3 LTS** (`tmp/blender_pbr_verify_report.json`). Vedere [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
-3. **UniRig (Proposta Post-Fase 4 — Fuori Perimetro)**:
+2. **Invarianza Metamorfica Parziale (`tests/test_metamorphic.py`)**:
+   - Rieseguito il 26 Novembre 2026 in Docker `falco3d-pipeline` dopo la correzione degli import verso `pixal3d`: **Scaling (`0.0% H`)** e **Yaw (`1.835% H`)** superano i test, mentre **Mirror (`40.489 mm`)** e **Vertex Noise (`5.371% H`)** falliscono ancora la soglia stretta. Registrato come debito di ricalibrazione opzionale post-Fase F.
+3. **Verifica Unity Editor & Blender Studio**:
+   - **VERIFICATO (19–26 Novembre 2026)**: validazione completata in **Unity 6 (`6000.5.4f1` URP)** (`allPassed=true` su statico 4K PBR+AO, umanoide 19/22/52 ossa + 5 blendshapes, `Generic` creature/meccanico e Multi-View 8 clip) e **Blender 5.2.3 LTS**. Vedere [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
+4. **UniRig (Proposta Post-Fase 4 — Fuori Perimetro)**:
    - Valutabile come suggeritore opzionale su GPU per creature atipiche in coda all'editor manuale (richiede VRAM dedicata e verifica licenze).
-4. **Licenze Modelli Neurali (`DINOv3` & `RMBG-2.0` — Invariati)**:
-   - La pipeline neurale mantiene le licenze non commerciali originarie dei pesi di terze parti.
-5. **Ollama Clip Selector (Proposta Post-Fase 3 — Fuori Perimetro)**:
+5. **Licenze Modelli Neurali (`DINOv3` & `RMBG-2.0` — Invariati)**:
+   - La pipeline neurale mantiene le licenze non commerciali originarie dei pesi di terze parti (non bloccanti per uso personale locale, vincolanti per eventuale utilizzo commerciale).
+6. **Ollama Clip Selector (Proposta Post-Fase 3 — Fuori Perimetro)**:
    - Traduzione semantica da prompt utente a clip mocap lasciata fuori perimetro.
 
 ---
 
-## 2. Valori Hardcoded Critici nel Codice (Storico)
+## 2. Valori Hardcoded Critici nel Codice
 
 | File e Riga | Valore Hardcoded | Significato / Scopo | Rischio / Impatto Tecnico |
 | :--- | :--- | :--- | :--- |
-| [blender_rig_pipeline.py:163-166](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L163) | `shoulder_x = 0.11*h .. 0.20*h`<br>`hand_z = 0.52*h`, `hand_y = 0.0` | Proporzioni fisse dell'arto superiore | Assume che la mano si trovi sempre ad altezza bacino ($0.52 H$) e a $Y=0$. Fallisce se il braccio è sollevato o proteso in avanti. |
-| [blender_rig_pipeline.py:203-211](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L203) | `Hips: 0.50*h`, `Spine: 0.56*h`<br>`Chest: 0.67*h`, `Neck: 0.77*h`, `Head: 0.82*h` | Quote Z della colonna vertebrale | Calcolate come frazioni percentuali fisse dell'altezza totale. Su personaggi nani, cartoon o con gambe corte, `Hips` viene posizionato a metà busto. |
-| [Falco3DGen/rigging/config.py:18](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/rigging/config.py#L18) | `VOXEL_GRID_RESOLUTION = 44` | Dimensione griglia volumetrica EDT | Griglia fissa $44^3$. Su dettagli fini (dita, orecchie sottili) la risoluzione è insufficiente e produce collasso del curve skeleton. |
-| [app.py:512-520](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L512) | `os.path.join(TMP_DIR, glb_ref)` | Risoluzione percorso file GLB | Concatenazione diretta di parametri utente senza verifica di path traversal (vedi sezione Sicurezza). |
-| [index.html:59](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html#L59) | `width: 380px;` | Larghezza fissa della sidebar | Nessuna media query per schermi tablet o schermi verticali. |
+| [blender_rig_pipeline.py:651-653](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L651-L653) | `shoulder_x = 0.11*h .. 0.20*h`<br>`hand_z = 0.52*h` | Euristica di stima pose braccio (`_estimate_arm_pose`) | Utilizzata **solo come fallback** quando `joints_json` / `joints_dict` dal motore v2 è assente. Su pose non canoniche il percorso primario usa sempre i joint stimati/editati. |
+| [blender_rig_pipeline.py:702-741](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L702-L741) | `Hips: 0.50*h` (e quote colonna di fallback) | Costruzione armatura umanoide (`build_humanoid_armature`) | Quote fisse attivate **solo in fallback** quando manca `joints_json`. Se chiamato senza joint v2 su personaggi con gambe corte, `Hips` rischia uno spostamento verticale. |
+| [pixal3d/rigging/config.py:7,20](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/config.py#L7) | `decimation_target = 5000`<br>`sdf_delta = 0.012` | Budget triangoli per geodetiche v2 e margine interno SDF | Valori fissi calibrati su personaggio normalizzato a `1.8m`; su dettagli molto sottili la decimazione a `5000` triangoli può semplificare appendici fini. |
+| [index.html:62](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html#L62) | `width: 380px;` | Larghezza fissa della sidebar | Pensata per schermi desktop/workstation; nessuna media query dedicata per tablet o schermi verticali stretti. |
 
 ---
 
 ## 3. Censimento di TODO, FIXME e HACK nel Codice
 
-Ricerca eseguita nell'intero repository (`Select-String -Pattern 'TODO|FIXME|HACK'`):
+Ricerca aggiornata nell'intero repository dopo la rimozione dei moduli morti (`Select-String -Pattern 'TODO|FIXME|HACK'`):
 
-1. **[Falco3DGen/pipelines/trellis2_image_to_3d.py:104](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/pipelines/trellis2_image_to_3d.py#L104)**:
-   ```python
-   # HACK: Replace dinov3 model source with camenduru mirror
-   ```
-   *Nota*: Dimostra che il modello DINOv3 non è ottenuto dal repository ufficiale Meta bensì da un mirror non verificato di terze parti (`camenduru/dinov3-vitl16-pretrain-lvd1689m`).
-2. **[Falco3DGen/renderers/pbr_mesh_renderer.py:461](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/renderers/pbr_mesh_renderer.py#L461)**:
+1. **[pixal3d/renderers/pbr_mesh_renderer.py:461](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/renderers/pbr_mesh_renderer.py#L461)**:
    ```python
    #TODO
    ```
-   *Nota*: Commento TODO vuoto lasciato nella logica di rendering PBR del rasterizzatore differenziabile.
-3. **[Falco3DGen/trainers/basic.py:451](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/trainers/basic.py#L451)** e **[riga 469](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/trainers/basic.py#L469)**:
+   *Nota*: Commento TODO vuoto residuo nella logica del rasterizzatore differenziabile PBR upstream.
+2. **[pixal3d/trainers/basic.py:451](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/trainers/basic.py#L451)** e **[riga 469](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/trainers/basic.py#L469)**:
    ```python
-   # cross_attn.xxx -> cross_attn.cross_attn_block.xxx (for ProjectAttention wrapper)
+   - cross_attn.xxx -> cross_attn.cross_attn_block.xxx (for ProjectAttention wrapper)
    # Try remapping: cross_attn.xxx -> cross_attn.cross_attn_block.xxx
    ```
-   *Nota*: Remapping dei nomi dei layer di attenzione per caricare pesi di checkpoint eterogenei.
+   *Nota*: Remapping compatibilità layer di attenzione presente esclusivamente nel codice di training upstream (non eseguito nella pipeline di inferenza).
 
 ---
 
 ## 4. Fragilità Infrastrutturali, Rischi Hardware e Sicurezza
 
 ### A. Dipendenza Fragile su Blackwell (`sm_120`)
-- L'ambiente Docker installa wheel precompilati da release GitHub non ufficiali (`https://github.com/LDYang694/Storages/releases/...` in `Dockerfile:38-46`).
-- Se tali URL diventano irraggiungibili o la release viene cancellata su GitHub, la build del container Docker fallirà irreparabilmente, poiché i pacchetti non esistono su PyPI né nei repository standard NVIDIA.
+- L'ambiente Docker installa wheel precompilati da release GitHub non ufficiali (`https://github.com/LDYang694/Storages/releases/...` in [Dockerfile:52-58](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile#L52-L58)).
+- Se tali URL diventano irraggiungibili o la release viene rimossa da GitHub, una rebuild da zero dell'immagine Docker fallirebbe, poiché i pacchetti precompilati per CUDA 13.0 / `sm_120` non esistono su PyPI né nei repository standard NVIDIA (consigliato archiviare un backup locale dei `.whl`).
 
-### B. Saturazione dello Storage Temporaneo (`/app/tmp`)
-- Ogni generazione produce file multipli: immagini matted (`preprocessed_*.png`), file JSON di progress, mesh intermedie e render GLB.
-- Non esiste alcun meccanismo di garbage collection, pulizia temporizzata o limite di quota su disco. La cartella `/app/tmp` cresce indefinitamente fino all'esaurimento dello spazio disco dell'host.
+### B. Saturazione dello Storage Temporaneo (`/app/tmp`) — RISOLTO (26 Novembre 2026)
+- **Stato**: **RISOLTO** tramite la rimozione immediata delle cartelle `tmp/rig_*` e `tmp/rebake_*` in `finally:` ([app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py)) e il nuovo modulo [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py) (TTL `1800s`, quota LRU `1024 MB` con isteresi `85%`, protezione file attivi/recenti `180s`, demone `falco3d-tmp-gc` ogni `300s`, sweep `/tmp/gradio`). Vedere **Bug 13** per i dettagli e le metriche verificate (`2,683.32 MB -> 403.74 MB`).
 
-### C. Rischi di Sicurezza (Path Traversal ed Egress Rete)
-- **Path Traversal**: Negli endpoint `/api/rig_animate_export` ([app.py:554](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L554)), il parametro `glb_path` o `image_path` viene passato direttamente a `os.path.join(TMP_DIR, glb_path)`. Un attaccante potrebbe passare stringhe relative (`../../etc/...`) per manipolare o leggere file arbitrari nel container.
-- **Esecuzione come Root**: Il container Docker esegue tutti i processi (incluso il server web accessibile dall'esterno) come utente `root` (`UID 0`), privo di un utente dedicato non privilegiato.
-- **Egress Rete Silenzioso**: Il server esegue chiamate esterne verso l'hub di HuggingFace per verificare e aggiornare i metadati dei modelli se la cache locale non è rigidamente bloccata in modalità offline (`HF_HUB_OFFLINE=1`).
-
+### C. Rischi di Sicurezza e Superficie di Rete
+- **Path Traversal — MITIGATO**: Tutti gli accessi a file GLB e immagini lato API sono protetti da `_resolve_glb_input()` ([app.py:1023](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L1023)) e `_resolve_safe_image_path()` ([app.py:1948](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L1948)), che normalizzano i percorsi tramite `os.path.realpath()` e rifiutano qualsiasi path esterno alle directory consentite (`allowed_roots`).
+- **Esecuzione come Root (`UID 0`)** *(debito noto, basso impatto in uso locale)*: Il container Docker `falco3d-pipeline` esegue i processi come utente `root` (`UID 0`) anziché un utente non privilegiato. Accettabile in workstation locale, da rivedere in caso di esposizione su rete condivisa.
+- **Egress Rete verso HuggingFace & CDN Frontend** *(debito noto, basso impatto in uso locale)*: Senza `HF_HUB_OFFLINE=1` forzato, il backend può interrogare HuggingFace Hub per verificare metadati/modelli; inoltre [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html) carica librerie/font da CDN esterne (vedi `Q10` in [13-DOMANDE-APERTE.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/13-DOMANDE-APERTE.md)).

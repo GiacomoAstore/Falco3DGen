@@ -1,48 +1,55 @@
 # 01. Sintesi Esecutiva dello Stato di Falco3DGen
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+**Data Snapshot**: 26 Novembre 2026 | **Branch**: main
 
 ---
 
 ## 1. Cos'è il Prodotto
-Falco3DGen (denominato internamente anche Falco3DGen) è un'applicazione web e pipeline di intelligenza artificiale generativa per la creazione di asset 3D testurizzati a partire da immagini singole o descrizioni testuali, con funzionalità integrate di auto-rigging ed esportazione verso software 3D (Blender) e motori di gioco (Unity). Basato su modelli di Rectified Flow Transformers derivati dall'architettura Trellis/Falco3DGen con condizionamento visivo multi-risoluzione (DINOv3) e stima di profondità/camera monouso (MoGe-2), il sistema è incapsulato in un container Docker ottimizzato per GPU Blackwell (NVIDIA RTX 5070 Ti) ed espone un'interfaccia utente web con viewport interattivo in 3D PBR (`<model-viewer>`).
+Falco3DGen è una pipeline locale e applicazione web di intelligenza artificiale generativa pensata per **uso personale locale AAA** nella creazione di asset 3D PBR pronti per **Unity 6 (`6000.5.4f1` URP)** e **Blender** (container headless Blender 4.0.2; verifiche PBR/render esterne su host Windows con Blender 5.2.3 LTS). Il package Python applicativo risiede in `pixal3d/` (con shim di compatibilità minuscolo in [falco3dgen/\_\_init\_\_.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/__init__.py)). Basato su Rectified Flow Transformers (`TencentARC/Pixal3D`) con condizionamento visivo multi-risoluzione DINOv3 + `NAF 1024 bf16` e stima camera/profondità MoGe-2, il sistema gira nel container Docker `falco3d-pipeline` ottimizzato per GPU NVIDIA Blackwell (`sm_120`, RTX 5070 Ti 16 GB) ed espone una Web UI italiana glassmorphic con viewport `<model-viewer>` e Skeleton Studio interattivo.
 
 ## 2. Cosa Funziona End-to-End Oggi (Verificato)
-1. **Container & Stack Runtime**: Container Docker basato su Ubuntu 24.04 con PyTorch 2.11.0+cu130, wheel custom compilate per `sm_120`, Blender 4.0.2 headless e backend API FastAPI/Gradio (`http://localhost:7860`).
-2. **Text-to-Image Locale**: Endpoint `/api/text_to_image` genera immagini 2D 512x512 via pipeline diffusa interna salvando il file in `/app/tmp` e visualizzandolo nell'interfaccia web.
-3. **Generazione Mesh 3D da Immagine**: La catena MoGe-2 -> Sparse DiT -> Shape SLAT (512/1024) -> Texture SLAT produce mesh GLB con texture estraibili tramite Marching Cubes / FlexiCubes (`app.py:820`).
-4. **Ispezione Interattiva 3D**: La Web UI carica i file `.glb` direttamente in `<model-viewer>` con orbita 360°, zoom, wireframe toggle e illuminazione di default.
-5. **Rigging Legacy su Pose Canoniche Umanoidi**: Lo script `Falco3DGen/utils/blender_rig_pipeline.py` genera un'armatura a 19 ossa per mesh bipedi simmetriche in T-pose ed esporta `.glb`, `.blend` e `.fbx`.
-6. **Classificazione Categoria & Branche di Rigging**: Il modulo `Falco3DGen/rigging/riggability_checker.py` classifica correttamente al 100% (15/15 tuning set, 4/4 held-out set) le mesh tra umanoidi canonici, dinamici, quadrupedi, oggetti rigidi e casi ambigui (`test_branch_classification.py`).
-7. **Stima Sub-Voxel Joint Umanoidi (Fase 2a congelata)**: L'algoritmo nativo su Scipy/Trimesh calcola le 19 coordinate 3D dei giunti Mecanim garantendo invarianza a rotazione, scala e mirroring con joint clampati internamente al volume (`test_metamorphic.py`).
+1. **Container, Concorrenza GPU & Garbage Collection Storage**:
+   - Container `falco3d-pipeline` (Ubuntu 24.04, PyTorch `2.11.0+cu130`, wheel `sm_120`, Blender `4.0.2` headless, volume Docker `falco3d_fastcache` montato su `/var/cache/falco3dgen_fast`).
+   - Serializzazione sicura dei job GPU tramite `GpuExecutionGate(max_concurrent=1)` in [gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/gpu_semaphore.py) con telemetria coda non bloccante.
+   - Pulizia automatica dello storage temporaneo tramite [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py): TTL 30 minuti (`1800s`), quota LRU `1024 MB` su `/app/tmp`, rimozione immediata delle `work_dir` `rig_*`/`rebake_*` al termine del job e sweep di `/tmp/gradio`.
+2. **Text-to-Image Locale**: Endpoint `/api/text_to_image` genera immagini 2D tramite [text_to_image.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/text_to_image.py) con anteprima diretta in UI.
+3. **Generazione Mesh 3D AAA (Single-View & Multi-Vista 4 Angoli)**:
+   - Modalità Single-View ([pixal3d_image_to_3d.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/pipelines/pixal3d_image_to_3d.py)) e Multi-Vista reale a 4 angoli ([pixal3d_mv_image_to_3d.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/pipelines/pixal3d_mv_image_to_3d.py)) basata sui **4 denoiser ufficiali `*_mv`** caricati da `pipeline_mv.json`, con condivisione a 0 MB extra idle VRAM dei 3 decoder VAE e dei backbone DINOv3/NAF.
+   - Preset qualitativo AAA di default: risoluzione `1536`, solver `euler_aaa` (18 step) e upsampler `NAF 1024 bf16` automatico su GPU $\ge 12\text{ GB}$ VRAM.
+   - Sintesi automatica multi-vista 360° da singola immagine (Beta) tramite `Zero123++ v1.2` in [multiview_synthesizer.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/multiview_synthesizer.py).
+4. **Baking PBR 4K Lossless & Export Organizzato Unity/Blender**:
+   - Baker CUDA dedicato `to_glb_aaa` in [aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/aaa_pbr_baker.py): texture **4K PNG lossless**, Tangent-Space Normal Map OpenGL High-Poly $\to$ Low-Poly (CuMesh BVH + `nvdiffrast`), Cavity + DoG Ambient Occlusion e UV island seam dilation rapida.
+   - Output strutturato esclusivamente in `exports/<nome>/unity/` (FBX + PBR PNG 4K + manifest) e `exports/<nome>/blender/` (BLEND + GLB + texture), collaudato esternamente in **Blender 5.2.3 LTS** e **Unity 6 (`6000.5.4f1` URP)**.
+5. **Auto-Rigging Universale v2 Completo (Fasi A–E)**:
+   - Classificazione 3 rami ([riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/riggability_checker.py)), orientamento frontale canonico `-Y` verificato e stima sub-voxel dei giunti ([joint_estimator.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py)).
+   - Grafi scheletrici universali ([skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_graph.py)) con **6 template morfologici** (`humanoid`, `quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) + `prop` e `mechanical_prop` ([skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py)).
+   - **Skinning geodetico/difensivo v2** in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py), eliminando il cross-bleeding del vecchio heat weighting.
+   - **Fase D (Mocap Multi-Track)**: 8 clip BVH canoniche (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`) in `assets/mocap/` con retargeting via [mocap_retargeter.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/mocap_retargeter.py).
+   - **Fase E (Mani, Volto & Blendshapes)**: modulo non-distruttivo [hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py) che aggiunge 30 ossa dita Mecanim + `Jaw`, `LeftEye`, `RightEye` (52 ossa totali) e 5 blendshapes facciali (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`).
+6. **Web UI Italiana & Skeleton Studio Interattivo**: Modifica interattiva dei giunti 3D, selezione template/clip e verifica E2E automatizzata su Chrome (`PHASE_E_CHROME_E2E_OK`).
 
-## 3. Cosa NON Funziona Oggi
-1. **Skinning Umanoide v2 Assente**: La Fase 2a ha calcolato solo le posizioni dei giunti. Non esiste codice di pesatura vertici/skinning nel modulo v2: la Fase 3 non è implementata (`Falco3DGen/rigging/` non genera armature né deforma mesh).
-2. **Skinning Legacy Distorcente su Pose Dinamiche**: Il rigger legacy applica heat weighting automatico di Blender senza preservazione di volume; su braccia piegate o mani sui fianchi genera cross-bleeding dei pesi arto-torace fino al 34% (`test_rigging_metrics.py`).
-3. **Rigging Animali e Creature Non Implementato**: ADR-02 prevede UniRig per quadrupedi e creature, ma UniRig non è integrato né installato. Gli animali vengono identificati come non-umanoidi e scartati o esportati senza scheletro.
-4. **Inversione Asse Y/Frontale su Mesh Generate**: Le mesh generate da vista singola (es. `real_fixture_paperino.glb`) risultano orientate verso $+Y$ anziché $-Y$, mentre il sistema di convenzioni ADR-03 assume che il fronte guardi verso $-Y$, causando l'inversione di braccio destro e sinistro.
-5. **Generazione Multi-View e Line-Art Parziali nella UI**: L'upload di viste multiple (destra, sinistra, retro) e il detector di line-art non sono agganciati a una pipeline provata end-to-end senza errori di VRAM.
+## 3. Cosa NON Funziona Oggi / Limiti Residui
+Skinning geodetico v2, orientamento canonico `-Y`, multi-vista 4 angoli, PBR 4K Unity/Blender, Fase D/E e GC `/app/tmp` sono **tutti funzionanti oggi**. Restano i seguenti limiti residui noti:
+1. **Sintesi Auto-MV Zero123++ v1.2 (Beta)**: Le tile 320×320 sintetizzate da singola immagine possono introdurre lievi divergenze di dettaglio o palette rispetto a 4 viste fotografiche/render reali.
+2. **Pose Dinamiche Estreme / Arti Fusi**: Su personaggi con braccia fortemente incrociate o incollate al busto, la normalizzazione verso A/T-pose può richiedere un aggiustamento manuale dei marker nello Skeleton Studio prima del bake finale.
+3. **Creature Non-Umanoidi Atipiche**: Il rigging non-umanoide si affida ai 6 template morfologici + curve skeleton geometrico (nessun modello neurale di rigging esterno come UniRig); morfologie molto asimmetriche beneficiano dell'editing manuale nello Skeleton Studio.
+4. **Ricalibrazione `test_metamorphic.py`**: Alcune soglie storiche della suite metamorfica richiedono aggiornamento rispetto alle nuove stime v2 (mentre 29 unit test core, 10 unit test GC e la suite E2E Chrome Fase E risultano verdi).
+5. **Modalità 100% Air-Gapped / Offline**: I checkpoint AI risiedono in `./hf_cache`, ma il primo bootstrap dei pesi e alcune risorse CDN della UI richiedono accesso di rete finché non si definisce la policy offline (Q10).
 
-## 4. I 10 Rischi Primari (in ordine di gravità decrescente)
-1. **Legale / Commerciale (DINOv3 & RMBG-2.0)**: DINOv3 (`dinov3-vitl16-pretrain-lvd1689m`) e RMBG-2.0 hanno licenze restrittive o non commerciali per l'uso in contesti produttivi/SaaS.
-2. **Architetturale Blackwell (sm_120)**: Dipendenza critica da wheel PyTorch 2.11 e C++/CUDA precompilate privatamente per Blackwell; qualsiasi aggiornamento di libreria esterna (es. `spconv`, `torch-scatter`) fallisce o richiede ricompilazione manuale complessa.
-3. **Rigging Dinamico Unity Mecanim**: Assenza di normalizzazione della posa a T-pose canonica; un rig dinamico esportato in bind-pose asimmetrica causa distorsioni inaccettabili sulle animazioni Humanoid di Unity.
-4. **Saturazione VRAM su Batch/Concorrenza**: L'istanza alloca fino a 14 GB su 16 GB disponibili in modalità standard; due richieste concorrenti o un input ad alta risoluzione causano CUDA Out-of-Memory (OOM).
-5. **Nessun Isolamento Multi-Utente**: Directory temporanee condivise (`/app/tmp`, `/app/exports`) senza gestione di quote, pulizia automatica o autenticazione di sessione.
-6. **Blender Headless via Sottoprocesso**: L'invocazione di Blender da terminale per ogni operazione di rig aggiunge latenza (3-6s), overhead di disco e potenziale instabilità per processi orfani.
-7. **Assenza di Skinning Geodetico / Difensivo**: Mancanza di un motore di skinning bounded biharmonic weight o vocale che impedisca il sanguinamento delle influenze tra arti contigui.
-8. **Fragilità dei File Blend/FBX Esportati**: FBX esportati con materiali PBR grezzi non interpretano correttamente normal map DirectX/OpenGL o canali alpha in Unity/Unreal.
-9. **Mancanza di Test End-to-End Automatizzati in CI**: I test algoritmici girano su fixture fisse; non esistono test CI end-to-end che coprano la generazione da prompt fino all'export FBX.
-10. **Sicurezza & Egress Rete**: Assenza di validazione sugli input stringa dei prompt o sanitizzazione dei percorsi file, con container che esegue come utente root.
+## 4. Rischi Primari (Contesto Uso Personale Locale AAA)
+1. **Dipendenza da Wheel Precompilate Blackwell (`sm_120`)**: I binari `cumesh`, `flex_gemm`, `nvdiffrast`, `nvdiffrec_render`, `o_voxel` e `NATTEN` nel [Dockerfile](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile) vengono scaricati da release GitHub esterne; una loro rimozione impedirebbe un rebuild da zero senza backup locale dei `.whl`.
+2. **Vincoli di Licenza in Caso di Futuro Uso Commerciale**: `DINOv3` (Meta Non-Commercial) e `RMBG-2.0` (CC-BY-NC 4.0) **non sono bloccanti per l'uso personale locale**, ma impedirebbero qualsiasi futura distribuzione commerciale o SaaS senza sostituzione (es. DINOv2 Apache 2.0 + BiRefNet MIT).
+3. **Margine VRAM Stretto su RTX 5070 Ti (16 GB)**: La modalità `1536` + `NAF 1024 bf16` e la sintesi Zero123++ portano il picco tra 11.5 e 14.5 GB; `LOW_VRAM=1` e `GpuExecutionGate(max_concurrent=1)` prevengono OOM interni, ma processi pesanti aperti in parallelo sull'host (es. Unity + Blender aperti durante la generazione) possono ridurre il margine disponibile.
+4. **Overhead Sottoprocesso Blender 4.0.2 Headless**: Ogni operazione di rigging/re-bake avvia un processo CLI Blender (3–8s di overhead); la pulizia delle `work_dir` è ora immediata, ma un crash di Blender in fase di skinning resta un punto da monitorare.
+5. **Dipendenza da Risorse Esterne al Primo Avvio / UI CDN**: In assenza di connettività Internet completa, il caricamento di CDN frontend (`<model-viewer>`) o di pesi non ancora presenti in `hf_cache` può fallire.
+6. **Qualità Sintesi Auto-MV Beta**: L'uso di Zero123++ v1.2 su concept art fortemente stilizzate può degradare la nitidezza del retro rispetto al workflow multi-vista nativo a 4 immagini reali.
+7. **Drift Test Metamorfici**: Mantenere soglie non ricalibrate in `tests/test_metamorphic.py` riduce il valore del segnale di regressione automatica sul rigger umanoide.
 
-## 5. Le 10 Domande a cui il Codice NON Risponde
-1. *Qual è la destinazione d'uso primaria degli asset?* (Videogiochi realtime Unity/Unreal, rendering VFX, prototipazione rapida, o stampa 3D?)
-2. *L'esportazione Unity DEVE supportare il tipo Avatar Humanoid per tutte le mesh bipedi, o è accettabile un rig Generic sulle pose dinamiche?*
-3. *Come deve comportarsi il sistema quando l'immagine in ingresso contiene un oggetto inanimato o uno sfondo complesso?*
-4. *Qual è la policy di licenza target del committente per la distribuzione commerciale (open source permissivo, SaaS proprietario on-premise)?*
-5. *È consentito l'uso di modelli cloud/API esterni per la rimozione sfondo o la classificazione, o tutto deve rimanere 100% locale offline?*
-6. *Qual è l'hardware target minimo di produzione?* (16 GB VRAM consumer come RTX 4080/5070 Ti o server datacenter 24/48 GB VRAM?)
-7. *Qual è la soglia di qualità vs velocità accettabile per gli utenti finali (es. generazione in 30 secondi a 512 voxel vs 3 minuti a 1024)?*
-8. *Come deve essere risolta l'ambiguità fronte/retro su immagini di personaggi visti di spalle o di tre quarti?*
-9. *È richiesto il supporto a scheletri facciali (occhi, bocca, mascella) e dita delle mani (finger rigging)?*
-10. *Quale grado di interattività manuale deve avere l'utente sulla regolazione dei giunti prima dell'export finale?*
+## 5. Stato delle Decisioni (Domande Aperte)
+Delle 10 domande architetturali originarie tracciate in [13-DOMANDE-APERTE.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/13-DOMANDE-APERTE.md), **9 su 10 (Q1–Q9) sono ormai decise e implementate su `main`**:
+- **Target, Hardware & Qualità (Q1, Q6, Q7)**: Uso personale locale AAA per **Unity 6 URP + Blender**, hardware target 16 GB VRAM (`RTX 5070 Ti`), profilo qualità `1536` + `euler_aaa` (18 step) + `NAF 1024 bf16` + PBR 4K lossless.
+- **Distribuzione & Licenze NC (Q2)**: Uso personale locale confermato (le licenze NC di DINOv3/RMBG-2.0 non sono bloccanti nel perimetro personale locale, ma restano vincolanti per un futuro uso commerciale).
+- **Rigging, Fase E, Template & Assi (Q3, Q4, Q5, Q8)**: Avatar Unity Humanoid completo vs Generic (Q3), 30 ossa dita + Jaw/Occhi + 5 blendshapes Fase E (Q4), UniRig escluso a favore dei 6 template morfologici + `prop`/`mechanical_prop` e Skeleton Studio interattivo (Q5), orientamento canonico `-Y` (Q8).
+- **Policy Storage & GC `/app/tmp` (Q9)**: Pulizia automatica via [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py) (TTL 30m, quota LRU 1024 MB, rimozione immediata `rig_*`/`rebake_*`) e destinazione esclusiva degli export in `exports/<nome>/{unity,blender}/`.
 
+Resta **una sola domanda aperta**:
+- **Q10 (Modalità 100% Offline / Air-Gapped vs Cache Locale + CDN UI)**: decidere se congelare anche le dipendenze frontend (`<model-viewer>`, font) e archiviare localmente le wheel `sm_120` per un funzionamento completamente air-gapped, oppure mantenere l'assetto corrente (cache HuggingFace locale + CDN UI ammesse).

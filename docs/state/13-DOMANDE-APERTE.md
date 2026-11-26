@@ -1,59 +1,71 @@
-# 13. Domande Aperte e Decisioni di Prodotto Pendenti
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+# 13. Registro delle Decisioni e Domande Aperte
+**Data Snapshot**: 26 Novembre 2026 | **Branch**: `main`
+
+> [!NOTE]
+> **Sintesi Stato Decisionale (26 Novembre 2026)**: Delle 10 domande architetturali originarie, **9 (`Q1–Q9`) sono state DECISE e IMPLEMENTATE su `main`**. Resta formalmente aperta **una sola domanda (`Q10`)**, relativa all'eventuale modalità 100% air-gapped offline.
 
 ---
 
-## 1. Decisioni di Business, Target Utente e Monetizzazione
+## 1. Decisioni di Business, Target Utente e Licenze
 
-1. **Destinazione d'Uso Primaria dell'Applicazione**:
-   - *Domanda*: Chi è l'utente target principale del prodotto finale?
-     - Studi di sviluppo videogiochi indie/professionali (richiedono compatibilità Unity/Unreal rigorosa, topologia pulita quad-dominant e asset pronti all'animazione).
-     - Creatori di contenuti, grafici e agenzie pubblicitarie (richiedono estetica PBR elevata e rendering rapido).
-     - Piattaforme di e-commerce / scansione 3D (richiedono precisione metrica dimensionale e formati statici leggeri).
-     - Hobbyisti / Maker (priorità a facilità d'uso e modelli 3D stampabili).
+### Q1. Destinazione d'Uso Primaria dell'Applicazione — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Strumento workstation per **uso personale locale AAA** orientato a pipeline **Unity 6 (`6000.5.4f1` URP)** e **Blender Studio (`5.2.3 LTS`)**, con export organizzati in `exports/<nome>/{unity,blender}/` pronti all'importazione diretta (statici, umanoidi Mecanim 52 ossa + blendshapes, creature `Generic` e `mechanical_prop`).
 
-2. **Modello di Distribuzione e Vincoli di Licenza**:
-   - *Domanda*: Come verrà distribuito il software (servizio cloud SaaS ad abbonamento, applicazione desktop locale on-premise, o repository open-source)?
-   - *Impatto*: I modelli neurali attuali DINOv3 e RMBG-2.0 hanno licenze restrittive **non-commerciali** (Meta Research e CC-BY-NC 4.0). Se il prodotto finale deve generare ricavi commerciali diretti, è tassativo sostituire tali modelli con alternative permissive (es. DINOv2 / BiRefNet) prima di qualsiasi rilascio pubblico.
+### Q2. Modello di Distribuzione e Vincoli di Licenza — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Esecuzione **locale on-premise in Docker** (`falco3d-pipeline`) per uso personale. In questo perimetro le licenze non commerciali di **DINOv3** e **RMBG-2.0** non sono bloccanti. Resta invariato il vincolo che, prima di qualsiasi eventuale rilascio commerciale o SaaS, tali modelli andrebbero sostituiti con alternative permissive (es. DINOv2 / BiRefNet).
 
 ---
 
 ## 2. Decisioni Tecniche e Requisiti di Rigging
 
-3. **Requisiti Unity Mecanim: Humanoid vs Generic**:
-   - *Domanda*: L'Avatar Humanoid di Unity deve essere garantito per *qualsiasi* mesh bipede, oppure è accettabile esportare le mesh in pose dinamiche come rig di tipo **Generic**?
-   - *Contesto*: Se l'Avatar Humanoid è obbligatorio per tutte le mesh bipedi, il software deve implementare obbligatoriamente un modulo di normalizzazione della posa che deformi la mesh generata (A-pose o braccio piegato) in una T-pose geometricamente retta prima del bind pose.
+### Q3. Requisiti Unity Mecanim: Humanoid vs Generic — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Adottato **routing multi-track** completo (`humanoid`, `creature_generic`, `prop_static`, `prop_mechanical` in Fase D):
+  - Gli umanoidi esportano sempre un Avatar **`Humanoid`** Mecanim valido (`19` ossa base fino a `52` con dita/volto) con opzione `--normalize_bind_pose` e analisi severità posa (`analyze_humanoid_pose_severity`).
+  - Creature non-umanoidi e oggetti meccanici articolati esportano come rig **`Generic`** (con skinning geodetico o rigido al 100% per `mechanical_prop`).
+  - Gli oggetti statici esportano con `AnimationType.None`.
 
-4. **Livello di Dettaglio dello Scheletro (Dita e Volto)**:
-   - *Domanda*: È richiesto il rigging delle dita delle mani (finger rigging a 15 ossa per mano) e blendshapes facciali per espressioni/lip-sync, oppure lo scheletro Mecanim a 19/21 ossa principali (braccia, gambe, colonna, testa rigida) è considerato sufficiente?
+### Q4. Livello di Dettaglio dello Scheletro (Dita e Volto) — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Implementato in **Fase E** ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py)) un sistema **non distruttivo** (zero modifiche ai vertici originali, dopo la rimozione definitiva del vecchio grafting `pixal3d/anatomy/`): **30 ossa dita Mecanim** (3 falangi × 5 dita × L/R) + **3 ossa facciali** (`Jaw`, `LeftEye`, `RightEye`) + **5 blendshapes** (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), attivabili tramite i toggle UI `#include-fingers-check` e `#include-face-check` e verificati in Unity 6 `6000.5.4f1` (`mappedHumanBones=52`, `blendShapeCount=5`).
 
-5. **Motore Neurale per Animali e Creature (UniRig)**:
-   - *Domanda*: È confermata l'adozione di UniRig (ADR-02) per il ramo animali/creature, considerando che i pesi del modello richiedono GPU con almeno 16-24 GB di VRAM dedicata e dipendenze C++ proprietarie, o si preferisce un approccio euristico/statico per gli animali nella fase iniziale?
+### Q5. Motore Neurale per Animali e Creature (UniRig) — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: **UniRig escluso dal perimetro operativo**. Il supporto a creature e animali è risolto dal motore geometrico multi-template v2 (`quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) combinato con l'**Editor Scheletro 3D interattivo** in Web UI (Fase 4).
 
 ---
 
 ## 3. Vincoli Hardware, Prestazioni e Pipeline
 
-6. **Budget Hardware di Riferimento (VRAM Minima Target)**:
-   - *Domanda*: Qual è la scheda grafica minima su cui il sistema deve poter operare in produzione?
-     - 16 GB VRAM (RTX 4080 / RTX 5070 Ti consumer): richiede l'uso permanente della modalità `--low_vram` con scaricamento continuo su CPU.
-     - 24 GB VRAM (RTX 3090 / 4090 o A5000): permette l'inferenza full-GPU contemporanea in meno di 25 secondi.
-     - Cloud Multi-GPU (A100 / H100): rimuove qualsiasi collo di bottiglia di memoria ma introduce costi di hosting orario.
+### Q6. Budget Hardware di Riferimento (VRAM Minima Target) — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Calibrato su GPU consumer **16 GB VRAM** (riferimento: **RTX 5070 Ti `15.89 GB` Blackwell `sm_120`**) con:
+  - `LOW_VRAM=1` safe-by-default e `GpuExecutionGate(max_concurrent=1)` (`409 Busy` su pulizia cache durante job GPU);
+  - `FastCache` persistente su volume Docker nativo (`falco3d_fastcache`, load `0.4s–4.1s`);
+  - `NAF 1024` in `torch.bfloat16` su GPU `>= 12 GB` (fallback `512` sotto `12 GB` o su OOM);
+  - tuning `glibc` (`MALLOC_ARENA_MAX=2` + `malloc_trim(0)`) per prevenire OOM consecutivi nel container WSL2.
 
-7. **Trade-Off Velocità vs Precisione Geometrica**:
-   - *Domanda*: È preferibile una pipeline rapida (risoluzione 512 voxel, 8 sampling steps, tempo totale ~25 secondi) o una pipeline ad alta fedeltà (risoluzione 1024 voxel, 20 steps, texture 2K, tempo totale ~90-120 secondi)?
+### Q7. Trade-Off Velocità vs Precisione Geometrica — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Default orientato alla **massima fedeltà AAA**: risoluzione **`1536`**, solutore on-manifold **`euler_aaa` (18 step)** (con `FlowEulerGuidanceIntervalSampler` dopo la rimozione del codice morto `FlowAB2*`), target **`250k` poly** e Baker GPU PBR 4K lossless + High->Low Normal + Cavity AO (`to_glb_aaa`). L'utente può comunque selezionare `euler` (12 step veloce) o `euler_ultra` (24 step cinema) da UI.
 
-8. **Convenzione Assi e Allineamento Frontale**:
-   - *Domanda*: Come deve essere risolta l'incoerenza geometrica rilevata su MoGe-2 / Falco3DGen (mesh che guardano verso $+Y$ a fronte di un sistema di rig e convenzioni Blender che assumono $-Y$)?
-   - *Proposta da validare*: Formalizzare un ADR che imponga la convenzione reale prodotta dalla rete Neurale ($+Y$ come fronte del personaggio in Blender) e aggiornare coerentemente la matrice di orientamento in `joint_estimator.py` e nell'export FBX.
+### Q8. Convenzione Assi e Allineamento Frontale — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Formalizzata e implementata (`ADR-002`) la **normalizzazione globale a `-Y` forward** in Blender tramite rilevamento geometrico `detect_facing_direction_vertices()` + `normalized_facing_axis="-Y"` per ossa facciali/blendshape, con export FBX Unity standard **`-Z` Forward / `+Y` Up** e correzione dell'inversione azimut Multi-View (`Left=90°`, `Right=270°`).
 
 ---
 
-## 4. Gestione Dati e Privacy Utente
+## 4. Gestione Dati, Storage e Connettività
 
-9. **Policy di Conservazione File e Spazio Disco**:
-   - *Domanda*: Per quanto tempo devono essere conservati i file temporanei nella cartella `/app/tmp` e `/app/exports`? È richiesta una politica di eliminazione automatica dopo un'ora o un comando manuale di pulizia nella UI?
+### Q9. Policy di Conservazione File e Spazio Disco — `DECISA / IMPLEMENTATA`
+- **Decisione su `main`**: Implementata gestione automatica completa in [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py):
+  - rimozione immediata in `finally:` delle cartelle di lavoro `tmp/rig_*` e `tmp/rebake_*`;
+  - TTL automatico **`1800s` (30 minuti)** e quota disco LRU **`1024 MB`** (isteresi `85%`, protezione file attivi/recenti `180s` + `ActivePathRegistry`) su `/app/tmp` e sweep `/tmp/gradio`, eseguiti allo startup e ogni `300s` dal demone `falco3d-tmp-gc`;
+  - destinazione esclusiva degli export permanenti in `exports/<nome>/{unity,blender}/` (Regola 5) + pulsanti UI manuali *Pulisci File* / *Pulisci Tutti i File*.
 
-10. **Esecuzione Offline vs Dipendenze di Rete**:
-    - *Domanda*: L'ambiente deve poter funzionare in totale isolamento di rete (air-gapped offline), oppure è ammessa la connessione verso CDN esterne per font/icone e l'hub HuggingFace per l'aggiornamento dei pesi?
+### Q10. Esecuzione 100% Offline / Air-Gapped vs CDN/HuggingFace — `APERTA` (Unica Domanda Aperta)
+- **Domanda**: L'ambiente deve poter operare in totale isolamento di rete (*air-gapped* 100% offline), vendoring in locale le librerie frontend (Three.js, font/icone) e bloccando rigidamente HuggingFace con `HF_HUB_OFFLINE=1`?
+- **Stato / Default Corrente su `main`**: La cache locale dei pesi HuggingFace viene già riutilizzata dal bind mount, ma **`HF_HUB_OFFLINE=1` non è forzato** (ammessi check metadati/download on-demand come Zero123++) e [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html) carica ancora asset/librerie frontend da CDN esterne. Finché non emerge un requisito air-gapped, il default corrente resta sufficiente per la workstation locale.
 
+---
+
+## 5. Decisioni Opzionali Post-Fase F (Backlog Non Bloccante)
+
+| Tema | Contesto | Azione Opzionale |
+| :--- | :--- | :--- |
+| **Backup Locale Wheel Blackwell (`sm_120`)** | I 6 `.whl` CUDA 13.0 / `sm_120` in [Dockerfile:52-58](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile#L52-L58) dipendono da una release GitHub esterna (`LDYang694/Storages`). | Salvare una copia offline dei file `.whl` in un archivio locale (fuori Git) per garantire rebuild riproducibili nel tempo. |
+| **Ricalibrazione `tests/test_metamorphic.py`** | Dopo il fix import `pixal3d`, Scaling (`0.0% H`) e Yaw (`1.835% H`) passano, mentre Mirror (`40.489 mm`) e Noise (`5.371% H`) falliscono. | Indagare e ridurre l'asimmetria residua L/R e la sensibilità al rumore superficiale nello stimatore joint v2. |

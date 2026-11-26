@@ -1,7 +1,7 @@
 # Unity 3D Import & Rigging Checklist (`VERIFICATO`)
 
 > [!NOTE]
-> **STATO: VERIFICATO (19 Novembre 2026 — Branch `main`)** — Importazione FBX, materiali PBR URP (`_albedo` + `_metallic_smoothness` composito), mappatura `Humanoid` a 19 ossa Mecanim (`HumanTrait.BoneName`), `Generic` non-umanoidi, mesh statiche (`AnimationType.None`) e pacchetti clip `all_standard` validati automaticamente in **Unity 6 (`6000.5.4f1` URP)** (`FalcoImportVerifier` -> `allPassed=true`, `count=3`) e in **Blender 5.2.3 LTS**.
+> **STATO: VERIFICATO (19–26 Novembre 2026 — Branch `main`)** — Importazione FBX, materiali PBR 4K bit-exact + Cavity AO URP (`_albedo`, `_normal`, `_metallic_smoothness`, `_ao` -> `_OcclusionMap`), tangenti MikkTSpace, mappatura `Humanoid` Mecanim (`19` ossa base + Fase E **`52` ossa** con 30 dita non-distruttive e `Jaw`/`LeftEye`/`RightEye` + **5 blendshapes**), `Generic` non-umanoidi/meccanici, mesh statiche (`AnimationType.None`) e pacchetti Multi-View da **8 clip NLA** validati automaticamente in **Unity 6 (`6000.5.4f1` URP)** (`allPassed=true`) e in **Blender 5.2.3 LTS**.
 
 ---
 

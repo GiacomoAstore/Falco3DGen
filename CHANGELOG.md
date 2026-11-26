@@ -5,6 +5,27 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Pulizia Rami Morti, GC/Quota `/app/tmp` & Allineamento Documentazione - 2026-11-26
+### Rimosso & Pulito
+- **Potatura Branch Remoto & Codice Morto (`app.py`, `index.html`, `pixal3d/`, `tests/`)**:
+  - Eliminato il branch remoto obsoleto `origin/feat/universal-3d-pipeline` (sviluppo consolidato esclusivamente su `main`).
+  - Rimossi i moduli, endpoint e file di configurazione non più utilizzati: `trellis2_image_to_3d.py` / `trellis2_texturing.py` (`trellis2_*`), le classi morte `FlowAB2*` / `_samplers_ab2` (mantenuto solo il redirect stringa legacy in `_apply_solver_mode()`), `lineart_detector.py` + `tests/test_lineart_detector.py`, `vis_utils.py`, il vecchio grafting distruttivo `pixal3d/anatomy/` + flag/toggle `refine_hands` (sostituito dalla Fase E non distruttiva), gli endpoint morti `/api/generate_multiview` e `/api/mocap/library`, `requirements-hfdemo.txt` e `pyrefly.toml`.
+
+### Aggiunto & Risolto
+- **Garbage Collection & Quota Disco Automatica su `/app/tmp` (`pixal3d/utils/tmp_storage_gc.py`, `app.py`)**:
+  - Aggiunta la rimozione immediata in blocco `finally:` delle cartelle temporanee `tmp/rig_*` e `tmp/rebake_*` in `app.py`.
+  - Introdotto `pixal3d/utils/tmp_storage_gc.py` con TTL automatico **`1800s` (30m)**, quota disco LRU **`1024 MB`** (isteresi `85%`), finestra protezione file recenti `180s` + `ActivePathRegistry`, pruning bottom-up delle directory vuote (fix bug `st_mtime`), sweep `/tmp/gradio` e demone `falco3d-tmp-gc` (startup sweep + ciclo `300s`).
+  - Occupazione `/app/tmp` in produzione locale ridotta da **`2,683.32 MB`** -> **`875.3 MB`** allo startup -> **`403.74 MB`** dopo Chrome E2E (`0` nuove cartelle `rig_*`).
+- **Allineamento Completo Documentazione (`docs/state/00..13`, `docs/state/UNITY-CHECKLIST.md`)**:
+  - Aggiornati tutti i 14 documenti in `docs/state/` e `UNITY-CHECKLIST.md` allo stato reale del 26 Novembre 2026 su `main` (correzione path `pixal3d/`, rimozione simboli eliminati e falsi allarmi Path Traversal, registrazione Bug 13 risolto, 6 regole `GEMINI.md`, chiusura `Q1–Q9` con sola `Q10` aperta).
+
+### Verificato
+- **Unit Test & E2E Chrome (`falco3d-pipeline`, `http://localhost:7860`)**:
+  - **`29` unit test** delle suite core/export/Fase A–E/MV + **`10` unit test** dedicati in `tests/test_tmp_storage_gc.py` tutti verdi (`OK`).
+  - Test E2E Web UI Chrome Fase E (`PHASE_E_CHROME_E2E_OK`) superato con `0` errori console e `/app/tmp` stabile a `403.74 MB`.
+
+---
+
 ## [Unreleased] - Fix Coerenza Multi-View (`pipeline_mv`), Azimut 90°/270°, Scheletro `Hips`/Volto & Export Tutte le 8 Clip - 2026-11-26
 ### Corretto & Aggiunto
 - **Pipeline Multi-Vista (`app.py`, `pixal3d/utils/multiview_synthesizer.py`, `pixal3d/trainers/flow_matching/mixins/image_conditioned_proj.py`, `index.html`)**:

@@ -1,68 +1,77 @@
 # 07. Esportazione per Blender e Unity
-**Data Snapshot**: 19 Novembre 2026 | **Branch**: `main`
+**Data Snapshot**: 26 Novembre 2026 | **Branch**: `main`
 
 ---
 
-## 1. Formati di File Esportati
+## 1. Formati di File Esportati & Versioni Blender
 
-Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py):
+Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor e alle texture PNG 4K sibling) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py):
 1. **glTF 2.0 Binary (`.glb`)**: Anteprima Web PBR, visualizzatore `<model-viewer>` e motori glTF nativi; l'estrazione base via `to_glb_aaa()` ([aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/aaa_pbr_baker.py)) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) utilizza di default **`250k` triangoli (`AAA High`)**, `remesh_project=0.9`, `micro_normal_strength=0.20` e `extension_webp=False` per garantire 4 texture PNG 4096×4096 lossless.
-2. **Autodesk FBX (`.fbx`)**: Formato di interscambio primario per **Unity 6 URP / Standard** e motori game.
+2. **Autodesk FBX (`.fbx`)**: Formato di interscambio primario per **Unity 6 (`6000.5.4f1` URP / Standard)** e motori game.
 3. **Blender Project (`.blend`)**: File nativo con mesh, materiali PBR PNG 4096×4096, eventuale armatura/NLA e **scena studio HDRI completa**.
 
-Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/animazioni** (`rig_type="none"`, opzione predefinita nella Web UI) sia l'export riggato **Umanoide** (`humanoid`, 19 ossa Mecanim + 8 clip) e **Non-Umanoide/Creatura** (`generic` / `manual`, scheletri parametrici multi-clip).
+**Versioni Blender**:
+- **Container Docker (`falco3d-pipeline`)**: **Blender `4.0.2` headless**, responsabile di tutto il rigging, baking NLA, esportazione `.glb`/`.fbx` e salvataggio `.blend`.
+- **Host Windows (Verifica Qualitativa)**: **Blender `5.2.3 LTS`**, utilizzato per la verifica visiva di apertura `.blend`, reimportazione `.fbx` e rendering PBR Cycles/EEVEE.
+
+Tutte le esportazioni supportano sia l'export **statico senza scheletro/animazioni** (`rig_type="none"`, opzione predefinita nella Web UI), sia l'export riggato **Umanoide** (`humanoid`, 19 ossa Mecanim base fino a **52 ossa + 5 blendshapes** con Fase E, + 8 clip), **Creatura / Non-Umanoide** (`generic` / `manual`, scheletri parametrici multi-clip) e **Prop Meccanico** (`prop_mechanical`, skinning rigido 100%).
 
 ---
 
 ## 2. Dettaglio Tecnico per Formato
 
 ### A. Pipeline Materiali PBR Lossless (`prepare_pbr_materials_for_export`)
-- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) converte gli shader importati dal `.glb`:
+- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L201) converte gli shader importati dal `.glb`:
   - Sostituisce il nodo glTF `Separate Color` e le immagini WEBP embedded con file PNG reali **4096×4096 bit-exact**: `_export_bpy_image_as_png()` salva direttamente `bpy.types.Image` via `img.save()` evitando il drift sRGB lineare (`max_diff = 0.0`).
   - Esporta ed impacchetta separatamente (4096×4096 lossless PNG):
     - `Material_0_albedo.png` (`sRGB`, collegato a `Principled BSDF -> Base Color` senza scurimento)
     - `Material_0_normal.png` (`Non-Color`, Tangent-Space Normal Map High-Poly→Low-Poly + RNM `micro_normal_strength=0.20` da `to_glb_aaa`, collegato via `Normal Map` a `Principled BSDF -> Normal`)
     - `Material_0_metallic.png` (`Non-Color`, dal canale Blu ORM, collegato a `Metallic`)
     - `Material_0_roughness.png` (`Non-Color`, dal canale Verde ORM, collegato a `Roughness`)
-    - `Material_0_ao.png` (`Non-Color`, estratta da `glTF Material Output -> Occlusion` di `to_glb_aaa`, ricollegata al node group `glTF Material Output` per preservare `occlusionTexture` in `_animated.glb`, copiata in `exports/<prefix>_textures/` per Unity `_OcclusionMap`, e collegata con `ShaderNodeMix` (`MULTIPLY`, Factor=`0.50`, nodo `Falco3DGen_AO_Multiply`) SOLO in `setup_studio_scene_for_blend()` dopo gli export GLB/FBX).
+    - `Material_0_ao.png` (`Non-Color`, estratta da `glTF Material Output -> Occlusion` di `to_glb_aaa`, ricollegata al node group `glTF Material Output` per preservare `occlusionTexture` in `_animated.glb`, copiata in `*_textures/` per Unity `_OcclusionMap`, e collegata con `ShaderNodeMix` (`MULTIPLY`, Factor=`0.50`, nodo `Falco3DGen_AO_Multiply`) SOLO in `setup_studio_scene_for_blend()` dopo gli export GLB/FBX).
 
-### B. Formato Autodesk FBX (`.fbx`)
-- **Generatore**: `bpy.ops.export_scene.fbx()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py).
+### B. Formato Autodesk FBX (`.fbx`) & GLB Animato (`.glb`)
+- **Generatore**: `bpy.ops.export_scene.fbx()` e `bpy.ops.export_scene.gltf()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py).
 - **Parametri Reali di Export**:
-  - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`, **`mesh_smooth_type="FACE"`**, **`use_tspace=True`** (tangenti MikkTSpace preservate insieme alle normali custom su rotazioni `+Y→-Y` via `mesh.transform(Matrix...)`; su `.glb` attivi `export_normals=True, export_tangents=True`).
-  - `axis_forward="-Z"`, `axis_up="Y"` (convenzione Y-up Unity, con normalizzazione modello a `-Y` forward in Blender)
-  - Mesh statiche (`rig_type="none"`): `object_types={"MESH"}`, `bake_anim=False`, `has_skeleton=false`, `has_animation=false`
-  - Mesh riggate: `object_types={"ARMATURE", "MESH"}`, `use_armature_deform_only=True`, `add_leaf_bones=False`
+  - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`, **`mesh_smooth_type="FACE"`**, **`use_tspace=True`** (tangenti MikkTSpace preservate insieme alle normali custom su rotazioni `+Y→-Y` via `mesh.transform(Matrix...)`; su `.glb` attivi `export_normals=True`, `export_tangents=True` e **`export_morph=True`** a [blender_rig_pipeline.py:2678](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L2678)).
+  - **Preservazione Shape Key / Blendshapes (Fase E)**: in export FBX viene impostato dinamicamente **`use_mesh_modifiers=not has_shape_keys`** (`use_mesh_modifiers=False` quando sono presenti shape key, [blender_rig_pipeline.py:2699](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L2699)) perché Blender scarterebbe altrimenti le shape key applicando i modificatori; in export GLB **`export_morph=True`** preserva i 5 morph target (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`).
+  - `axis_forward="-Z"`, `axis_up="Y"` (convenzione Y-up Unity, con normalizzazione modello a `normalized_facing_axis="-Y"` in Blender).
+  - Mesh statiche (`rig_type="none"`): `object_types={"MESH"}`, `bake_anim=False`, `has_skeleton=false`, `has_animation=false`.
+  - Mesh riggate: `object_types={"ARMATURE", "MESH"}`, `use_armature_deform_only=True`, `add_leaf_bones=False`.
   - **Export multi-clip NLA**: per preservare tutte le NLA track anziché la sola action attiva, `arm_obj.animation_data.action` viene temporaneamente azzerata (`None`) con `bake_anim_use_nla_strips=True`, `bake_anim_use_all_actions=False`, `bake_anim_step=1.0`, `path_mode="COPY"`, `embed_textures=True`.
-    - Umanoidi `all_standard`: tutte le **8 clip** BVH CC0 (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`).
+    - Umanoidi `all_standard`: tutte le **8 clip** (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`), sia via mocap BVH sia in fallback procedurale (`_bake_procedural_humanoid_pack`).
     - Non-umanoidi `generic` `all_standard`: **4 clip** morfologiche (`idle`, `walk`, `run`, `jump`).
 - **Compatibilità Verificata**:
-  - **Blender 4.0.2 / 5.2.3 LTS**: **VERIFICATO (`FUNZIONA`)** — test `test_aaa_export_quality.py` (`albedo_max_diff=0.0`, `glb_has_ao=true`, `has_ao_mix=true`, `min_face_loop_dot > 0`) e reimportazione FBX su `650e17ae`, `2536cc6f` e `a38751de`.
+  - **Blender `4.0.2` (export container) & `5.2.3 LTS` (verifica host)**: **VERIFICATO (`FUNZIONA`)** — test `test_aaa_export_quality.py` (`albedo_max_diff=0.0`, `glb_has_ao=true`, `has_ao_mix=true`, `min_face_loop_dot > 0`) e reimportazione FBX su `650e17ae`, `2536cc6f` e `a38751de`.
   - **Unity 6 (`6000.5.4f1` URP)**: **VERIFICATO (`FUNZIONA`)** tramite [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e `Falco3DGenAssetPostprocessor.cs`:
-    - Estrazione PNG + copia `*_ao.png` dalla cartella sibling `*_textures/` + sintesi `Material_0_metallic_smoothness.png` + `maxTextureSize=4096` / `anisoLevel=8` + `importTangents=Import`.
-    - `falco3dgen_none_none_10919e28_unity.fbx` (`FalcoAAAExportVerifier`): `allPassed=true`, `Universal Render Pipeline/Lit`, `179,295` vertici/normali/tangenti, **`_BaseMap`, `_BumpMap` (`NormalMap`, Scale=1), `_MetallicGlossMap`, `_OcclusionMap` (`Strength=1`) tutti `4096×4096`**.
-    - `650e17ae`, `2536cc6f`, `a38751de`, `131b7e24`, `16c04da3`: tutti **PASS**.
+    - Estrazione PNG + copia `*_ao.png` dalla cartella sibling `*_textures/` + sintesi `Material_0_metallic_smoothness.png` + `maxTextureSize=4096` / `anisoLevel=8` + `importTangents=Import` + filtro tracce `Key|*`.
+    - Export AAA 4K (`falco3dgen_none_none_10919e28_unity.fbx`, `FalcoAAAExportVerifier`): `allPassed=true`, `Universal Render Pipeline/Lit`, `179,295` vertici/normali/tangenti, `_BaseMap`, `_BumpMap`, `_MetallicGlossMap`, `_OcclusionMap` tutti `4096×4096`.
+    - **Fase E Full Rig + Blendshapes**: verificato in Unity 6 `6000.5.4f1` con **52 ossa Mecanim mappate** (`mappedHumanBones=52`: 19 base + 30 dita + `Jaw`/`LeftEye`/`RightEye`) + **5 blendshapes** (`blendShapeCount=5`: `Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), `allPassed=true`.
+    - `650e17ae`, `2536cc6f`, `a38751de`, `131b7e24`, `16c04da3` e turnaround MV 8 clip: tutti **PASS**.
 
 ### C. Formato Progetto Blender (`.blend`) & Studio Lighting (`setup_studio_scene_for_blend`)
-- Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L283) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:
+- Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L366) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:
   - **HDRI World**: impacchettamento di `assets/hdri/forest.exr` nel World shader.
   - **Illuminazione a 3 punti**: `Falco3DGen_KeyLight`, `Falco3DGen_FillLight`, `Falco3DGen_RimLight` calibrate sui bounds della mesh.
   - **Camera & Color Management**: camera `Falco3DGen_Camera` centrata sull'oggetto e trasformazione colore `AgX`.
-- **Compatibilità Verificata (Blender 5.2.3 LTS)**:
+  - **Preview Pulita NLA**: nel `.blend` con `all_standard` resta attiva una sola traccia (`walk`) evitando somme di deformazioni tra strip sovrapposte.
+- **Compatibilità Verificata (Blender `5.2.3 LTS`)**:
   - Render Cycles/EEVEE diretto dei file `.blend` (`24_blender_spiderman_pbr.png`) coerente con l'anteprima Web `<model-viewer>`, tutte le immagini 4096×4096 PNG impacchettate, NLA tracks complete (`0.2403m` su Spider-Man humanoid, `0.7099m` su T-Rex).
 
 ---
 
-## 3. Stato Storico dei Problemi di Export (Aggiornamento 2026-11-19)
+## 3. Stato Storico dei Problemi di Export
 
-1. **Inversione Asse Frontale (`+Y` vs `-Y`)**: **RISOLTO** (`ADR-002` + `detect_facing_direction_vertices`).
+1. **Inversione Asse Frontale (`+Y` vs `-Y`)**: **RISOLTO** (`ADR-002` + `detect_facing_direction_vertices` + `normalized_facing_axis="-Y"`).
 2. **Perdita Materiali/Colori in FBX e `.blend` (`Separate Color` + WEBP)**: **RISOLTO** con `prepare_pbr_materials_for_export` (PNG PBR 4096×4096 + rimozione nodi `Separate Color`) e `setup_studio_scene_for_blend` (HDRI + `AgX`).
 3. **Export di Una Sola Animazione su FBX**: **RISOLTO** con azzeramento temporaneo di `action` prima dell'export `bake_anim_use_nla_strips=True` (`8` clip su Umanoidi `all_standard`, `4` clip su Generici `all_standard`).
 4. **Mapping Mecanim Humanoid in Unity 6 (`Required human bone not found`)**: **RISOLTO** in `Falco3DGenAssetPostprocessor.cs` usando `UnityEngine.HumanTrait.BoneName` (senza spazi) e normalizzazione `SerializedObject` dei suffissi `"(Clone)"`.
-5. **Vincolo Pose Flesse / Basamenti**: resta opportuno usare `Pose -> Enforce T-Pose` in casi con arti adiacenti al torso o generazioni su piedistallo (es. `2536cc6f` con leggera pinzatura sull'avambraccio destro durante `walk`). È ora disponibile anche `--normalize_bind_pose` (opt-in) supportato dall'analisi `pose_analysis`.
-6. **Fase D — Ossa Extra Umanoidi, Prop Meccanici Rigidi & Prova Clip Unity 6 (`6000.5.4f1`)**:
-   - Gli export Humanoid preservano tutte le ossa extra del `joints_graph` (verificato via Web UI + Unity 6 su rig 23 ossa con `Jaw`, `LeftEye`, `RightEye`, `ExtraTail` -> `mappedHumanBones=22`, `totalTransforms=26`, twist max `15.29°`, anca `47.98°`, braccia `43.82°`/`43.69°`).
-   - I prop meccanici (`prop_mechanical` / `mechanical_prop`) esportano verso Unity come `Generic` con pesi rigidi 100% (verificato `nonRigidVertices=0 / 1200` su `falco3dgen_manual_walk_16c04da3_unity.fbx`).
+5. **Vincolo Pose Flesse / Basamenti**: resta opportuno usare `Pose -> Enforce T-Pose` in casi con arti adiacenti al torso o generazioni su piedistallo; è inoltre disponibile `--normalize_bind_pose` (opt-in) supportato dall'analisi `pose_analysis`.
+6. **Fase D — Ossa Extra Umanoidi & Prop Meccanici Rigidi**:
+   - Gli export Humanoid preservano tutte le ossa extra del `joints_graph` (verificato via Web UI + Unity 6 su rig 23 ossa -> `mappedHumanBones=22`, `totalTransforms=26`, twist max `15.29°`).
+   - I prop meccanici (`prop_mechanical` / `mechanical_prop`) esportano verso Unity come `Generic` con pesi rigidi 100% (`nonRigidVertices=0 / 1200`).
+7. **Fase E — Mani 30 Ossa Non-Distruttive & Blendshapes Facciali**:
+   - Con `include_fingers=True` e `include_face_rig=True`, l'FBX imposta `use_mesh_modifiers=False` per preservare le shape key e il GLB abilita `export_morph=True`; verificato end-to-end in Unity 6 `6000.5.4f1` (`52` ossa Mecanim mappate + `5` blendshapes, `allPassed=true`).
 
 ---
 
@@ -73,4 +82,3 @@ Tutti i file esportati dalla pipeline risiedono rigorosamente ed **esclusivament
 - **`exports/<nome_modello>/blender/`**: pacchetto autosufficiente per Blender (`<nome>_blender.blend`, `<nome>_animated.glb`, `<nome>_manifest.json`, `<nome>_textures/`).
 
 È tassativamente vietato da regola di progetto copiare, trasferire o disperdere automaticamente file in cartelle esterne (quali cartelle di progetti Unity esterni, Desktop o cartella Downloads di sistema). Il prelievo dei file è a gestione esclusiva dell'utente.
-

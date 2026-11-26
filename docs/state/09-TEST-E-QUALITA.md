@@ -1,23 +1,45 @@
 # 09. Suite di Test e Garanzia della Qualità
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+**Data Snapshot**: 26 Novembre 2026 | **Branch**: `main`
 
 ---
 
 ## 1. Mappa dei Test Automatizzati Esistenti
 
-Tutti i test risiedono nella cartella `tests/` ed eseguono validazioni quantitative su fixture geometriche fisse, invarianze metamorfiche o euristiche di classificazione:
+Tutti i test risiedono nella cartella `tests/` e coprono validazioni unitarie/algoritmiche su fixture geometriche e moduli Python, verifiche di export Blender/PBR/rigging, test di gestione risorse (`GpuExecutionGate`, `tmp_storage_gc`) e test end-to-end su browser Chrome reale (`http://localhost:7860`).
 
 | File di Test | Cosa Testa | Stato Oggi | Comando per Eseguirlo | Tempo Tipico | Report Generato |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`tests/test_branch_classification.py`** | Category Router a 3 rami su 15 fixture di tuning e 4 di held-out | **PASS** (19/19, 100%) | `docker exec Falco3DGen-pipeline python tests/test_branch_classification.py` | 5.8s | `tests/branch_classification_report.json` |
-| **`tests/test_metamorphic.py`** | Invarianza a specchio ($X \to -X$), scala ($\times 1.5$), rotazione yaw ($5^\circ$) e rumore sui vertici ($\sigma=0.005 H$) | **PASS** (4/4 invarianti) | `docker exec Falco3DGen-pipeline python tests/test_metamorphic.py` | 4.2s | `tests/metamorphic_report.json` |
-| **`tests/test_lineart_detector.py`** | Riconoscimento immagini line-art, bozzetti e rendering monocromatici | **PASS** (6/6 asserzioni) | `docker exec Falco3DGen-pipeline python tests/test_lineart_detector.py` | 0.02s | Output a console unittest |
-| **`tests/test_phase2a2_unified.py`** | Benchmark unificato Phase 2a.2 (tuning set, held-out, mannequin $N=30$, manifest SHA-256) | **PASS** (Overall Pass: True) | `docker exec Falco3DGen-pipeline python tests/test_phase2a2_unified.py` | 18.5s | `tests/phase2a2_report.json` |
-| **`tests/test_mannequin_generator.py`** | Generatore procedurale di mannequin umanoidi con pose e proporzioni randomizzate | **PASS** | `docker exec Falco3DGen-pipeline python tests/test_mannequin_generator.py` | 3.1s | Output a console |
-| **`tests/test_rigging_metrics.py`** | Benchmark baseline del rigger legacy e misura del cross-bleed pesi via Blender | **PASS** | `docker exec Falco3DGen-pipeline blender --background --python tests/test_rigging_metrics.py` | 3.8s | `tests/baseline_rigging_report.json` |
-| **`tests/test_phase2a1_unified.py`** | Test di regressione per l'iterazione 2a.1 (sub-voxel refinement) | **PASS** | `docker exec Falco3DGen-pipeline python tests/test_phase2a1_unified.py` | 12.0s | `tests/phase2a1_report.json` |
-| **`tests/test_phase2a.py`** | Test preliminare Phase 2a (voxel curve skeleton iniziale) | **PASS** | `docker exec Falco3DGen-pipeline python tests/test_phase2a.py` | 8.5s | `tests/phase2a_report.json` |
-| **`tests/test_e2e_browser.py`** | Test end-to-end via browser headless con polling progress | **NON VERIFICATO** | Script headless locale (richiede server 7860 e browser CDP) | ~45s | Output a console |
+| **`tests/test_phase_a_vram_hands_semaphore.py`** | Semaforo GPU `GpuExecutionGate`, risposta `409 Busy`, `LOW_VRAM=1` safe-by-default | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase_a_vram_hands_semaphore.py` | 0.5s | Output console unittest |
+| **`tests/test_aaa_export_quality.py`** | Export PBR 4K bit-exact (`max_diff=0.0`), estrazione/cablaggio `*_ao.png`, tangenti, default `1536` e `NAF 1024 bf16` | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_aaa_export_quality.py` | 4.5s | Output console unittest |
+| **`tests/test_export_organization_and_modal.py`** | Sanitizzazione nome modello, struttura `exports/<nome>/{unity,blender}/`, auto-suffisso `_v2`, scansione `/api/models` | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_export_organization_and_modal.py` | 0.4s | Output console unittest |
+| **`tests/test_phase_d_multitrack_and_humanoid_extra.py`** | Routing multi-track (`humanoid`, `creature_generic`, `prop_static`, `prop_mechanical`), ossa extra umanoidi e skinning rigido meccanico | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase_d_multitrack_and_humanoid_extra.py` | 1.8s | Output console unittest |
+| **`tests/test_phase_e_hands_face_blendshapes.py`** | Fase E: 30 ossa dita non-distruttive + `Jaw`/`LeftEye`/`RightEye` + 5 blendshapes facciali (`Blink_L/R`, `JawOpen`, `Smile`, `Frown`) | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase_e_hands_face_blendshapes.py` | 1.2s | Output console unittest |
+| **`tests/test_multiview_coherence_and_all_clips.py`** | Coerenza multi-vista (`pipeline_mv.json`, azimut 90°/270°, normalizzazione RGBA), `_find_crotch_z`, asse volto `-Y` ed export 8 clip complete | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_multiview_coherence_and_all_clips.py` | 2.1s | Output console unittest |
+| **`tests/test_tmp_storage_gc.py`** | `pixal3d/utils/tmp_storage_gc.py`: TTL 30m, quota LRU 1024 MB (isteresi 85%), finestra protezione 180s, `ActivePathRegistry`, pruning dir vuote e sweep `/tmp/gradio` | **PASS** (10/10) | `docker exec falco3d-pipeline python -m unittest tests/test_tmp_storage_gc.py` | 0.2s | Output console unittest |
+| **`tests/test_phase1_foundations.py`** | Fondazioni Fase 1 (cache purge, export statico default, riggability base) | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase1_foundations.py` | 1.0s | Output console unittest |
+| **`tests/test_phase2_humanoid_quality.py`** | Qualità rig umanoide Fase 2 (`-Y` forward, skinning geodetico difensivo, roll L/R, 19 ossa Mecanim) | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase2_humanoid_quality.py` | 6.0s | Output console unittest |
+| **`tests/test_phase3_mocap_animations.py`** | Retargeting mocap BVH (`mocap_retargeter.py`), compensazione rest-pose e pacchetto `all_standard` | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase3_mocap_animations.py` | 3.5s | Output console unittest |
+| **`tests/test_phase4_skeleton_editor.py`** | Editor scheletro 3D interattivo (6 template + `mechanical_prop`, serializzazione `joints_graph`, re-bake) | **PASS** | `docker exec falco3d-pipeline python -m unittest tests/test_phase4_skeleton_editor.py` | 2.8s | Output console unittest |
+| **`tests/test_branch_classification.py`** | Category Router a 3 rami su 15 fixture di tuning e 4 di held-out | **PASS** (19/19, 100%) | `docker exec falco3d-pipeline python tests/test_branch_classification.py` | 5.8s | `tests/branch_classification_report.json` |
+| **`tests/test_metamorphic.py`** | Invarianza a specchio ($X \to -X$), scala ($\times 1.5$), rotazione yaw ($5^\circ$) e rumore vertici ($\sigma=0.005 H$) — import corretto verso `pixal3d` | **PARZIALE (2/4 PASS, 2/4 FAIL)** | `docker exec falco3d-pipeline python tests/test_metamorphic.py` | 4.2s | `tests/metamorphic_report.json` |
+| **`tests/test_phase2a2_unified.py`** | Benchmark unificato Phase 2a.2 (tuning set, held-out, mannequin $N=30$, manifest SHA-256) | **PASS** (Overall Pass: True) | `docker exec falco3d-pipeline python tests/test_phase2a2_unified.py` | 18.5s | `tests/phase2a2_report.json` |
+| **`tests/test_mannequin_generator.py`** | Generatore procedurale di mannequin umanoidi con pose e proporzioni randomizzate | **PASS** | `docker exec falco3d-pipeline python tests/test_mannequin_generator.py` | 3.1s | Output console |
+| **`tests/test_rigging_metrics.py`** | Benchmark baseline del rigger e misura del cross-bleed pesi via Blender | **PASS** | `docker exec falco3d-pipeline blender --background --python tests/test_rigging_metrics.py` | 3.8s | `tests/baseline_rigging_report.json` |
+| **`tests/test_phase2a1_unified.py`** | Test di regressione per l'iterazione 2a.1 (sub-voxel refinement) | **PASS** | `docker exec falco3d-pipeline python tests/test_phase2a1_unified.py` | 12.0s | `tests/phase2a1_report.json` |
+| **`tests/test_phase2a.py`** | Test preliminare Phase 2a (voxel curve skeleton iniziale) | **PASS** | `docker exec falco3d-pipeline python tests/test_phase2a.py` | 8.5s | `tests/phase2a_report.json` |
+| **`tests/test_chrome_studio_e2e.js`** | Test E2E Chrome reale sulla Web UI Studio (`http://localhost:7860`): flusso completo editor, rig ed export | **PASS** | `node tests/test_chrome_studio_e2e.js` (con Chrome CDP 9222) | ~45s | Output console & export verificati |
+| **`tests/test_phase_e_chrome_e2e.js`** | Test E2E Chrome reale Fase E (`PHASE_E_CHROME_E2E_OK`): 52 ossa (30 dita + 3 volto), 5 blendshapes, 0 errori console, GC `/app/tmp` verificato | **PASS** | `node tests/test_phase_e_chrome_e2e.js` (con Chrome CDP 9222) | ~35s | Output console + `exports/` |
+| **`tests/test_mv_robot_all_clips_chrome_e2e.js`** | Test E2E Chrome reale Multi-View (`MV_ROBOT_8CLIPS_CHROME_E2E_OK`): Front+Back+Left, 52 ossa, 5 blendshapes, 8 clip + switcher UI | **PASS** | `node tests/test_mv_robot_all_clips_chrome_e2e.js` (con Chrome CDP 9222) | ~180s | Output console + `exports/` |
+| **`tests/test_e2e_browser.py`** | Vecchio harness headless Python con polling progress (superato dagli E2E Chrome `.js`) | **NON VERIFICATO** | Script locale (richiede server 7860 e browser CDP) | ~45s | Output console |
+
+### Dettaglio Onesto su `tests/test_metamorphic.py` (Esecuzione 26 Novembre 2026)
+Dopo la correzione degli import legacy verso il package reale `pixal3d`, la riesecuzione in container Docker `falco3d-pipeline` ha prodotto il seguente esito:
+- **Scaling ($\times 1.5$)**: **PASS** (`0.0% H` errore massimo).
+- **Yaw ($5^\circ$)**: **PASS** (`1.835% H` errore massimo).
+- **Mirror ($X \to -X$)**: **FAIL** (`40.489 mm` errore residuo di simmetria).
+- **Vertex Noise ($\sigma = 0.005 H$)**: **FAIL** (`5.371% H`, oltre la soglia di accettazione).
+
+Questo debito di robustezza metamorfica è registrato in [11-LIMITI-NOTI-E-DEBITO.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/11-LIMITI-NOTI-E-DEBITO.md) ed è pianificato come intervento opzionale di ricalibrazione post-Fase F.
 
 ---
 
@@ -53,19 +75,23 @@ Situate in `tests/fixtures/held_out/`:
 
 ---
 
-## 3. Cosa NON è Coperto da Test Automatizzati
+## 3. Copertura Raggiunta vs Cosa NON è Ancora Coperto
 
-1. **Pipeline di Generazione Neurale End-to-End**: Non esistono test CI che eseguano la catena completa `Text/Image -> DiT Flow -> Mesh Decoding` su GPU, a causa dei tempi di esecuzione (45-60s per modello) e del consumo di VRAM.
-2. **Skinning e Deformazione Mesh V2**: Poiché la Fase 3 non è implementata, non esistono test per la generazione di vertex groups, pesi difensivi o valutazione del volume preservation durante la flessione degli arti.
-3. **Import ed Esecuzione in Unity Editor**: L'apertura dei file `.fbx` in Unity, l'associazione dell'Avatar Humanoid Mecanim e l'applicazione di clip di animazione non sono coperte da test automatici headless.
-4. **Resilienza alle Concorrenze Multi-Utente**: Non esistono test di carico per verificare il comportamento del server con più richieste contemporanee di generazione su `/gradio_api/call/generate_3d`.
-5. **Casi Limite di Input Grafico**: Non sono testati input con immagini ad altissima risoluzione (> 4K), formati con canali alpha non convenzionali o immagini corrotte.
+### Aree Ora Coperte (Colmate rispetto allo snapshot precedente)
+- **Skinning Geodetico V2, Fase D & Fase E**: coperti da `test_phase2_humanoid_quality.py`, `test_phase_d_multitrack_and_humanoid_extra.py` e `test_phase_e_hands_face_blendshapes.py` (copertura 100% vertici, barriere mediali/bilaterali, skinning rigido meccanico, 30 ossa dita non-distruttive + 5 blendshapes).
+- **Import ed Esecuzione in Unity 6 (`6000.5.4f1` URP) & Blender 5.2.3 LTS**: validati con script di verifica automatizzati (`FalcoImportVerifier`, `FalcoPhaseDVerifier`, `FalcoAAAExportVerifier`, `FalcoPhaseEHumanoidVerifier`) su mesh statiche 4K PBR+AO, umanoidi 19/22/52 ossa + 5 blendshapes, `Generic` creature/meccanici e pacchetti da 8 clip animate (dettagli in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md)).
+- **Test End-to-End Web UI su Chrome Reale**: coperti da `test_chrome_studio_e2e.js`, `test_phase_e_chrome_e2e.js` e `test_mv_robot_all_clips_chrome_e2e.js` con controllo a zero errori console JS.
+
+### Cosa NON è Coperto da Test Automatizzati
+1. **CI Automatizzata GPU su Push (GitHub Actions / Runner)**: Non esiste una pipeline CI remota che esegua automaticamente i test unitari, i test Chrome E2E o la generazione neurale su GPU ad ogni push/commit; tutte le suite vengono lanciate manualmente in locale sul container `falco3d-pipeline`.
+2. **Stress Test di Concorrenza HTTP Multi-Utente**: La mutua esclusione del semaforo GPU (`GpuExecutionGate`) è testata a livello unitario su 6 thread (`test_phase_a_vram_hands_semaphore.py`), ma mancano benchmark di carico HTTP prolungati sotto decine di richieste simultanee (fuori ambito per l'uso locale singolo utente).
+3. **Casi Limite di Input Grafico Malformato**: Non esistono test sistematici su immagini ultra-risoluzione (> 8K), file corrotti/troncati o profili colore/canali alpha non standard.
+4. **Linting, Type-Checking Statico e Formattazione Automatica**: Assenti (vedi sezione seguente).
 
 ---
 
 ## 4. Stato di Linting, Type-Checking e Formattazione
 
-- **Type-Checking (Mypy / Pyright)**: **ASSENTE**. Nessun tool di type-checking statico è configurato. Nel codice (`app.py`, `Falco3DGen/`) sono presenti type hints parziali (`Optional`, `Dict`, `Tuple`), ma non vengono validati sistematicamente.
-- **Linter (Flake8 / Ruff / Pylint)**: **ASSENTE**. Nessun file di configurazione (`.flake8`, `ruff.toml`, `pyproject.toml`) è presente nella radice del progetto. Lo stile del codice presenta formattazione mista (indentazioni a 4 spazi, righe lunghe oltre 120 caratteri, import duplicati).
+- **Type-Checking (Mypy / Pyright)**: **ASSENTE**. Nessun tool di type-checking statico è configurato. Nel codice (`app.py`, `pixal3d/`) sono presenti type hints parziali (`Optional`, `Dict`, `Tuple`), ma non vengono validati sistematicamente.
+- **Linter (Flake8 / Ruff / Pylint)**: **ASSENTE**. Nessun file di configurazione (`.flake8`, `ruff.toml`, `pyproject.toml`) è presente nella radice del progetto. Lo stile del codice presenta formattazione mista (indentazioni a 4 spazi, righe lunghe oltre 120 caratteri).
 - **Formatters (Black / isort)**: **ASSENTE**. Nessun hook pre-commit o script di formattazione automatica attivo.
-

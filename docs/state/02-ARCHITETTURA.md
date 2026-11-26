@@ -1,51 +1,64 @@
 # 02. Architettura del Sistema
-**Data Snapshot**: 17 Novembre 2026 | **Commit Base**: `47fa461` (tag `phase-2a-final`) | **Branch**: `docs/state-snapshot`
+**Data Snapshot**: 26 Novembre 2026 | **Branch**: main
 
 ---
 
 ## 1. Topologia di Sistema e Container Docker
 
-Il sistema Falco3DGen è orchestrato mediante Docker Compose come servizio singolo (`Falco3DGen`), eseguito in un container Linux Ubuntu 24.04 con pass-through GPU completo per l'architettura NVIDIA Blackwell (`sm_120`).
+Il sistema Falco3DGen è orchestrato mediante Docker Compose come servizio singolo (`falco3d` in [docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml)), eseguito nel container Linux `falco3d-pipeline` (Ubuntu 24.04) con pass-through GPU completo per l'architettura NVIDIA Blackwell (`sm_120`). Le verifiche PBR/render e di importazione finale sull'host Windows usano **Blender 5.2.3 LTS** e **Unity 6 (`6000.5.4f1` URP)**.
 
 ```mermaid
 flowchart TD
     subgraph Host["Host Machine: Windows 11 Pro (Build 26300)"]
         Browser["Web Browser (Chrome / Brave)\nhttp://localhost:7860"]
-        UnityHost["Unity Engine Editor\n(Import Assets / Testing)"]
+        UnityHost["Unity 6 (6000.5.4f1 URP)\nImport FBX / Avatar 52 ossa / PBR 4K"]
+        BlenderHost["Blender 5.2.3 LTS (Host)\nVerifiche PBR & Render Esterni"]
         GPU["NVIDIA GeForce RTX 5070 Ti\n16303 MiB VRAM | Driver 621.14 | CUDA UMD 13.5"]
     end
 
     subgraph Docker["Docker Engine / WSL2 (docker-desktop)"]
-        subgraph Container["Container: Falco3DGen-pipeline (Ubuntu 24.04.5 LTS)"]
+        subgraph Container["Container: falco3d-pipeline (Ubuntu 24.04.5 LTS)"]
             FastAPI["FastAPI / Gradio Server\napp.py (PID 1)"]
+            GateGC["GpuExecutionGate(max_concurrent=1)\n+ tmp_storage_gc (TTL 30m / LRU 1024 MB)"]
             PyTorch["PyTorch 2.11.0+cu130\n(sm_120 C++/CUDA extensions)"]
-            BlenderProc["Blender 4.0.2 Headless\n(subprocess invocation)"]
+            BlenderProc["Blender 4.0.2 Headless\n(subprocess rigging & export)"]
         end
     end
 
     Browser -->|HTTP :7860 REST & Web UI| FastAPI
+    FastAPI --> GateGC
     GPU -.->|NVIDIA Container Toolkit --gpus all| PyTorch
-    FastAPI -->|Subprocess call CLI| BlenderProc
-    FastAPI -->|PyTorch inference| PyTorch
+    GateGC -->|Serialized PyTorch inference| PyTorch
+    FastAPI -->|Subprocess CLI| BlenderProc
 
     subgraph Volumes["Volumi e Bind Mounts"]
         V1["./ (Repo Root) <--> /app"]
         V2["./exports <--> /app/exports"]
         V3["./tmp <--> /app/tmp"]
         V4["./hf_cache <--> /root/.cache/huggingface"]
+        V5["Docker Volume: falco3d_fastcache <--> /var/cache/falco3dgen_fast"]
     end
+
+    V2 -.-> UnityHost
+    V2 -.-> BlenderHost
 ```
 
 ### Specifiche Porte, Processi e Volumi
-- **Porte Esportate**: `7860:7860` (esposta sia su `0.0.0.0` che su `[::]`).
-- **Processo Principale**: `python app.py --low_vram --bg_init --host 0.0.0.0 --port 7860` (`Dockerfile:58`, `docker-compose.yml:9`).
-- **Processi Secondari (on-demand)**: Invocazioni CLI di Blender: `blender --background --python Falco3DGen/utils/blender_rig_pipeline.py -- <args>` (`app.py:560`).
-- **Shared Memory**: `shm_size: "8gb"` configurato in `docker-compose.yml:25` per prevenire crash su data loader multi-thread.
-- **Volumi Montati**:
-  - `.` montato su `/app`: Consente il live code mounting e l'esecuzione diretta del codice del branch.
-  - `./exports` montato su `/app/exports`: Destinazione persistente per modelli `.glb`, `.blend`, `.fbx`.
-  - `./tmp` montato su `/app/tmp`: Cache temporanea di upload, maschere alpha, sezioni e preview.
-  - `./hf_cache` montato su `/root/.cache/huggingface`: Cache persistente per evitare il re-download dei pesi HuggingFace (oltre 26 GB su disco).
+- **Servizio & Container**: servizio Compose `falco3d`, container `falco3d-pipeline` ([docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L2-L6)).
+- **Porte Esportate**: `7860:7860` (esposta su `0.0.0.0` e `[::]`).
+- **Processo Principale**: `python app.py --low_vram --bg_init --host 0.0.0.0 --port 7860` ([Dockerfile](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile#L75), [docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L7)).
+- **Concorrenza GPU & Garbage Collection**:
+  - [gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/gpu_semaphore.py): `GpuExecutionGate(max_concurrent=1)` serializza tutti i job GPU (`generate`, `extract_glb`, `text_to_image`, `synthesize_multiview`) esponendo stato coda non bloccante.
+  - [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py): daemon periodico e hook post-job per `/app/tmp` (TTL 30 minuti, quota LRU `1024 MB`, rimozione immediata delle `work_dir` `rig_*`/`rebake_*`, pruning directory vuote e sweep `/tmp/gradio`).
+- **Processi Secondari (on-demand)**: Invocazioni CLI di Blender 4.0.2 headless da [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py#L390-L465):
+  `blender --background --python pixal3d/utils/blender_rig_pipeline.py -- <args>`
+- **Shared Memory**: `shm_size: "8gb"` ([docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L35)).
+- **Volumi Montati** ([docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L22-L27)):
+  - `.` $\leftrightarrow$ `/app`: Live code mounting del repository (`main`).
+  - `./exports` $\leftrightarrow$ `/app/exports`: Destinazione esclusiva e persistente degli asset esportati, organizzati in `exports/<nome>/unity/` e `exports/<nome>/blender/`.
+  - `./tmp` $\leftrightarrow$ `/app/tmp`: Workspace temporaneo gestito da `tmp_storage_gc.py`.
+  - `./hf_cache` $\leftrightarrow$ `/root/.cache/huggingface`: Cache persistente dei pesi HuggingFace (Pixal3D SV/MV, MoGe-2, DINOv3, RMBG-2.0, BiRefNet, Zero123++ v1.2).
+  - `falco3d_fastcache` $\leftrightarrow$ `/var/cache/falco3dgen_fast`: Volume Docker nativo Linux ad alte prestazioni (`FALCO_FAST_CKPT_CACHE`) per lo swap rapido su disco dei checkpoint (`DiskOffloadedModel`) evitando la latenza del bridge filesystem Windows/WSL2.
 
 ---
 
@@ -53,112 +66,120 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    UserIn["Input Utente: Testo (Prompt) o Immagine (PNG/JPG)"] --> RouterInput{Tipo Input?}
+    UserIn["Input Utente: Prompt Testuale / Immagine Singola / Multi-Vista 4 Angoli"] --> RouterInput{Modalita Input?}
 
-    subgraph Stage1["1. Preprocessing & Conditioning"]
-        RouterInput -->|Prompt Testuale| T2I["/api/text_to_image\nDiffusione 2D locale"]
-        T2I --> RawImg["Immagine 2D RGB (512x512)"]
-        RouterInput -->|File Upload| RawImg
+    subgraph Stage1["1. Preprocessing, Auto-MV & Conditioning"]
+        RouterInput -->|Prompt Testuale| T2I["/api/text_to_image\npixal3d/utils/text_to_image.py"]
+        T2I --> RawImg["Immagine 2D RGB"]
+        RouterInput -->|Immagine Singola| RawImg
+        RawImg -->|Opzionale Auto-MV Beta| Zero123["Zero123++ v1.2\nmultiview_synthesizer.py\n(6 viste 320x320 -> 4 angoli)"]
+        RouterInput -->|Upload 4 Viste Reali| MVImgs["Set 4 Viste (Fronte/Retro/Dx/Sx)"]
+        Zero123 --> MVImgs
         RawImg --> RemBG["RMBG-2.0 / BiRefNet\nAlpha Matting"]
-        RemBG --> RGBA["Immagine RGBA matted (1024x1024)"]
-        RGBA --> MoGe["MoGe-2 Model\nCamera & Depth Estimation"]
-        MoGe --> CamParams["FOV, Distance, Camera Intrinsics/Extrinsics"]
-        RGBA --> DINO["DINOv3 ViT-L/16\nFeature Extraction"]
-        DINO --> VisCond["Visual Condition Tokens"]
+        MVImgs --> RemBG
+        RemBG --> RGBA["Immagini RGBA Centrate (1.1x)"]
+        RGBA --> MoGe["MoGe-2 ViT-L\nCamera & Depth Estimation"]
+        RGBA --> DINO["DINOv3 ViT-L/16 + NAF 1024 bf16\n(GPU >= 12 GB)"]
     end
 
-    subgraph Stage2["2. Generazione 3D Neurale (DiT Flow)"]
-        VisCond & CamParams --> SparseDiT["Sparse Structure DiT\n(ss_flow_img_dit_1_3B_64)"]
-        SparseDiT --> SpCoords["Sparse Occupancy Coordinates (64^3)"]
-        SpCoords --> ShapeSLAT["Shape SLAT DiT (512 -> 1024)\n(slat_flow_img2shape_dit)"]
-        ShapeSLAT --> ShapeFeat["Structured Latent Features (Shape)"]
-        ShapeFeat --> TexSLAT["Texture SLAT DiT (1024)\n(slat_flow_imgshape2tex_dit)"]
-        TexSLAT --> TexFeat["Structured Latent Features (Texture)"]
+    subgraph Stage2["2. Generazione 3D Neurale (GpuExecutionGate max_concurrent=1)"]
+        MoGe & DINO --> PipeChoice{Single-View o Multi-Vista?}
+        PipeChoice -->|Single-View| SVDiT["pixal3d_image_to_3d.py\n1536 default | euler_aaa 18 step"]
+        PipeChoice -->|Multi-Vista 4 Angoli| MVDiT["pixal3d_mv_image_to_3d.py\n4 denoiser ufficiali *_mv (pipeline_mv.json)"]
+        SVDiT --> Latents["Sparse Coords + Shape SLAT + Texture SLAT"]
+        MVDiT --> Latents
     end
 
-    subgraph Stage3["3. Estrazione Mesh & Geometria"]
-        ShapeFeat & TexFeat --> MeshDecoder["Shape & Tex Decoders\n(FlexiCubes / Marching Cubes)"]
-        MeshDecoder --> RawMesh["Mesh RAW Poligonale\n(~1.5M vertici, PBR Color)"]
-        RawMesh --> Decimator["Decimazione Trimesh\n(Target: 100k - 1M facce)"]
-        Decimator --> BakedGLB["Asset 3D Estratto (.glb)\n/app/tmp/<session>.glb"]
+    subgraph Stage3["3. Estrazione Mesh & Baking PBR AAA 4K"]
+        Latents --> Decoders["Shape & Tex VAE Decoders\n(FlexiCubes / Dual Contouring)"]
+        Decoders --> Baker["pixal3d/utils/aaa_pbr_baker.py (to_glb_aaa)\n4K PNG Lossless + High->Low Normal + Cavity AO + UV Dilation"]
+        Baker --> PreviewGLB["Asset 3D Estratto (.glb)\n/app/tmp/<session>.glb"]
     end
 
-    subgraph Stage4["4. Rigging Dispatch & Export"]
-        BakedGLB --> CategoryRouter{"Category Router\n(riggability_checker.py)"}
-        CategoryRouter -->|Oggetto Rigido / Prop| StaticExport["Export Statico (.glb)\nPivot & Origine standard"]
-        CategoryRouter -->|Animale / Creatura| AnimalRig["UniRig (ADR-02)\nNON IMPLEMENTATO -> Export Statico"]
-        CategoryRouter -->|Umanoide Canonico / Dinamico| RigEngine{"Scelta Rigger"}
-        RigEngine -->|Legacy Engine| BlenderRig["blender_rig_pipeline.py\n(Rigid / Heat Skinning)"]
-        RigEngine -->|V2 Fast-Path (Congelato)| JointEst["Falco3DGen/rigging/joint_estimator.py\n(Stima 19 Joint Mecanim)"]
-        JointEst -.->|Fase 3 Non Implementata| SkinningMissing["Skinning v2 Assente"]
-        BlenderRig --> FinalGLB["GLB Rigged & Animato"]
-        BlenderRig --> FinalBlend["Blend File con Armatura"]
-        BlenderRig --> FinalFBX["FBX Unity-Ready"]
+    subgraph Stage4["4. Rigging Universale v2 (Fasi A-E) & Export Organizzato"]
+        PreviewGLB --> Viewport3D["Web UI <model-viewer>\nPreview 360 & Skeleton Studio Interattivo"]
+        PreviewGLB --> CatRouter{"Category Router & Templates\nriggability_checker.py + skeleton_templates.py"}
+        CatRouter -->|Prop Statico| PropExport["Export Statico (Pivot -Y)\nNessuna Armatura"]
+        CatRouter -->|Prop Meccanico| MechRig["Template mechanical_prop\n(4 ossa rigide 100%)"]
+        CatRouter -->|Non-Umanoide: Quadruped/Bird/Biped/Serpent/Tree| NonHumRig["SkeletonGraph + CurveSkeleton + SDFClamper\n(5 template Generic)"]
+        CatRouter -->|Umanoide Mecanim| HumRig["JointEstimator Sub-Voxel (19 ossa)\n+ Fase E hand_face_rig.py\n(+30 dita, Jaw/Occhi = 52 ossa + 5 blendshapes)"]
+        MechRig & NonHumRig & HumRig --> BlenderEngine["pixal3d/utils/blender_rig_pipeline.py (Blender 4.0.2)\nSkinning Geodetico/Difensivo v2\n+ Fase D mocap_retargeter.py (8 clip BVH NLA)"]
+        PropExport & BlenderEngine --> OutUnity["exports/<nome>/unity/\nFBX + PBR PNG 4K + Manifest JSON"]
+        PropExport & BlenderEngine --> OutBlender["exports/<nome>/blender/\nBLEND + GLB + Texture PBR 4K"]
     end
-
-    BakedGLB --> Viewport3D["Web UI <model-viewer>\nPreview Interattiva 360°"]
 ```
 
 ---
 
 ## 3. Alberatura del Repository e Spiegazione dei Componenti
 
-```
+La cartella fisica del package applicativo è `pixal3d/`; la cartella `falco3dgen/` contiene esclusivamente lo shim di alias minuscolo [falco3dgen/\_\_init\_\_.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/__init__.py) che registra `sys.modules['falco3dgen'] = pixal3d`.
+
+```text
 Falco3DGen/
-├── assets/                     # Asset statici interfaccia (immagini di esempio, icone SVG, stili CSS)
-│   └── images/                 # 20+ campioni 2D usati dal carosello esempi della UI
-├── configs/                    # Configurazioni YAML e dizionari per inferenza DiT e decoders
-├── data_toolkit/               # Script di utilità per preprocessing dataset e conversioni
-├── docs/                       # Documentazione tecnica e registri decisionali
-│   ├── plans/
-│   │   └── rigging-v2.md       # Piano architetturale Rigging v2 e registri ADR-01 .. ADR-09
-│   └── state/                  # Snapshot completo dello stato reale del repository (questo set)
-│       └── screenshots/        # Catture della Web UI (01..04)
-├── exports/                    # Cartella di output montata per file esportati (.glb, .blend, .fbx)
-├── hf_cache/                   # Cache montata su host per i modelli HuggingFace (~26 GB)
-├── Falco3DGen/                    # Package applicativo principale
-│   ├── datasets/               # Moduli loader per dataset 3D sintetici e reali
-│   ├── models/                 # Definizioni PyTorch delle reti neurali (DiT, Sparse Conv, Attention)
-│   ├── modules/                # Primitive volumetriche, sparse tensor, layer di proiezione
-│   ├── pipelines/              # Pipeline di inferenza:
-│   │   ├── base.py             # Classe base pipeline con lifecycle memoria GPU/CPU
-│   │   ├── Falco3DGen_image_to_3d.py # Pipeline single-view e orchestratore principale DiT
-│   │   ├── Falco3DGen_mv_image_to_3d.py # Pipeline multi-view sperimentale
-│   │   ├── trellis2_image_to_3d.py # Pipeline derivata da architettura Trellis v2
-│   │   └── trellis2_texturing.py # Pipeline texturing SLAT condizionata
-│   ├── renderers/              # Renderer differenziabili basati su nvdiffrast e nvdiffrec
-│   ├── representations/        # Rappresentazioni volumetriche (Mesh, Octree, Voxel, FlexiCubes)
-│   ├── rigging/                # Sottosistema Rigging V2 nativo (Scipy/Trimesh) - FASE 2a CONGELATA:
-│   │   ├── config.py           # Costanti Mecanim, pesi topologici ed envelope A-T
-│   │   ├── curve_skeleton.py   # Scheletro a curve via EDT su occupancy grid e Dijkstra
-│   │   ├── engine.py           # Entry-point pipeline stima joint e benchmark
-│   │   ├── extremity_classifier.py # Riconoscimento geometrico 5 estremità (testa, mani, piedi)
-│   │   ├── joint_estimator.py  # Calcolo stazioni anatomiche e affettamento ortogonale sub-voxel
-│   │   ├── riggability_checker.py # Classificatore euristico a 3 rami (umanoide, animale, oggetto)
-│   │   └── sdf_clamping.py     # Clamping difensivo dei joint all'interno dell'EDT volume
-│   ├── trainers/               # Moduli di addestramento (non utilizzati a runtime d'inferenza)
-│   └── utils/                  # Utilità di supporto:
-│       ├── blender_rig_pipeline.py # Rigger umanoide legacy basato su script Blender headless
-│       ├── lineart_detector.py # Euristica di rilevamento immagini line-art / sketch
-│       ├── rig_and_animate.py  # Wrapper di invocazione rigging per le API FastAPI
-│       └── text_to_image.py    # Pipeline locale di generazione 2D text-to-image
-├── tests/                      # Suite di test, fixture e report di benchmark
-│   ├── artifacts/              # Render PNG di debug e marker dei joint generati dai test
-│   ├── fixtures/               # Mesh 3D (.glb) sintetiche e reali usate nei benchmark
-│   │   └── held_out/           # Fixture di test non viste in fase di taratura (held-out set)
-│   ├── baseline_rigging_report.json # Report storico del rigger legacy
-│   ├── branch_classification_report.json # Validazione del Category Router
-│   ├── gt_manifest.json        # Manifest crittografico SHA-256 dei ground truth
-│   ├── metamorphic_report.json # Validazione invarianze (specchio, scala, rotazione, rumore)
-│   ├── phase2a2_report.json    # Risultati benchmark unificato Phase 2a.2 (tuning + held-out + mannequin)
-│   └── test_*.py               # File di test pytest/unittest
-├── tmp/                        # Spazio temporaneo di scambio per sessioni attive e progress polling
-├── app.py                      # Server backend FastAPI + Gradio Web Server (Entry-point)
-├── docker-compose.yml          # Definizione del servizio Docker, volumi, risorse GPU e porte
-├── Dockerfile                  # Istruzioni di build del container basato su Ubuntu 24.04 e CUDA 13.0
-├── index.html                  # Frontend web a pagina singola (interfaccia utente HTML5/JS/CSS)
-├── PROJECT.md                  # Note e documentazione sintetica sul progetto
-└── requirements.txt            # Dipendenze Python dichiarate (con MoGe escluso per no-deps)
+├── assets/                          # Asset statici, HDRI, sample e libreria mocap
+│   ├── hdri/                        # Environment map EXR (courtyard, forest, sunset)
+│   ├── internet_samples/            # Campioni 2D di riferimento per test UI
+│   ├── mocap/                       # 8 clip BVH canoniche CC0-1.0 (idle..spin) + index.json
+│   └── villa/                       # 4 viste ortogonali (fronte, retro, destro, sinistro) per test MV
+├── configs/                         # Configurazioni YAML/JSON per inferenza DiT e decoder
+├── data_toolkit/                    # Script di utilità per preprocessing dataset
+├── docs/                            # Documentazione tecnica e piani architetturali
+│   ├── plans/                       # ADR-001, ADR-002, piano-tecnico-scientifico, rigging-v2, STATO-LAVORO
+│   ├── specifications/              # Specifiche contrattuali dei giunti (joint_definitions.md)
+│   └── state/                       # Snapshot aggiornato dello stato reale (00..13 + UNITY-CHECKLIST.md)
+│       └── screenshots/             # Evidenze visuali Web UI, Skeleton Studio, Blender 5.2.3 & PBR 4K
+├── exports/                         # Cartella esclusiva export: exports/<nome>/{unity,blender}/
+├── falco3dgen/                      # Shim di alias minuscolo verso il package fisico pixal3d/
+│   └── __init__.py
+├── hf_cache/                        # Cache montata su host per checkpoint HuggingFace
+├── pixal3d/                         # Package Python applicativo principale
+│   ├── datasets/                    # Loader per dataset 3D volumetrici e PBR
+│   ├── models/                      # Reti PyTorch (DiT, Sparse Conv, SC-VAE, Flow Matching)
+│   ├── modules/                     # Attention (SDPA/RoPE), Sparse Tensor, image_feature_extractor
+│   ├── pipelines/                   # Pipeline di inferenza attive:
+│   │   ├── base.py                  # Lifecycle GPU/CPU, DiskOffloadedModel & fastcache
+│   │   ├── pixal3d_image_to_3d.py   # Pipeline single-view (1536 default, euler_aaa, NAF 1024 bf16)
+│   │   ├── pixal3d_mv_image_to_3d.py # Pipeline multi-vista 4 angoli con i 4 denoiser ufficiali *_mv
+│   │   ├── rembg/                   # Wrapper BiRefNet / rimozione sfondo
+│   │   └── samplers/                # FlowEulerSampler (modalità euler / euler_aaa) + CFG mixins
+│   ├── renderers/                   # Renderer differenziabili (mesh, PBR, voxel via nvdiffrast)
+│   ├── representations/             # Rappresentazioni Mesh e Voxel
+│   ├── rigging/                     # Motore Auto-Rigging Universale v2 (Fasi A–E):
+│   │   ├── config.py                # Costanti Mecanim, assi canonici -Y e tolleranze
+│   │   ├── curve_skeleton.py        # Scheletro a curve EDT 3D + Dijkstra
+│   │   ├── engine.py                # Entry-point stima scheletro e orchestrazione v2
+│   │   ├── extremity_classifier.py  # Classificazione geometrica 5 estremità (testa, mani, piedi)
+│   │   ├── hand_face_rig.py         # Fase E: 30 ossa dita non-distruttive + Jaw/Occhi + 5 blendshapes
+│   │   ├── joint_estimator.py       # Stima sub-voxel 19 giunti Mecanim core
+│   │   ├── riggability_checker.py   # Category Router (umanoide, creatura, prop)
+│   │   ├── sdf_clamping.py          # Clamping difensivo dei giunti dentro l'EDT volume
+│   │   ├── skeleton_graph.py        # Contratto grafo ossa universale serializzabile (ADR-001)
+│   │   └── skeleton_templates.py    # 6 template morfologici + prop + mechanical_prop
+│   ├── trainers/                    # Moduli training e DinoV3Proj(MultiView)FeatureExtractor
+│   └── utils/                       # Utilità runtime, baking PBR, rigging, mocap e gestione risorse:
+│       ├── aaa_pbr_baker.py         # to_glb_aaa: 4K PNG lossless, High->Low Normal, Cavity AO, UV dilate
+│       ├── blender_rig_pipeline.py  # Script Blender 4.0.2 headless: skinning geodetico v2, NLA, export
+│       ├── gpu_semaphore.py         # GpuExecutionGate(max_concurrent=1) con telemetria coda
+│       ├── mesh_utils.py            # Utilità geometriche e normalizzazione mesh
+│       ├── mocap_retargeter.py      # Fase D: retargeting 8 clip BVH + mapping CMU/Mixamo
+│       ├── multiview_synthesizer.py # Auto-MV Beta via Zero123++ v1.2 (6 tile 320x320 -> 4 angoli)
+│       ├── render_utils.py          # Helper rendering anteprime
+│       ├── rig_and_animate.py       # Orchestratore subprocess Blender, cleanup immediato work_dir
+│       ├── text_to_image.py         # Pipeline locale text-to-image
+│       └── tmp_storage_gc.py        # GC automatico /app/tmp (TTL 30m, LRU 1024 MB, /tmp/gradio)
+├── scripts/                         # Automazione browser host (ensure_browser_ready.ps1, launch_chrome.js)
+├── tests/                           # Suite unit test, fixture sintetiche/reali e test E2E Chrome
+├── tmp/                             # Area temporanea montata su /app/tmp (gestita da tmp_storage_gc.py)
+├── app.py                           # Server backend FastAPI + Gradio (Entry-point)
+├── CHANGELOG.md                     # Registro modifiche secondo Keep a Changelog
+├── docker-compose.yml               # Definizione servizio falco3d, container falco3d-pipeline e volumi
+├── Dockerfile                       # Build Ubuntu 24.04 + PyTorch 2.11+cu130 + wheel sm_120 + Blender 4.0.2
+├── GEMINI.md                        # Regole vincolanti di progetto (Regole 1–6)
+├── index.html                       # Frontend Web UI italiana glassmorphic + Skeleton Studio
+├── inference.py                     # Script inferenza CLI single-view
+├── inference_mv.py                  # Script inferenza CLI multi-vista
+└── requirements.txt                 # Dipendenze Python core
 ```
 
 ---
@@ -166,23 +187,23 @@ Falco3DGen/
 ## 4. Comandi di Esecuzione e Bootstrap dell'Ambiente
 
 ### Avvio del Servizio Docker
-L'ambiente viene avviato dalla radice del repository su host Windows tramite Docker Compose:
+Dalla radice del repository su host Windows:
 ```powershell
 docker compose up -d
 ```
-Tale comando esegue il build dell'immagine `Falco3DGen-Falco3DGen:latest` (se non presente) e avvia il container con nome fisso `Falco3DGen-pipeline`.
+Avvia il servizio `falco3d` creando/eseguendo il container `falco3d-pipeline` e montando il volume dedicato `falco3d_fastcache`.
 
 ### Flag e Variabili d'Ambiente Attive
-All'interno del container vengono impostate le seguenti variabili (`docker-compose.yml:10-18`, `Dockerfile:3-16`):
-- `LOW_VRAM=1`: Impone il caricamento dei pesi neurali in memoria GPU solo on-demand per ogni stage, scaricandoli su RAM CPU al termine per contenere il picco sotto i 16 GB di VRAM.
-- `BG_INIT=1`: Inizializza i modelli in un thread background all'avvio del server senza bloccare la risposta HTTP delle pagine web e dell'endpoint `/app_config`.
-- `ATTN_BACKEND=sdpa`: Forza l'utilizzo di PyTorch Scaled Dot-Product Attention nativo evitando dipendenze binarie instabili su Blackwell.
-- `SPARSE_ATTN_BACKEND=sdpa`: Attiva il backend SDPA anche per i moduli di attenzione sparsi.
-- `HF_HOME=/root/.cache/huggingface`: Reindirizza la directory di download dei modelli verso il volume persistente montato su `./hf_cache`.
-- `NVIDIA_VISIBLE_DEVICES=all` e `NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics`: Espone l'accelerazione CUDA, OpenGL e i driver grafici all'interno del container.
+Configurate in [docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L10-L21) e [Dockerfile](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile#L3-L15):
+- `LOW_VRAM=1`: Caricamento on-demand dei pesi su GPU con offload su CPU/disco (`DiskOffloadedModel`) per mantenere il picco entro 16 GB VRAM.
+- `BG_INIT=1`: Inizializzazione asincrona dei modelli in background all'avvio del server.
+- `ATTN_BACKEND=sdpa` e `SPARSE_ATTN_BACKEND=sdpa`: Backend PyTorch Scaled Dot-Product Attention nativo compatibile con Blackwell `sm_120`.
+- `HF_HOME=/root/.cache/huggingface`: Cache persistente dei pesi montata su `./hf_cache`.
+- `FALCO_FAST_CKPT_CACHE=/var/cache/falco3dgen_fast`: Cache veloce su volume nativo Linux `falco3d_fastcache` per ridurre i tempi di swap dei denoiser SV/MV.
+- `MALLOC_ARENA_MAX=2`, `MALLOC_MMAP_THRESHOLD_=131072`, `MALLOC_TRIM_THRESHOLD_=131072`: Tuning allocatore glibc per rilasciare rapidamente la RAM host dopo l'offload dei tensori.
+- `NVIDIA_VISIBLE_DEVICES=all` e `NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics`: Pass-through CUDA e OpenGL.
 
 ### Comando Eseguito nel Container
 ```bash
 python app.py --low_vram --bg_init --host 0.0.0.0 --port 7860
 ```
-
