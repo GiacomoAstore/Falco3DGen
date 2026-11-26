@@ -19,6 +19,8 @@ services:
       MALLOC_MMAP_THRESHOLD_: "131072"
       MALLOC_TRIM_THRESHOLD_: "131072"
       FALCO_FAST_CKPT_CACHE: "/var/cache/falco3dgen_fast"
+      FALCO_ALLOW_TEST_FAULT_INJECT: "${FALCO_ALLOW_TEST_FAULT_INJECT:-0}"
+      FALCO_BAKER_FAULT_INJECT: "${FALCO_BAKER_FAULT_INJECT:-}"
     volumes:
       - .:/app
       - ./exports:/app/exports

@@ -80,6 +80,12 @@ from falco3dgen.utils import render_utils
 from falco3dgen.utils.multiview_synthesizer import synthesize_multiview_zero123plus
 from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate, sanitize_model_name
 from falco3dgen.utils.text_to_image import generate_image_from_text
+from falco3dgen.utils.aaa_pbr_baker import (
+    BakerRemeshError,
+    BakerUVError,
+    get_active_fault_injection,
+    is_cuda_oom_error,
+)
 from falco3dgen.utils.tmp_storage_gc import (
     ActivePathRegistry,
     DEFAULT_TMP_GC_INTERVAL_SEC,
@@ -1010,6 +1016,7 @@ async def homepage():
 @app.get("/app_config")
 async def get_config():
     """Return server configuration and pipeline readiness for frontend."""
+    active_fi = get_active_fault_injection()
     return JSONResponse({
         "low_vram": LOW_VRAM,
         "gpu_vram_gb": round(_GPU_VRAM_GB, 2),
@@ -1017,6 +1024,8 @@ async def get_config():
         "models_initializing": models_initializing,
         "models_error": models_error,
         "blender_available": find_blender_executable() is not None,
+        "fault_injection_active": active_fi is not None,
+        "fault_injection_mode": active_fi,
         **_gpu_lock.status(),
     })
 
@@ -2073,6 +2082,180 @@ def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, 
         return _extract_glb_impl(state_path, decimation_target, texture_size, session_id)
 
 
+def _extract_mesh_with_resilience(
+    mesh,
+    res: int,
+    decimation_target: int,
+    texture_size: int,
+    pipeline_obj,
+    fault_inject: Optional[str] = None,
+) -> Tuple[Any, Dict[str, Any]]:
+    """
+    Preventive 3-tier PBR mesh extraction resilience:
+    - Tier 1 (`tier1_aaa_full`): to_glb_aaa(remesh=True, texture_size_requested)
+    - OOM at >2048: flush VRAM + ONE retry at texture_size_requested (`tier1_aaa_oom_retry`),
+      then Tier 2a (`tier2_aaa_oom_2048`, remesh=True, 2048px)
+    - Non-OOM remesh/UV error: Tier 2b (`tier2_aaa_no_remesh`, remesh=False, texture_size_requested)
+    - Tier 3 (`tier3_ovoxel_fallback`): o_voxel.postprocess.to_glb (up to 2048px) with explicit approx normal/AO marker
+    """
+    from falco3dgen.utils.aaa_pbr_baker import to_glb_aaa
+
+    req_tex = int(texture_size)
+    aabb = [[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]]
+
+    def _call_aaa(tex_sz: int, remesh_flag: bool):
+        return to_glb_aaa(
+            vertices=mesh.vertices,
+            faces=mesh.faces,
+            attr_volume=mesh.attrs,
+            coords=mesh.coords,
+            attr_layout=pipeline_obj.pbr_attr_layout,
+            grid_size=res,
+            aabb=aabb,
+            decimation_target=decimation_target,
+            texture_size=int(tex_sz),
+            remesh=remesh_flag,
+            remesh_band=1,
+            remesh_project=0.9,
+            micro_normal_strength=0.20,
+            use_tqdm=True,
+        )
+
+    def _run_tier3(reason_text: str, tex_limit: int = 2048, oom_retried: bool = False):
+        tex_t3 = min(req_tex, int(tex_limit))
+        print(f"[Extract] {reason_text} — running Tier 3 o_voxel.postprocess.to_glb (texture_size={tex_t3})...")
+        _release_host_ram()
+        glb_out = o_voxel.postprocess.to_glb(
+            vertices=mesh.vertices,
+            faces=mesh.faces,
+            attr_volume=mesh.attrs,
+            coords=mesh.coords,
+            attr_layout=pipeline_obj.pbr_attr_layout,
+            grid_size=res,
+            aabb=aabb,
+            decimation_target=decimation_target,
+            texture_size=tex_t3,
+            remesh=True,
+            remesh_band=1,
+            remesh_project=0.9,
+            use_tqdm=True,
+        )
+        return glb_out, {
+            "baker_tier": "tier3_ovoxel_fallback",
+            "used_aaa_baker": False,
+            "degraded": True,
+            "oom_retried": bool(oom_retried),
+            "texture_size_requested": req_tex,
+            "texture_size_used": int(tex_t3),
+            "remesh_used": True,
+            "topology_sanitized": False,
+            "normal_source": "fallback_albedo_approx",
+            "ao_source": "fallback_albedo_approx",
+            "fallback_reason": f"Fallback Tier 3: normal/AO approssimate ({reason_text})",
+            "fault_injected": fault_inject,
+        }
+
+    # --- Tier 1 ---
+    try:
+        if fault_inject == "oom_4096" and req_tex > 2048:
+            raise torch.cuda.OutOfMemoryError("Injected fault: simulated CUDA OOM at 4096")
+        if fault_inject == "remesh_error":
+            raise BakerRemeshError("Injected fault: simulated Dual Contouring remesh failure")
+        if fault_inject == "tier3_ovoxel":
+            raise RuntimeError("Injected fault: simulated Tier 1+2 baker failure")
+
+        glb_out = _call_aaa(req_tex, True)
+        print(f"[Extract] Tier 1 AAA GPU PBR Baker completed (texture_size={req_tex}, remesh=True).")
+        return glb_out, {
+            "baker_tier": "tier1_aaa_full",
+            "used_aaa_baker": True,
+            "degraded": False,
+            "oom_retried": False,
+            "texture_size_requested": req_tex,
+            "texture_size_used": req_tex,
+            "remesh_used": True,
+            "topology_sanitized": True,
+            "normal_source": "aaa_high_to_low_rnm",
+            "ao_source": "aaa_geometric_cavity_dog",
+            "fallback_reason": None,
+            "fault_injected": fault_inject,
+        }
+    except Exception as exc1:
+        if is_cuda_oom_error(exc1):
+            if req_tex > 2048:
+                print(f"[Extract] CUDA OOM at {req_tex}px — flushing VRAM and retrying ONCE at {req_tex}px...")
+                _release_host_ram()
+                try:
+                    if fault_inject == "oom_4096":
+                        raise torch.cuda.OutOfMemoryError("Injected fault: persistent CUDA OOM on 4096 retry")
+                    glb_out = _call_aaa(req_tex, True)
+                    print(f"[Extract] Tier 1 4K OOM retry succeeded at {req_tex}px.")
+                    return glb_out, {
+                        "baker_tier": "tier1_aaa_oom_retry",
+                        "used_aaa_baker": True,
+                        "degraded": False,
+                        "oom_retried": True,
+                        "texture_size_requested": req_tex,
+                        "texture_size_used": req_tex,
+                        "remesh_used": True,
+                        "topology_sanitized": True,
+                        "normal_source": "aaa_high_to_low_rnm",
+                        "ao_source": "aaa_geometric_cavity_dog",
+                        "fallback_reason": f"CUDA OOM recuperato al retry {req_tex}px dopo flush VRAM",
+                        "fault_injected": fault_inject,
+                    }
+                except Exception as exc_retry:
+                    if is_cuda_oom_error(exc_retry):
+                        print(f"[Extract] Persistent CUDA OOM at {req_tex}px — downgrading to Tier 2a (2048px AAA)...")
+                        _release_host_ram()
+                        try:
+                            glb_out = _call_aaa(2048, True)
+                            return glb_out, {
+                                "baker_tier": "tier2_aaa_oom_2048",
+                                "used_aaa_baker": True,
+                                "degraded": True,
+                                "oom_retried": True,
+                                "texture_size_requested": req_tex,
+                                "texture_size_used": 2048,
+                                "remesh_used": True,
+                                "topology_sanitized": True,
+                                "normal_source": "aaa_high_to_low_rnm",
+                                "ao_source": "aaa_geometric_cavity_dog",
+                                "fallback_reason": f"CUDA OOM persistente a {req_tex}px dopo retry: downgrade a 2048px AAA",
+                                "fault_injected": fault_inject,
+                            }
+                        except Exception as exc2a:
+                            return _run_tier3(f"Tier 2a 2048px fallito ({exc2a})", tex_limit=1024, oom_retried=True)
+                    return _run_tier3(f"Retry {req_tex}px fallito ({exc_retry})", tex_limit=2048, oom_retried=True)
+            return _run_tier3(f"CUDA OOM a {req_tex}px ({exc1})", tex_limit=min(req_tex, 1024), oom_retried=False)
+
+        if isinstance(exc1, (BakerRemeshError, BakerUVError)):
+            print(f"[Extract] Remesh/UV error ({exc1}) — trying Tier 2b AAA without remesh at {req_tex}px...")
+            _release_host_ram()
+            try:
+                glb_out = _call_aaa(req_tex, False)
+                return glb_out, {
+                    "baker_tier": "tier2_aaa_no_remesh",
+                    "used_aaa_baker": True,
+                    "degraded": True,
+                    "oom_retried": False,
+                    "texture_size_requested": req_tex,
+                    "texture_size_used": req_tex,
+                    "remesh_used": False,
+                    "topology_sanitized": True,
+                    "normal_source": "aaa_high_to_low_rnm",
+                    "ao_source": "aaa_geometric_cavity_dog",
+                    "fallback_reason": f"Errore remesh/UV: {exc1} -> fallback AAA no-remesh",
+                    "fault_injected": fault_inject,
+                }
+            except Exception as exc2b:
+                return _run_tier3(f"Tier 2b no-remesh fallito ({exc2b})", tex_limit=2048, oom_retried=False)
+
+        import traceback
+        traceback.print_exc()
+        return _run_tier3(f"{type(exc1).__name__}: {exc1}", tex_limit=2048, oom_retried=False)
+
+
 def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int, session_id: str = "") -> FileData:
     _reset_progress(session_id)
     _update_progress("Decodifica rappresentazione latente 3D", 0, 1)
@@ -2085,46 +2268,15 @@ def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int
         torch.cuda.empty_cache()
         _update_progress("Decodifica rappresentazione latente 3D", 1, 1)
 
-        from falco3dgen.utils.aaa_pbr_baker import to_glb_aaa
-
-        used_aaa_baker = False
-        try:
-            glb = to_glb_aaa(
-                vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
-                coords=mesh.coords, attr_layout=pipeline.pbr_attr_layout,
-                grid_size=res, aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-                decimation_target=decimation_target, texture_size=texture_size,
-                remesh=True, remesh_band=1, remesh_project=0.9,
-                micro_normal_strength=0.20, use_tqdm=True,
-            )
-            used_aaa_baker = True
-            print(f"[Extract] AAA GPU PBR Baker completed (texture_size={texture_size}, remesh_project=0.9, High->Low Normal + Cavity AO).")
-        except RuntimeError as exc:
-            if "out of memory" in str(exc).lower() and texture_size > 2048:
-                print(f"[Extract] CUDA OOM in AAA Baker at texture_size={texture_size}, retrying at 2048...")
-                gc.collect()
-                torch.cuda.empty_cache()
-                glb = to_glb_aaa(
-                    vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
-                    coords=mesh.coords, attr_layout=pipeline.pbr_attr_layout,
-                    grid_size=res, aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-                    decimation_target=decimation_target, texture_size=2048,
-                    remesh=True, remesh_band=1, remesh_project=0.9,
-                    micro_normal_strength=0.20, use_tqdm=True,
-                )
-                used_aaa_baker = True
-                print("[Extract] AAA GPU PBR Baker completed at 2048 fallback.")
-            else:
-                print(f"[Extract] AAA Baker failed ({exc}), falling back to o_voxel.postprocess.to_glb...")
-                gc.collect()
-                torch.cuda.empty_cache()
-                glb = o_voxel.postprocess.to_glb(
-                    vertices=mesh.vertices, faces=mesh.faces, attr_volume=mesh.attrs,
-                    coords=mesh.coords, attr_layout=pipeline.pbr_attr_layout,
-                    grid_size=res, aabb=[[-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]],
-                    decimation_target=decimation_target, texture_size=min(texture_size, 2048),
-                    remesh=True, remesh_band=1, remesh_project=0.9, use_tqdm=True,
-                )
+        glb, extract_meta = _extract_mesh_with_resilience(
+            mesh=mesh,
+            res=res,
+            decimation_target=decimation_target,
+            texture_size=texture_size,
+            pipeline_obj=pipeline,
+            fault_inject=get_active_fault_injection(),
+        )
+        used_aaa_baker = bool(extract_meta.get("used_aaa_baker", False))
         del mesh
         mesh = None
         # Proper rotation (det = +1): preserves tangent-space handedness of Normal Map
@@ -2146,11 +2298,23 @@ def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int
                         normal_tex = generate_pbr_normal_map(base_tex, strength=0.45)
                         if normal_tex is not None:
                             mat.normalTexture = normal_tex
+                        else:
+                            extract_meta["normal_source"] = "none"
                         ao_tex = generate_pbr_ao_map(base_tex)
                         if ao_tex is not None:
                             mat.occlusionTexture = ao_tex
+                        else:
+                            extract_meta["ao_source"] = "none"
                         print("[Extract] Attached fallback calibrated Tangent Normal Map and AO to GLB material.")
+                    else:
+                        extract_meta["normal_source"] = "none"
+                        extract_meta["ao_source"] = "none"
+                else:
+                    extract_meta["normal_source"] = "none"
+                    extract_meta["ao_source"] = "none"
             except Exception as _pbr_exc:
+                extract_meta["normal_source"] = "none"
+                extract_meta["ao_source"] = "none"
                 print(f"[Extract] Warning generating fallback PBR normal/AO maps: {_pbr_exc}")
 
         out_glb = os.path.join(TMP_DIR, f"result_{int(time.time()*1000)}.glb")

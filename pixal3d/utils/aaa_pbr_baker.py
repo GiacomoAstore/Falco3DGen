@@ -12,6 +12,7 @@ Upgrades standard o_voxel GLB extraction to studio AAA quality:
 """
 
 from typing import Dict, Optional, Tuple, Union
+import os
 import cv2
 import numpy as np
 import torch
@@ -21,6 +22,36 @@ import cumesh
 import nvdiffrast.torch as dr
 from flex_gemm.ops.grid_sample import grid_sample_3d
 from tqdm import tqdm
+
+
+ALLOWED_BAKER_FAULT_INJECT_MODES = frozenset({"oom_4096", "remesh_error", "tier3_ovoxel"})
+
+
+class BakerRemeshError(RuntimeError):
+    """Non-OOM failure during Dual Contouring remesh, simplify, or manifold sanitization."""
+
+
+class BakerUVError(RuntimeError):
+    """Non-OOM failure during UV unwrapping or CUDA UV rasterization."""
+
+
+def is_cuda_oom_error(exc: BaseException) -> bool:
+    """Return True if an exception represents GPU CUDA out-of-memory."""
+    if isinstance(exc, torch.cuda.OutOfMemoryError):
+        return True
+    msg = str(exc).lower()
+    return "out of memory" in msg or "cuda error: out of memory" in msg
+
+
+def get_active_fault_injection() -> Optional[str]:
+    """
+    Return the active test fault-injection mode only when explicitly gated ON
+    with FALCO_ALLOW_TEST_FAULT_INJECT=1; returns None in normal production runs.
+    """
+    if os.environ.get("FALCO_ALLOW_TEST_FAULT_INJECT", "0").strip() != "1":
+        return None
+    mode = os.environ.get("FALCO_BAKER_FAULT_INJECT", "").strip().lower()
+    return mode if mode in ALLOWED_BAKER_FAULT_INJECT_MODES else None
 
 
 def _compute_vertex_tbn_opengl(
@@ -368,77 +399,92 @@ def to_glb_aaa(
     # --- Step 3: Remesh / Simplify ---
     if pbar:
         pbar.set_description("Remeshing & Decimation (AAA)")
-    if not remesh:
-        mesh.simplify(decimation_target * 3, verbose=verbose)
-        _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
-        mesh.simplify(decimation_target, verbose=verbose)
-        _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
-    else:
-        center = aabb.mean(dim=0)
-        scale = (aabb[1] - aabb[0]).max().item()
-        resolution = grid_size.max().item()
-        mesh.init(*cumesh.remeshing.remesh_narrow_band_dc(
-            hp_vertices,
-            hp_faces,
-            center=center,
-            scale=(resolution + 3 * remesh_band) / resolution * scale,
-            resolution=resolution,
-            band=remesh_band,
-            project_back=remesh_project,
-            verbose=verbose,
-            bvh=bvh,
-        ))
-        mesh.simplify(decimation_target, verbose=verbose)
-        _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
+    try:
+        if not remesh:
+            mesh.simplify(decimation_target * 3, verbose=verbose)
+            _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
+            mesh.simplify(decimation_target, verbose=verbose)
+            _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
+        else:
+            center = aabb.mean(dim=0)
+            scale = (aabb[1] - aabb[0]).max().item()
+            resolution = grid_size.max().item()
+            mesh.init(*cumesh.remeshing.remesh_narrow_band_dc(
+                hp_vertices,
+                hp_faces,
+                center=center,
+                scale=(resolution + 3 * remesh_band) / resolution * scale,
+                resolution=resolution,
+                band=remesh_band,
+                project_back=remesh_project,
+                verbose=verbose,
+                bvh=bvh,
+            ))
+            mesh.simplify(decimation_target, verbose=verbose)
+            _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
+    except Exception as exc:
+        if is_cuda_oom_error(exc):
+            raise
+        raise BakerRemeshError(f"Remesh/topology stage failed (remesh={remesh}): {exc}") from exc
     if pbar:
         pbar.update(1)
 
     if int(mesh.num_faces) == 0:
-        raise RuntimeError("Mesh has 0 faces before uv_unwrap")
+        raise BakerRemeshError("Mesh has 0 faces before uv_unwrap")
 
     # --- Step 4: UV Unwrapping ---
     if pbar:
         pbar.set_description("UV Unwrapping (AAA)")
-    out_vertices, out_faces, out_uvs, out_vmaps = mesh.uv_unwrap(
-        compute_charts_kwargs={
-            "threshold_cone_half_angle_rad": mesh_cluster_threshold_cone_half_angle_rad,
-            "refine_iterations": mesh_cluster_refine_iterations,
-            "global_iterations": mesh_cluster_global_iterations,
-            "smooth_strength": mesh_cluster_smooth_strength,
-        },
-        return_vmaps=True,
-        verbose=verbose,
-    )
-    out_vertices = out_vertices.cuda()
-    out_faces = out_faces.cuda()
-    out_uvs = out_uvs.cuda()
-    out_vmaps = out_vmaps.cuda()
-    mesh.compute_vertex_normals()
-    out_normals = mesh.read_vertex_normals()[out_vmaps].float()
-    out_normals = out_normals / torch.linalg.norm(out_normals, dim=-1, keepdim=True).clamp_min(1e-8)
+    try:
+        out_vertices, out_faces, out_uvs, out_vmaps = mesh.uv_unwrap(
+            compute_charts_kwargs={
+                "threshold_cone_half_angle_rad": mesh_cluster_threshold_cone_half_angle_rad,
+                "refine_iterations": mesh_cluster_refine_iterations,
+                "global_iterations": mesh_cluster_global_iterations,
+                "smooth_strength": mesh_cluster_smooth_strength,
+            },
+            return_vmaps=True,
+            verbose=verbose,
+        )
+        out_vertices = out_vertices.cuda()
+        out_faces = out_faces.cuda()
+        out_uvs = out_uvs.cuda()
+        out_vmaps = out_vmaps.cuda()
+        mesh.compute_vertex_normals()
+        out_normals = mesh.read_vertex_normals()[out_vmaps].float()
+        out_normals = out_normals / torch.linalg.norm(out_normals, dim=-1, keepdim=True).clamp_min(1e-8)
+    except Exception as exc:
+        if is_cuda_oom_error(exc):
+            raise
+        raise BakerUVError(f"UV unwrap failed: {exc}") from exc
     if pbar:
         pbar.update(1)
 
     # --- Step 5: UV Rasterization & High-Poly Projection ---
     if pbar:
         pbar.set_description("Baking 4K PBR & Geometry Normals")
-    ctx = dr.RasterizeCudaContext()
-    uvs_rast = torch.cat(
-        [out_uvs * 2 - 1, torch.zeros_like(out_uvs[:, :1]), torch.ones_like(out_uvs[:, :1])],
-        dim=-1,
-    ).unsqueeze(0)
-    rast = torch.zeros((1, texture_size, texture_size, 4), device='cuda', dtype=torch.float32)
+    try:
+        ctx = dr.RasterizeCudaContext()
+        uvs_rast = torch.cat(
+            [out_uvs * 2 - 1, torch.zeros_like(out_uvs[:, :1]), torch.ones_like(out_uvs[:, :1])],
+            dim=-1,
+        ).unsqueeze(0)
+        rast = torch.zeros((1, texture_size, texture_size, 4), device='cuda', dtype=torch.float32)
 
-    for i in range(0, out_faces.shape[0], 100000):
-        rast_chunk, _ = dr.rasterize(
-            ctx,
-            uvs_rast,
-            out_faces[i:i + 100000],
-            resolution=[texture_size, texture_size],
-        )
-        mask_chunk = rast_chunk[..., 3:4] > 0
-        rast_chunk[..., 3:4] += i
-        rast = torch.where(mask_chunk, rast_chunk, rast)
+        for i in range(0, out_faces.shape[0], 100000):
+            rast_chunk, _ = dr.rasterize(
+                ctx,
+                uvs_rast,
+                out_faces[i:i + 100000],
+                resolution=[texture_size, texture_size],
+            )
+            mask_chunk = rast_chunk[..., 3:4] > 0
+            rast_chunk[..., 3:4] += i
+            rast = torch.where(mask_chunk, rast_chunk, rast)
+    except Exception as exc:
+        if is_cuda_oom_error(exc):
+            raise
+        raise BakerUVError(f"UV rasterization failed: {exc}") from exc
 
     mask = rast[0, ..., 3] > 0
 
