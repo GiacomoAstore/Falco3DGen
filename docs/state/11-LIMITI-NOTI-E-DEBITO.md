@@ -65,6 +65,13 @@
   2. `_find_neck_z` ([joint_estimator.py:60-75](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py#L60-L75)) ingannato da braccia alzate/oggetti laterali o armature larghe (`→ G2+G3`), più assenza di SDF clamping post-aggiunta dita/volto (`→ G2+G3`).
   3. Drift `UpperArm.tail` indietro (`Y=+0.271`) e strappi sui pauldron/torace su Cavaliere single-view (`max=45.62x`, `86` edge `>10x` in `PhaseG0b_Knight_Rig`) (`→ G2+G3` + `G5`).
   4. Taglio sagittale fisso `X = sagittal_x` in `bilateral_forbidden` ([blender_rig_pipeline.py:1211-1222](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L1211-L1222)) che spacca a metà singole gambe su soggetti ruotati in yaw (`42.9%` L/R split su Homer) (`→ G5`).
+  5. **Difetti reali provati da G0b su `real_fixture_object.glb` (statua in bronzo — soglie del gate NON ritarate)**:
+     - **Cosce a contatto con taglio secco mediana (`→ G5`)**: in `bilateral_forbidden` (`pixal3d/utils/blender_rig_pipeline.py:1211-1222`) il taglio a `±0.006 H` (`±1.08 cm`) lungo `sagittal_x` lascia ~31k vertici mediani senza peso gamba continuo creando uno scalino secco sulle cosce a contatto.
+     - **Clustering geodetico con ponti sotto `2.5 cm` (`→ G5`)**: su mesh dense (`n_verts > 35,000`), `grid_step = h/72 ≈ 2.5 cm` (`pixal3d/utils/blender_rig_pipeline.py:1413`) fonde i nodi del grafo attraverso fessure `< 2.5 cm` tra cosce a contatto e tra mano sul fianco e bacino (`max_stretch = 89.96x`, `3,715` edge `>10x`).
+     - **`pinned_limbs` ignorato in animazione (`→ G4`)**: il braccio bloccato sul fianco rilevato da `RiggabilityChecker` viene animato a piena corsa durante `walk`, strappando la zona mano↔bacino. **Criterio esplicito di accettazione G4**: ogni arto in `pinned_limbs` deve restare fermo o fortemente smorzato nelle clip.
+  6. **Rilevamento fronte su mesh con yaw (`→ G2a-2`) & Creatura corazzata (`→ G5/Fase H`)**:
+     - `detect_facing_direction_vertices()` presuppone mesh allineata agli assi (`|yaw| <= 10°`); su mesh con yaw elevato (es. Homer `-35°`) la proiezione su Y è falsata, per cui `detect_facing_direction` dovrà essere rieseguita dopo la normalizzazione dello yaw in `G2a-2` (fino ad allora i risultati con `|yaw| > 10°` non valgono come prova).
+     - `real_fixture_animal.glb` (quadrupede tipo tartaruga/armadillo) richiede skinning rigido dedicato del guscio (`→ G5 / Fase H`).
 
 ---
 

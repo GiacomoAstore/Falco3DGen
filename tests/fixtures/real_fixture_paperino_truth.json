@@ -1,0 +1,16 @@
+{
+  "category": "humanoid_fused_base",
+  "subcategory": "fused_base_humanoid_upper",
+  "expected_pose_type": "fused_base_humanoid_upper",
+  "expected_branch": "c",
+  "expected_template": "fused_base_humanoid_upper",
+  "requires_skeleton_editor": true,
+  "quality_gate_passed": false,
+  "alternatives": [
+    "static_export",
+    "rigid_prop",
+    "skeleton_studio"
+  ],
+  "label_status": "provisional",
+  "notes": "Provisional label awaiting user visual confirmation: fused lower body tears in walk (rig_integrity FAIL 97.8x) while upper body has valid humanoid head and bilateral arms."
+}

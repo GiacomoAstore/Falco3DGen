@@ -1,0 +1,8 @@
+{
+  "category": "humanoid",
+  "subcategory": "bronze_statue_closed_legs_hand_on_hip",
+  "expected_pose_type": "dynamic",
+  "expected_branch": "b",
+  "expected_template": "humanoid",
+  "notes": "Standing bronze male human statue, right arm bent with hand on hip, left arm along body, closed touching legs, curly hair, facing -Z in glTF."
+}

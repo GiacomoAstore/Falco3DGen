@@ -30,7 +30,7 @@ def generate_manifest():
             category = content.get("category", "unknown")
             joints_count = len(content.get("joints", {})) if "joints" in content else 0
             
-            manifest["entries"][fname] = {
+            entry = {
                 "sha256": fhash,
                 "category": category,
                 "subcategory": content.get("subcategory", fname.replace("_truth.json", "")),
@@ -38,6 +38,17 @@ def generate_manifest():
                 "joints_count": joints_count,
                 "size_bytes": os.path.getsize(fpath)
             }
+            for opt_key in (
+                "expected_branch",
+                "expected_template",
+                "requires_skeleton_editor",
+                "quality_gate_passed",
+                "alternatives",
+                "label_status",
+            ):
+                if opt_key in content:
+                    entry[opt_key] = content[opt_key]
+            manifest["entries"][fname] = entry
             print(f"Hashed {fname:35s}: {fhash[:16]}... ({joints_count} joints)")
 
     with open(MANIFEST_PATH, "w", encoding="utf-8") as f:

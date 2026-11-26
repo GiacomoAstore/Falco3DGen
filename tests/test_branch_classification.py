@@ -41,6 +41,12 @@ def evaluate_classification():
         "real_fixture_object"
     ]
 
+    manifest_path = os.path.join(FIXTURES_DIR, "gt_manifest.json")
+    manifest_entries = {}
+    if os.path.exists(manifest_path):
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest_entries = json.load(mf).get("entries", {})
+
     print("=== TUNING SET BRANCH CLASSIFICATION ===")
     print(f"{'Fixture':32s} | {'Expected':10s} | {'Actual':10s} | {'Match':7s} | {'Policy':25s}")
     print("-" * 95)
@@ -55,14 +61,18 @@ def evaluate_classification():
         rig = res["riggability"]
         actual_branch = rig["branch"]
 
-        # Expected branch
-        if name in ["fixture_canonical_tpose", "fixture_canonical_apose", "fixture_no_neck", "fixture_big_head", "fixture_orientation_asym"]:
+        # Expected branch (prefer gt_manifest.json when declared, fallback to documented defaults)
+        entry = manifest_entries.get(f"{name}_truth.json", {})
+        if "expected_branch" in entry:
+            expected_branch = entry["expected_branch"]
+        elif name in ["fixture_canonical_tpose", "fixture_canonical_apose", "fixture_no_neck", "fixture_big_head", "fixture_orientation_asym"]:
             expected_branch = "a"
-        elif name in ["fixture_hand_on_hip", "fixture_arm_forward", "real_fixture_paperino"]:
+        elif name in ["fixture_hand_on_hip", "fixture_arm_forward", "real_fixture_object"]:
             expected_branch = "b"
         elif name == "fixture_ambiguous_centaur_robot":
             expected_branch = "ambiguous"
         else:
+            # Includes real_fixture_paperino (provisional 'c' / fused_base_humanoid_upper) & quadrupeds/props
             expected_branch = "c"
 
         match = (actual_branch == expected_branch)

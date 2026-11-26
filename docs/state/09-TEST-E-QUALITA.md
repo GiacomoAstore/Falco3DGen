@@ -69,9 +69,12 @@ Situate in `tests/fixtures/held_out/`:
 - `held_out_slender_creature.glb`: Creatura snella dinamica.
 
 ### C. Fixture Reali Generate dalla Pipeline
-- `real_fixture_paperino.glb`: Mesh reale di Paperino generata dal modello single-view (10 MB, ~100k vertici).
-- `real_fixture_animal.glb`: Mesh reale di quadrupede generata da pipeline (3.7 MB).
-- `real_fixture_object.glb`: Mesh reale di oggetto solido generata da pipeline (37.5 MB).
+- `real_fixture_paperino.glb`: Mesh reale di Paperino generata dal modello single-view (10 MB, ~100k vertici). Ramo atteso provvisorio `c` (`fused_base_humanoid_upper`, `requires_skeleton_editor=True`, `quality_gate_passed=False`, alternative `["static_export", "rigid_prop", "skeleton_studio"]`, `label_status: "provisional"` in attesa di conferma visiva utente): base inferiore fusa indivisibile (in `walk` `rig_integrity` strappa a `97.80x`) con parte superiore umanoide valida.
+- `real_fixture_animal.glb`: Creatura quadrupede corazzata tipo tartaruga/armadillo generata da pipeline (3.7 MB), con 4 zampe corte e tozze, testa laterale e cresta di protuberanze sul guscio. Ramo atteso `c`, template `quadruped`, `requires_skeleton_editor=True` (skinning rigido del guscio tracciato per G5/Fase H).
+- `real_fixture_object.glb`: Statua umana in bronzo (37.5 MB, uomo in piedi, braccio destro piegato con mano sul fianco, sinistro lungo il corpo, gambe chiuse e a contatto, capelli ricci, spalle alla camera frontale glTF `-Z`). Ramo atteso `b` (umanoide con arto bloccato/mano sul fianco), template `humanoid` (nota: l'etichetta storica "oggetto solido" / ramo `c` era errata e dovuta al falso `gnd=0` da mesh sdraiata).
+
+> [!NOTE]
+> Il punteggio storico `19/19` di [test_branch_classification.py](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/test_branch_classification.py) era misurato su oggetti `Trimesh` in memoria (dove scattava l'euristica dimensionale, lasciando `real_fixture_object`, `real_fixture_animal`, `real_fixture_paperino` e `fixture_quadruped_dog` sdraiati) e non copriva il percorso `.glb` di produzione (`rig_and_animate.py` / `estimate_humanoid_joints(glb_path)`).
 
 ---
 

@@ -97,6 +97,45 @@
       "expected_pose_type": "static",
       "joints_count": 0,
       "size_bytes": 168
+    },
+    "real_fixture_animal_truth.json": {
+      "sha256": "5841246b6725809da34035e9e5f343d7be0a26c421526798461c0a12d6e0ce93",
+      "category": "animal",
+      "subcategory": "shelled_quadruped",
+      "expected_pose_type": "quadruped",
+      "joints_count": 0,
+      "size_bytes": 365,
+      "expected_branch": "c",
+      "expected_template": "quadruped",
+      "requires_skeleton_editor": true
+    },
+    "real_fixture_object_truth.json": {
+      "sha256": "cdb55b9a3a8199f728245d771356c2471ef506e0f633ebaeae5ff188703bebf9",
+      "category": "humanoid",
+      "subcategory": "bronze_statue_closed_legs_hand_on_hip",
+      "expected_pose_type": "dynamic",
+      "joints_count": 0,
+      "size_bytes": 339,
+      "expected_branch": "b",
+      "expected_template": "humanoid"
+    },
+    "real_fixture_paperino_truth.json": {
+      "sha256": "f89fc0db46b0a1e989b7a320bb2a2d2f142b56726bee0894925a03455d5e170b",
+      "category": "humanoid_fused_base",
+      "subcategory": "fused_base_humanoid_upper",
+      "expected_pose_type": "fused_base_humanoid_upper",
+      "joints_count": 0,
+      "size_bytes": 590,
+      "expected_branch": "c",
+      "expected_template": "fused_base_humanoid_upper",
+      "requires_skeleton_editor": true,
+      "quality_gate_passed": false,
+      "alternatives": [
+        "static_export",
+        "rigid_prop",
+        "skeleton_studio"
+      ],
+      "label_status": "provisional"
     }
   }
 }

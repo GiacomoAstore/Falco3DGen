@@ -1,0 +1,9 @@
+{
+  "category": "animal",
+  "subcategory": "shelled_quadruped",
+  "expected_pose_type": "quadruped",
+  "expected_branch": "c",
+  "expected_template": "quadruped",
+  "requires_skeleton_editor": true,
+  "notes": "Shelled quadruped creature (turtle/armadillo-like) with 4 short stout legs, side head, spiky shell ridge. Rigid shell skinning tracked for G5/Phase H."
+}
