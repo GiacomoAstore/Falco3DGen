@@ -29,5 +29,10 @@
 - **Regola Obbligatoria**: Tutti i file esportati dalla pipeline (FBX, GLB, BLEND, texture PNG, manifest JSON) devono essere generati e salvati **esclusivamente nella cartella `exports/` del progetto** (`exports/`).
 - **Divieto Assoluto**: È tassativamente vietato copiare, trasferire o esportare file in cartelle esterne al repository (es. cartelle Unity esterne, cartella Downloads dell'utente, Desktop o altre cartelle di sistema). Nessuno script o comando deve inquinare percorsi fuori da `exports/`. Sarà l'utente a prelevare o importare i file esportati secondo le proprie necessità.
 
+## 6. Sviluppo Esclusivamente sul Branch `main`
+- **Regola Obbligatoria**: Tutte le modifiche, i test e i commit devono essere eseguiti **direttamente sul branch `main`**.
+- **Divieto Assoluto**: È tassativamente vietato creare o staccare nuovi branch (es. `git checkout -b`, `git switch -c`, `git branch <nome>`), salvo esplicita richiesta dell'utente.
+
+
 
 
