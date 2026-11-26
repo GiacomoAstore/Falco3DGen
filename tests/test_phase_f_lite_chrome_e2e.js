@@ -447,7 +447,7 @@ async function main() {
         } else if (scenario === "missing_sidecar") {
             assert(args.glbPath, "--glb-path required for missing_sidecar");
             const meta = await client.eval(`window.prepareMissingSidecarStudio(${JSON.stringify(args.glbPath)}, ${JSON.stringify(args.glbUrl || "")})`);
-            assert(meta && meta.available === false && meta.status === "unavailable", `Expected unavailable meta, got ${JSON.stringify(meta)}`);
+            assert(meta && meta.available === false && meta.status === "unavailable" && meta.degraded === null, `Expected unavailable meta with degraded=null, got ${JSON.stringify(meta)}`);
 
             let badgeText = "";
             for (let i = 0; i < 30; i++) {
@@ -467,6 +467,7 @@ async function main() {
             for (const m of [unityManifest, blenderManifest]) {
                 assert(m.extraction_report === "unavailable", `Expected extraction_report=unavailable, got ${m.extraction_report}`);
                 assert(m.baker_tier === "unavailable", `Expected baker_tier=unavailable, got ${m.baker_tier}`);
+                assert(m.degraded === null, `Expected degraded=null when sidecar unavailable, got ${m.degraded}`);
                 assert(typeof m.extraction_report_reason === "string" && m.extraction_report_reason.length > 0, `Missing extraction_report_reason`);
             }
             console.log("SCENARIO_OK", { scenario, badge: badgeText, extraction_report: unityManifest.extraction_report, reason: unityManifest.extraction_report_reason });

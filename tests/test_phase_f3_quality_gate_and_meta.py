@@ -137,6 +137,7 @@ class TestPhaseF3QualityGateAndMeta(unittest.TestCase):
             self.assertFalse(d_miss["available"])
             self.assertEqual(d_miss["status"], "unavailable")
             self.assertEqual(d_miss["baker_tier"], "unavailable")
+            self.assertIsNone(d_miss["degraded"])
 
             # 6. Valid GLB with sidecar -> returns metadata
             r_ok = client.get("/api/extract_meta", params={"glb_path": valid_with_sidecar})
@@ -250,6 +251,7 @@ class TestPhaseF3QualityGateAndMeta(unittest.TestCase):
                     m = json.load(f)
                 self.assertEqual(m["extraction_report"], "unavailable")
                 self.assertEqual(m["baker_tier"], "unavailable")
+                self.assertIsNone(m["degraded"])
                 self.assertTrue(m.get("extraction_report_reason"))
                 self.assertEqual(m["normal_source"], "unavailable")
                 self.assertEqual(m["ao_source"], "unavailable")

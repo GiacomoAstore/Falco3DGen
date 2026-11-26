@@ -2468,7 +2468,7 @@ async def api_extract_meta(glb_path: str = ""):
         "available": False,
         "status": "unavailable",
         "baker_tier": "unavailable",
-        "degraded": False,
+        "degraded": None,
         "reason": "sidecar .meta.json scaduto o non trovato",
     })
 

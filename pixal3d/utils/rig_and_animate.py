@@ -555,7 +555,7 @@ def run_rig_and_animate(
         manifest_data["extraction_report"] = "unavailable"
         manifest_data["extraction_report_reason"] = "sidecar .meta.json scaduto o non trovato"
         manifest_data["baker_tier"] = "unavailable"
-        manifest_data["degraded"] = False
+        manifest_data["degraded"] = None
         manifest_data["texture_size_requested"] = None
         manifest_data["texture_size_used"] = None
         manifest_data["normal_source"] = "unavailable"
