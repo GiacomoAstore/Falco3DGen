@@ -82,6 +82,37 @@ def resolve_unique_export_dir(exports_dir: str, model_slug: str) -> Tuple[str, s
         version += 1
 
 
+def _load_extraction_report(input_glb: str) -> Optional[Dict]:
+    """
+    Read the `<glb>.meta.json` sidecar written at extraction time, or inherit
+    `extraction_report` from a sibling export manifest if available.
+    Returns None when expired or missing.
+    """
+    sidecar_path = f"{input_glb}.meta.json"
+    if os.path.isfile(sidecar_path):
+        try:
+            with open(sidecar_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+
+    parent_dir = os.path.dirname(os.path.abspath(input_glb))
+    if os.path.isdir(parent_dir):
+        for fname in sorted(os.listdir(parent_dir)):
+            if fname.endswith("_manifest.json"):
+                try:
+                    with open(os.path.join(parent_dir, fname), "r", encoding="utf-8") as f:
+                        mdata = json.load(f)
+                    rep = mdata.get("extraction_report") if isinstance(mdata, dict) else None
+                    if isinstance(rep, dict):
+                        return rep
+                except Exception:
+                    pass
+    return None
+
+
 def run_rig_and_animate(
     input_glb: str,
     output_dir: str,
@@ -506,6 +537,30 @@ def run_rig_and_animate(
     if "extra_bones" not in manifest_data:
         bones_m = manifest_data.get("bones") or []
         manifest_data["extra_bones"] = [bn for bn in bones_m if bn not in MECANIM_REQUIRED_SET] if resolved_rig_type == "humanoid" else []
+
+    ext_report = _load_extraction_report(input_glb)
+    if isinstance(ext_report, dict):
+        manifest_data["extraction_report"] = ext_report
+        manifest_data["baker_tier"] = ext_report.get("baker_tier")
+        manifest_data["degraded"] = bool(ext_report.get("degraded", False))
+        manifest_data["texture_size_requested"] = ext_report.get("texture_size_requested")
+        manifest_data["texture_size_used"] = ext_report.get("texture_size_used")
+        manifest_data["normal_source"] = ext_report.get("normal_source")
+        manifest_data["ao_source"] = ext_report.get("ao_source")
+        manifest_data["baker_fallback_reason"] = ext_report.get("fallback_reason")
+        if manifest_data.get("fallback_reason") is None and ext_report.get("fallback_reason"):
+            manifest_data["fallback_reason"] = ext_report.get("fallback_reason")
+        manifest_data["quality_gate"] = ext_report.get("quality_gate")
+    else:
+        manifest_data["extraction_report"] = "unavailable"
+        manifest_data["extraction_report_reason"] = "sidecar .meta.json scaduto o non trovato"
+        manifest_data["baker_tier"] = "unavailable"
+        manifest_data["degraded"] = False
+        manifest_data["texture_size_requested"] = None
+        manifest_data["texture_size_used"] = None
+        manifest_data["normal_source"] = "unavailable"
+        manifest_data["ao_source"] = "unavailable"
+        manifest_data["baker_fallback_reason"] = "sidecar .meta.json scaduto o non trovato"
 
     # Persist enriched metadata back into the manifest file on disk before copying
     try:

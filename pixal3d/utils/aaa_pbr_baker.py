@@ -11,7 +11,7 @@ Upgrades standard o_voxel GLB extraction to studio AAA quality:
 5. Full UV island seam dilation (cv2.inpaint) on all PBR maps (BaseColor, Metallic, Roughness, Normal, AO).
 """
 
-from typing import Dict, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 import os
 import cv2
 import numpy as np
@@ -33,6 +33,94 @@ class BakerRemeshError(RuntimeError):
 
 class BakerUVError(RuntimeError):
     """Non-OOM failure during UV unwrapping or CUDA UV rasterization."""
+
+
+class QualityGateError(ValueError):
+    """Fatal GLB geometry/texture defect detected before export (NaN/Inf, empty mesh, or missing albedo)."""
+
+
+def validate_extracted_glb(
+    glb: trimesh.Trimesh,
+    texture_size_requested: int = 4096,
+) -> Dict[str, Any]:
+    """
+    Fast pre-export quality gate (<0.2s) on the extracted PBR Trimesh:
+    - HARD FAIL (QualityGateError): empty mesh, NaN/Inf in vertices/normals/UV, missing baseColorTexture.
+    - SOFT WARNING: missing normal/occlusion/metallicRoughness, texture smaller than requested, zero-area faces.
+    """
+    if glb is None or not hasattr(glb, "vertices") or not hasattr(glb, "faces"):
+        raise QualityGateError("GLB scartato: mesh non valida o assente")
+
+    verts = np.asarray(glb.vertices)
+    faces = np.asarray(glb.faces)
+    if verts.ndim != 2 or len(verts) == 0 or faces.ndim != 2 or len(faces) == 0:
+        raise QualityGateError("GLB scartato: mesh vuota (0 vertici o 0 triangoli)")
+
+    nan_count = int(np.sum(~np.isfinite(verts)))
+    if hasattr(glb, "vertex_normals") and glb.vertex_normals is not None and len(glb.vertex_normals) > 0:
+        nan_count += int(np.sum(~np.isfinite(np.asarray(glb.vertex_normals))))
+
+    uv_present = False
+    visual = getattr(glb, "visual", None)
+    if visual is not None and getattr(visual, "uv", None) is not None:
+        uv_arr = np.asarray(visual.uv)
+        if len(uv_arr) > 0:
+            uv_present = True
+            nan_count += int(np.sum(~np.isfinite(uv_arr)))
+
+    if nan_count > 0:
+        raise QualityGateError(
+            f"GLB scartato: rilevati {nan_count} valori NaN/Inf nei vertici, normali o coordinate UV"
+        )
+
+    mat = getattr(visual, "material", None) if visual is not None else None
+    tex_attrs = {
+        "base_color": getattr(mat, "baseColorTexture", None) if mat is not None else None,
+        "metallic_roughness": getattr(mat, "metallicRoughnessTexture", None) if mat is not None else None,
+        "normal": getattr(mat, "normalTexture", None) if mat is not None else None,
+        "occlusion": getattr(mat, "occlusionTexture", None) if mat is not None else None,
+    }
+    if tex_attrs["base_color"] is None:
+        raise QualityGateError("GLB scartato: texture albedo (baseColor) mancante")
+
+    warnings = []
+    tex_sizes: Dict[str, Optional[Tuple[int, int]]] = {}
+    req_sz = int(texture_size_requested) if texture_size_requested else 0
+    for key, tex in tex_attrs.items():
+        if tex is None:
+            tex_sizes[key] = None
+            if key != "base_color":
+                warnings.append(f"Texture {key} mancante nel GLB")
+        else:
+            sz = getattr(tex, "size", None)
+            if sz and len(sz) == 2:
+                w, h = int(sz[0]), int(sz[1])
+                tex_sizes[key] = (w, h)
+                if req_sz > 0 and min(w, h) < req_sz:
+                    warnings.append(f"Risoluzione {key} ({w}x{h}) inferiore ai {req_sz}px richiesti")
+            else:
+                tex_sizes[key] = None
+
+    try:
+        areas = np.asarray(glb.area_faces)
+        zero_area_faces = int(np.sum(areas < 1e-12))
+    except Exception:
+        zero_area_faces = 0
+    if zero_area_faces > 0:
+        warnings.append(f"Rilevate {zero_area_faces} facce a zero-area nel GLB estratto")
+
+    return {
+        "passed": True,
+        "status": "warning" if warnings else "ok",
+        "warnings": warnings,
+        "errors": [],
+        "vertex_count": int(len(verts)),
+        "triangle_count": int(len(faces)),
+        "zero_area_faces": zero_area_faces,
+        "nan_or_inf_count": 0,
+        "uv_present": bool(uv_present),
+        "textures": {k: (list(v) if v is not None else None) for k, v in tex_sizes.items()},
+    }
 
 
 def is_cuda_oom_error(exc: BaseException) -> bool:

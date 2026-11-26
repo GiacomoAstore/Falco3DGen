@@ -13,6 +13,7 @@ import base64
 import io
 import json
 import asyncio
+import pathlib
 import uuid
 import urllib.parse
 from datetime import datetime
@@ -62,6 +63,7 @@ except ImportError:
     spaces = _DummySpaces()
 
 from gradio import Server
+import gradio as gr
 from gradio.data_classes import FileData
 from fastapi import File, Form, UploadFile
 from fastapi.responses import HTMLResponse
@@ -83,8 +85,10 @@ from falco3dgen.utils.text_to_image import generate_image_from_text
 from falco3dgen.utils.aaa_pbr_baker import (
     BakerRemeshError,
     BakerUVError,
+    QualityGateError,
     get_active_fault_injection,
     is_cuda_oom_error,
+    validate_extracted_glb,
 )
 from falco3dgen.utils.tmp_storage_gc import (
     ActivePathRegistry,
@@ -1035,37 +1039,101 @@ def _resolve_glb_input(glb_ref: str) -> str:
         raw = raw.split("file=", 1)[1]
     elif raw.startswith(("http://", "https://")):
         raw = urllib.parse.urlparse(raw).path
+    raw = raw.strip()
+    if not raw:
+        raise ValueError("Percorso GLB vuoto.")
+
+    posix_raw = raw.replace("\\", "/")
+    if ".." in pathlib.PurePosixPath(posix_raw).parts:
+        raise ValueError(f"Path traversal non consentito: {glb_ref}")
+    if not raw.lower().endswith(".glb"):
+        raise ValueError(f"Estensione file non consentita (ammesso solo .glb): {glb_ref}")
 
     app_root = os.path.dirname(os.path.abspath(__file__))
+    gradio_root = os.path.realpath(os.environ.get("GRADIO_TEMP_DIR") or "/tmp/gradio")
     allowed_roots = (
         os.path.realpath(TMP_DIR),
         os.path.realpath(EXPORTS_DIR),
         os.path.realpath(os.path.join(app_root, "assets")),
         os.path.realpath(os.path.join(app_root, "tests", "fixtures")),
+        gradio_root,
     )
-    candidates = []
-    if raw:
-        candidates.append(os.path.realpath(raw))
-        candidates.append(os.path.realpath(os.path.join(app_root, raw.lstrip("/"))))
-        base = os.path.basename(raw)
-        if base:
-            candidates.append(os.path.realpath(os.path.join(TMP_DIR, base)))
-            candidates.append(os.path.realpath(os.path.join(EXPORTS_DIR, base)))
-            candidates.append(os.path.realpath(os.path.join(app_root, "tests", "fixtures", base)))
 
-    for cand in candidates:
-        if any(cand.startswith(root + os.sep) for root in allowed_roots):
-            if os.path.isfile(cand) and cand.lower().endswith(".glb"):
-                return cand
+    def _is_allowed(real_path: str) -> bool:
+        return any(real_path.startswith(root + os.sep) for root in allowed_roots)
 
-    if raw and os.path.isdir(EXPORTS_DIR):
-        base = os.path.basename(raw)
-        if base.lower().endswith(".glb"):
-            for root_dir, _, files in os.walk(EXPORTS_DIR):
-                if base in files:
-                    cand = os.path.realpath(os.path.join(root_dir, base))
-                    if cand.startswith(os.path.realpath(EXPORTS_DIR) + os.sep) and os.path.isfile(cand):
-                        return cand
+    def _check_candidate(cand_path: str) -> Optional[str]:
+        if os.path.lexists(cand_path):
+            real_p = os.path.realpath(cand_path)
+            if not _is_allowed(real_p):
+                raise ValueError(f"Percorso fuori dalle directory consentite: {glb_ref}")
+            if os.path.isfile(real_p) and real_p.lower().endswith(".glb"):
+                return real_p
+        return None
+
+    def _resolve_gradio_to_tmp(real_p: str) -> str:
+        if real_p.startswith(gradio_root + os.sep):
+            tmp_hit = _check_candidate(os.path.join(TMP_DIR, os.path.basename(real_p)))
+            if tmp_hit:
+                return tmp_hit
+        return real_p
+
+    # Reject real filesystem paths outside allowed_roots before applying virtual web URL prefix mappings (/tmp/, /exports/, /assets/)
+    if os.path.isabs(raw) and os.path.lexists(raw):
+        real_abs = os.path.realpath(raw)
+        if not _is_allowed(real_abs):
+            raise ValueError(f"Percorso assoluto fuori dalle directory consentite: {glb_ref}")
+        if os.path.isfile(real_abs):
+            return _resolve_gradio_to_tmp(real_abs)
+
+    # Map web URL prefixes (/tmp/, /exports/, /assets/) when not already an allowed physical path
+    if posix_raw.startswith("/tmp/") and not posix_raw.startswith("/tmp/gradio/") and not os.path.realpath(raw).startswith(allowed_roots[0] + os.sep):
+        rel = posix_raw[len("/tmp/"):]
+        hit = _check_candidate(os.path.join(TMP_DIR, rel))
+        if hit:
+            return hit
+        raise FileNotFoundError(f"File GLB non trovato in tmp: {glb_ref}")
+    if posix_raw.startswith("/exports/") and not os.path.realpath(raw).startswith(allowed_roots[1] + os.sep):
+        rel = posix_raw[len("/exports/"):]
+        hit = _check_candidate(os.path.join(EXPORTS_DIR, rel))
+        if hit:
+            return hit
+        raise FileNotFoundError(f"File GLB non trovato in exports: {glb_ref}")
+    if posix_raw.startswith("/assets/") and not os.path.realpath(raw).startswith(allowed_roots[2] + os.sep):
+        rel = posix_raw[len("/assets/"):]
+        hit = _check_candidate(os.path.join(app_root, "assets", rel))
+        if hit:
+            return hit
+        raise FileNotFoundError(f"File GLB non trovato in assets: {glb_ref}")
+
+    if os.path.isabs(raw):
+        real_abs = os.path.realpath(raw)
+        if not _is_allowed(real_abs):
+            raise ValueError(f"Percorso assoluto fuori dalle directory consentite: {glb_ref}")
+        if os.path.isfile(real_abs):
+            return _resolve_gradio_to_tmp(real_abs)
+        raise FileNotFoundError(f"File GLB non trovato nella cartella di lavoro: {glb_ref}")
+
+    # Relative paths (e.g. exports/..., tests/fixtures/..., Model/blender/Model.glb)
+    if "/" in posix_raw:
+        for base_dir in (app_root, EXPORTS_DIR, TMP_DIR):
+            hit = _check_candidate(os.path.join(base_dir, posix_raw.lstrip("/")))
+            if hit:
+                return hit
+        raise FileNotFoundError(f"File GLB non trovato nella cartella di lavoro: {glb_ref}")
+
+    # Bare filename lookup inside allowed workspace directories
+    for d in (TMP_DIR, EXPORTS_DIR, os.path.join(app_root, "tests", "fixtures"), os.path.join(app_root, "assets")):
+        hit = _check_candidate(os.path.join(d, raw))
+        if hit:
+            return hit
+
+    if os.path.isdir(EXPORTS_DIR):
+        for root_dir, _, files in os.walk(EXPORTS_DIR):
+            if raw in files:
+                hit = _check_candidate(os.path.join(root_dir, raw))
+                if hit:
+                    return hit
     raise FileNotFoundError(f"File GLB non trovato nella cartella di lavoro: {glb_ref}")
 
 
@@ -2079,7 +2147,37 @@ def generate_pbr_ao_map(base_color_img: Image.Image) -> Optional[Image.Image]:
 def extract_glb_api(state_path: str, decimation_target: int, texture_size: int, session_id: str = "") -> FileData:
     init_models()
     with _gpu_lock.acquire_job("extract_glb"):
-        return _extract_glb_impl(state_path, decimation_target, texture_size, session_id)
+        try:
+            return _extract_glb_impl(state_path, decimation_target, texture_size, session_id)
+        except QualityGateError as exc:
+            raise gr.Error(str(exc))
+
+
+def _write_extract_sidecar(glb_path: str, extract_meta: Dict[str, Any], quality_gate: Dict[str, Any]) -> str:
+    """Atomically write `<glb_path>.meta.json` sidecar with resilience + quality gate telemetry."""
+    meta_path = f"{glb_path}.meta.json"
+    tmp_meta = f"{meta_path}.tmp"
+    payload = {
+        "schema_version": 1,
+        "glb_filename": os.path.basename(glb_path),
+        "created_at": datetime.now().isoformat(),
+        "baker_tier": extract_meta.get("baker_tier"),
+        "degraded": bool(extract_meta.get("degraded", False)),
+        "oom_retried": bool(extract_meta.get("oom_retried", False)),
+        "texture_size_requested": extract_meta.get("texture_size_requested"),
+        "texture_size_used": extract_meta.get("texture_size_used"),
+        "remesh_used": bool(extract_meta.get("remesh_used", True)),
+        "topology_sanitized": bool(extract_meta.get("topology_sanitized", False)),
+        "normal_source": extract_meta.get("normal_source"),
+        "ao_source": extract_meta.get("ao_source"),
+        "fallback_reason": extract_meta.get("fallback_reason"),
+        "fault_injected": extract_meta.get("fault_injected"),
+        "quality_gate": quality_gate,
+    }
+    with open(tmp_meta, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.replace(tmp_meta, meta_path)
+    return meta_path
 
 
 def _extract_mesh_with_resilience(
@@ -2317,16 +2415,61 @@ def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int
                 extract_meta["ao_source"] = "none"
                 print(f"[Extract] Warning generating fallback PBR normal/AO maps: {_pbr_exc}")
 
+        quality_gate = validate_extracted_glb(glb, texture_size_requested=int(texture_size))
         out_glb = os.path.join(TMP_DIR, f"result_{int(time.time()*1000)}.glb")
-        with _active_tmp_paths.track(state_path, out_glb):
+        meta_path = f"{out_glb}.meta.json"
+        with _active_tmp_paths.track(state_path, out_glb, meta_path):
             # Export lossless PNG PBR textures inside GLB so Web preview, Blender and Unity keep identical full quality
             glb.export(out_glb, extension_webp=False)
-            _enforce_tmp_quota_safe((state_path, out_glb))
+            _write_extract_sidecar(out_glb, extract_meta, quality_gate)
+            _enforce_tmp_quota_safe((state_path, out_glb, meta_path))
         _finish_progress()
         return FileData(path=out_glb)
     finally:
         del mesh
         _release_host_ram()
+
+
+@app.get("/api/extract_meta")
+async def api_extract_meta(glb_path: str = ""):
+    """Return `.meta.json` extraction telemetry for a GLB file, or explicit `unavailable` status."""
+    try:
+        resolved = _resolve_glb_input(glb_path)
+    except ValueError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=400)
+    except FileNotFoundError as exc:
+        return JSONResponse({"error": str(exc)}, status_code=404)
+
+    sidecar_path = f"{resolved}.meta.json"
+    if os.path.isfile(sidecar_path):
+        try:
+            with open(sidecar_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                return JSONResponse({"available": True, **data})
+        except Exception:
+            pass
+
+    parent_dir = os.path.dirname(resolved)
+    if os.path.isdir(parent_dir):
+        for fname in sorted(os.listdir(parent_dir)):
+            if fname.endswith("_manifest.json"):
+                try:
+                    with open(os.path.join(parent_dir, fname), "r", encoding="utf-8") as f:
+                        mdata = json.load(f)
+                    rep = mdata.get("extraction_report") if isinstance(mdata, dict) else None
+                    if isinstance(rep, dict):
+                        return JSONResponse({"available": True, **rep})
+                except Exception:
+                    pass
+
+    return JSONResponse({
+        "available": False,
+        "status": "unavailable",
+        "baker_tier": "unavailable",
+        "degraded": False,
+        "reason": "sidecar .meta.json scaduto o non trovato",
+    })
 
 @app.get("/api/models")
 async def api_list_models():

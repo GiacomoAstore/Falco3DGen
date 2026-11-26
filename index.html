@@ -1763,6 +1763,8 @@
                     </button>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <span id="baker-status-badge"
+                        style="display: none; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1;"></span>
                     <span id="server-status-pill"
                         style="font-size: 0.72rem; padding: 0.3rem 0.65rem; border-radius: 999px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text-dim);">Verifica
                         motore...</span>
@@ -1778,6 +1780,10 @@
                     </button>
                 </div>
             </header>
+
+            <div id="fault-inject-banner"
+                style="display: none; align-items: center; justify-content: center; gap: 0.5rem; background: rgba(220, 38, 38, 0.18); border: 1px solid rgba(248, 113, 113, 0.55); color: #fecaca; padding: 0.45rem 0.9rem; border-radius: 10px; margin-bottom: 0.75rem; font-size: 0.78rem; font-weight: 700;">
+            </div>
 
             <div class="workspace">
                 <!-- Pannello 1: Studio Multi-Vista e Caricamento Riferimento -->
@@ -2513,6 +2519,17 @@
                 const cfg = await cfgResp.json();
                 document.getElementById('resolution').value = (cfg.low_vram && (cfg.gpu_vram_gb || 0) < 12) ? '1024' : '1536';
 
+                const fiBanner = document.getElementById('fault-inject-banner');
+                if (fiBanner) {
+                    if (cfg.fault_injection_active) {
+                        fiBanner.style.display = 'flex';
+                        fiBanner.textContent = `⚠️ Modalità test fault-injection attiva (${cfg.fault_injection_mode || 'debug'}) — solo per verifica resilienza`;
+                    } else {
+                        fiBanner.style.display = 'none';
+                        fiBanner.textContent = '';
+                    }
+                }
+
                 const blenderTag = cfg.blender_available ? ' | Blender Pronto' : ' | Senza Blender';
                 if (cfg.models_error) {
                     pill.textContent = 'Errore Inizializzazione AI';
@@ -2535,6 +2552,122 @@
                 return null;
             }
         }
+
+        function renderBakerStatusBadge(metaData, showDegradeToast = false) {
+            const badge = document.getElementById('baker-status-badge');
+            if (!badge) return;
+            if (!metaData) {
+                badge.style.display = 'none';
+                badge.textContent = '';
+                return;
+            }
+            badge.style.display = 'inline-flex';
+
+            if (!metaData.available) {
+                badge.textContent = 'Stato baker non disponibile';
+                badge.title = metaData.reason || 'Metadati di estrazione scaduti o non trovati';
+                badge.style.background = 'rgba(30, 41, 59, 0.85)';
+                badge.style.borderColor = 'rgba(148, 163, 184, 0.45)';
+                badge.style.color = '#cbd5e1';
+                return;
+            }
+
+            const tier = metaData.baker_tier || 'unknown';
+            const texUsed = metaData.texture_size_used ? `${metaData.texture_size_used}px` : '?px';
+            const texReq = metaData.texture_size_requested ? `${metaData.texture_size_requested}px` : texUsed;
+            const warnings = Array.isArray(metaData.quality_gate?.warnings) ? metaData.quality_gate.warnings : [];
+
+            if (tier === 'tier3_ovoxel_fallback') {
+                const msg = `Fallback Tier 3: normal/AO approssimate (${texUsed})`;
+                badge.textContent = msg;
+                badge.title = metaData.fallback_reason || msg;
+                badge.style.background = 'rgba(127, 29, 29, 0.35)';
+                badge.style.borderColor = 'rgba(248, 113, 113, 0.65)';
+                badge.style.color = '#fecaca';
+                if (showDegradeToast) showToast(`⚠️ ${msg}`);
+                return;
+            }
+
+            if (metaData.degraded) {
+                let msg = `Degrado Baker: Tier 2 (${texUsed})`;
+                if (tier === 'tier2_aaa_oom_2048') {
+                    msg = `Degrado Baker: Tier 2 (${texUsed} su ${texReq}) — OOM`;
+                } else if (tier === 'tier2_aaa_no_remesh') {
+                    msg = `Degrado Baker: Tier 2 (no-remesh, ${texUsed})`;
+                }
+                badge.textContent = msg;
+                badge.title = metaData.fallback_reason || msg;
+                badge.style.background = 'rgba(120, 53, 15, 0.38)';
+                badge.style.borderColor = 'rgba(251, 191, 36, 0.65)';
+                badge.style.color = '#fde68a';
+                if (showDegradeToast) showToast(`⚠️ ${msg}${metaData.fallback_reason ? ' — ' + metaData.fallback_reason : ''}`);
+                return;
+            }
+
+            const warnTag = warnings.length > 0 ? ` · ${warnings.length} avvisi` : '';
+            const retryTag = metaData.oom_retried ? ' (retry OK)' : '';
+            badge.textContent = `Baker AAA ${texUsed} · Tier 1${retryTag}${warnTag}`;
+            badge.title = warnings.length > 0 ? warnings.join(' | ') : `Qualità PBR AAA ${texUsed} verificata (High→Low Normal + Cavity AO)`;
+            if (warnings.length > 0) {
+                badge.style.background = 'rgba(120, 53, 15, 0.32)';
+                badge.style.borderColor = 'rgba(251, 191, 36, 0.55)';
+                badge.style.color = '#fde68a';
+                if (showDegradeToast) showToast(`⚠️ Quality Gate: ${warnings.join('; ')}`);
+            } else {
+                badge.style.background = 'rgba(6, 78, 59, 0.35)';
+                badge.style.borderColor = 'rgba(16, 185, 129, 0.55)';
+                badge.style.color = '#6ee7b7';
+            }
+        }
+
+        async function refreshBakerStatusBadge(glbPath, { showDegradeToast = false } = {}) {
+            if (!glbPath) {
+                renderBakerStatusBadge(null, false);
+                return null;
+            }
+            try {
+                const resp = await fetch(`/api/extract_meta?glb_path=${encodeURIComponent(glbPath)}`);
+                if (!resp.ok) {
+                    const fallback = { available: false, reason: `HTTP ${resp.status}` };
+                    renderBakerStatusBadge(fallback, false);
+                    return fallback;
+                }
+                const data = await resp.json();
+                renderBakerStatusBadge(data, showDegradeToast);
+                return data;
+            } catch (e) {
+                const fallback = { available: false, reason: 'Errore lettura metadati baker' };
+                renderBakerStatusBadge(fallback, false);
+                return fallback;
+            }
+        }
+        window.refreshBakerStatusBadge = refreshBakerStatusBadge;
+        window.getGenerationStatePath = () => (generationResult && generationResult.state_path) ? generationResult.state_path : null;
+        window.getExtractedGlbPath = () => extractedGlbPath || null;
+        window.prepareExtractFromStatePath = (statePath) => {
+            if (!statePath) return false;
+            generationResult = { ...(generationResult || {}), state_path: statePath };
+            setStep(2);
+            return true;
+        };
+        window.prepareMissingSidecarStudio = async (glbPath, glbUrl = '') => {
+            if (!glbPath) return null;
+            extractedGlbPath = glbPath;
+            rigExports = null;
+            activeSkeletonGraph = null;
+            activeSkeletonHistory = { undo: [], redo: [] };
+            selectedBoneName = null;
+            const viewer = resetModelViewer();
+            if (glbUrl) {
+                viewer.src = glbUrl + (glbUrl.includes('?') ? '&' : '?') + 't=' + Date.now();
+            }
+            viewer.style.visibility = 'visible';
+            setStep(3);
+            enterSkeletonStudioMode(false);
+            const meta = await refreshBakerStatusBadge(extractedGlbPath, { showDegradeToast: false });
+            await proposeSkeleton('auto');
+            return meta;
+        };
 
         async function init() {
             lucide.createIcons();
@@ -3971,6 +4104,7 @@
                 viewer.src = data.glb_url + '?t=' + Date.now();
                 viewer.style.visibility = 'visible';
                 enterSkeletonStudioMode(false);
+                await refreshBakerStatusBadge(extractedGlbPath, { showDegradeToast: false });
                 await proposeSkeleton('auto');
             } catch (err) {
                 showToast(err.message || 'Errore caricamento .GLB');
@@ -4041,13 +4175,19 @@
                 viewer.style.visibility = 'visible';
                 setStep(3);
                 hideLoading();
-                showToast("Modello 3D pronto!");
+                const metaInfo = await refreshBakerStatusBadge(extractedGlbPath, { showDegradeToast: true });
+                if (!metaInfo || (!metaInfo.degraded && !(metaInfo.quality_gate?.warnings?.length))) {
+                    showToast("Modello 3D pronto!");
+                }
             } catch (err) {
                 console.error(err);
                 stopProgressListener();
                 viewer.style.visibility = 'visible';
                 hideLoading();
-                showToast("Estrazione della mesh 3D non riuscita.");
+                const specificMsg = (err && typeof err.message === 'string' && err.message.trim())
+                    ? err.message.trim()
+                    : (typeof err === 'string' ? err : "Estrazione della mesh 3D non riuscita.");
+                showToast(specificMsg);
             }
         }
 
@@ -4594,6 +4734,7 @@
                                 viewer.src = m.url;
                                 viewer.style.visibility = 'visible';
                                 enterSkeletonStudioMode(true);
+                                refreshBakerStatusBadge(extractedGlbPath, { showDegradeToast: false });
                                 showToast(`Modello 3D caricato: ${m.name}`);
                             };
                             track.appendChild(div);
