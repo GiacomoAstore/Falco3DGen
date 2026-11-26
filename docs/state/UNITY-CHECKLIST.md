@@ -8,7 +8,7 @@
 ## 1. Convenzioni di Export FBX da Falco3DGen
 
 Ogni export verso Unity produce nella cartella `exports/` una coppia coordinata:
-- `<prefix>_unity.fbx` (`-Z` Forward, `+Y` Up, `FBX_SCALE_UNITS`, `add_leaf_bones=False`, `bake_anim_use_nla_strips=True`, `bake_anim_use_all_actions=False`, texture PNG PBR 4096×4096 embeddate con rimozione nodi `Separate Color`)
+- `<prefix>_unity.fbx` (`-Z` Forward, `+Y` Up, `FBX_SCALE_UNITS`, `mesh_smooth_type="FACE"`, `use_tspace=True` MikkTSpace tangents, `add_leaf_bones=False`, `bake_anim_use_nla_strips=True`, `bake_anim_use_all_actions=False`, texture PNG PBR 4096×4096 bit-exact embeddate + cartella sibling `<prefix>_textures/` inclusa `*_ao.png`)
 - `<prefix>_manifest.json` contenente:
   - `rig_type`: `"none"` | `"auto"` | `"humanoid"` | `"generic"` | `"manual"` | `"prop"`
   - `resolved_rig_type`: `"none"` | `"humanoid"` | `"generic"` | `"prop"`
@@ -34,6 +34,7 @@ Suite automatizzata eseguita con `unity run` (`FalcoImportVerifier.RunVerificati
 | **`falco3dgen_manual_all_standard_a38751de_unity.fbx`** | T-Rex `biped_nonhuman` (Studio manuale) | `Generic` (`CreateFromThisModel`) | `avatarValid=true`, `17` ossa deformanti (`735,797` vtx) | `Material_0`, `2` (`Material_0_albedo`, `Material_0_metallic_smoothness`) | **4 clip loop** (`idle`, `walk`, `jump`, `run` — `2.0s`, `30 FPS`, `180` curve) | **PASS** |
 | **`falco3dgen_humanoid_walk_131b7e24_unity.fbx`** | Fase D: Umanoide Web UI 23 ossa (19 + `Jaw`, `LeftEye`, `RightEye`, `ExtraTail`) | `Human` (`CreateFromThisModel`) | `avatarValid=true`, `avatarIsHuman=true`, **`22` Mecanim mappate** (`19 + Jaw + LeftEye + RightEye`), `26` Transform totali (`ExtraTail` preservato) | PBR fixture sintetica | **`walk`** (sub-asset `Scene`): campionata 17 step via `HumanPoseHandler` (twist/spalle/anche OK) | **PASS** |
 | **`falco3dgen_manual_walk_16c04da3_unity.fbx`** | Fase D: `mechanical_prop` Web UI (`asset_track=prop_mechanical`) | `Generic` (`CreateFromThisModel`) | `avatarValid=true`, `4` ossa (`RootBase`, `MainBody`, `MovablePart1`, `MovablePart2`), `nonRigidVertices=0 / 1200` | PBR fixture sintetica | **`walk`** (`generic_walk`, parti rigide oscillanti, radice statica) | **PASS** |
+| **`falco3dgen_none_none_10919e28_unity.fbx`** | Stormtrooper `1536` + `NAF 1024 bf16` (`250k` AAA Baker 4K) | `None` (`NoAvatar`), `importNormals=Import`, `importTangents=Import` | `179,295` vtx / `179,295` norm / `179,295` tangenti | `Universal Render Pipeline/Lit`: **`_BaseMap`, `_BumpMap` (`NormalMap`, Scale=1), `_MetallicGlossMap`, `_OcclusionMap` (`_ao`, Strength=1)** tutti **`4096×4096`** (`anisoLevel=8`) | `0` (`None`) | **PASS** |
 
 ### Prova Clip Humanoid Applicata in Unity 6 (`6000.5.4f1`) — Twist, Spalle, Anche (Fase D)
 
@@ -171,6 +172,8 @@ namespace Falco3DGen.Editor
             string resolved = (manifest.resolved_rig_type ?? manifest.rig_type ?? "none").ToLowerInvariant();
             importer.materialImportMode = ModelImporterMaterialImportMode.ImportViaMaterialDescription;
             importer.materialLocation = ModelImporterMaterialLocation.InPrefab;
+            importer.importNormals = ModelImporterNormals.Import;
+            importer.importTangents = ModelImporterTangents.Import;
 
             if (resolved == "none" || resolved == "prop_static" || (string.Equals(manifest.asset_track, "prop_static", StringComparison.OrdinalIgnoreCase) && !manifest.has_skeleton) || !manifest.has_skeleton)
             {
@@ -270,10 +273,13 @@ namespace Falco3DGen.Editor
                 ?? texList.FirstOrDefault(t =>
                     t.name.IndexOf("metallic", StringComparison.OrdinalIgnoreCase) < 0
                     && t.name.IndexOf("roughness", StringComparison.OrdinalIgnoreCase) < 0
-                    && t.name.IndexOf("normal", StringComparison.OrdinalIgnoreCase) < 0);
+                    && t.name.IndexOf("normal", StringComparison.OrdinalIgnoreCase) < 0
+                    && t.name.IndexOf("_ao", StringComparison.OrdinalIgnoreCase) < 0
+                    && t.name.IndexOf("occlusion", StringComparison.OrdinalIgnoreCase) < 0);
 
             Texture2D metSmoothTex = FindByKeyword("_metallic_smoothness", "metallic_smoothness");
             Texture2D normalTex = FindByKeyword("_normal", "normalmap");
+            Texture2D aoTex = FindByKeyword("_ao", "occlusion", "ambientocclusion");
 
             if (diffuse != null)
             {
@@ -308,6 +314,19 @@ namespace Falco3DGen.Editor
                     material.SetTexture("_BumpMap", normalTex);
                     material.EnableKeyword("_NORMALMAP");
                 }
+                if (material.HasProperty("_BumpScale"))
+                    material.SetFloat("_BumpScale", 1.0f);
+            }
+
+            if (aoTex != null)
+            {
+                if (material.HasProperty("_OcclusionMap"))
+                {
+                    material.SetTexture("_OcclusionMap", aoTex);
+                    material.EnableKeyword("_OCCLUSIONMAP");
+                }
+                if (material.HasProperty("_OcclusionStrength"))
+                    material.SetFloat("_OcclusionStrength", 1.0f);
             }
         }
 
@@ -347,11 +366,26 @@ namespace Falco3DGen.Editor
             var ti = AssetImporter.GetAtPath(texAssetPath) as TextureImporter;
             if (ti == null) return false;
             bool changed = false;
+            if (ti.maxTextureSize < 4096)
+            {
+                ti.maxTextureSize = 4096;
+                changed = true;
+            }
+            if (ti.anisoLevel < 8)
+            {
+                ti.anisoLevel = 8;
+                changed = true;
+            }
             if (isNormal)
             {
                 if (ti.textureType != TextureImporterType.NormalMap)
                 {
                     ti.textureType = TextureImporterType.NormalMap;
+                    changed = true;
+                }
+                if (ti.textureCompression != TextureImporterCompression.CompressedHQ)
+                {
+                    ti.textureCompression = TextureImporterCompression.CompressedHQ;
                     changed = true;
                 }
             }
@@ -365,6 +399,19 @@ namespace Falco3DGen.Editor
                 if (!ti.isReadable)
                 {
                     ti.isReadable = true;
+                    changed = true;
+                }
+            }
+            else
+            {
+                if (!ti.sRGBTexture)
+                {
+                    ti.sRGBTexture = true;
+                    changed = true;
+                }
+                if (ti.textureCompression != TextureImporterCompression.CompressedHQ)
+                {
+                    ti.textureCompression = TextureImporterCompression.CompressedHQ;
                     changed = true;
                 }
             }
@@ -417,6 +464,8 @@ namespace Falco3DGen.Editor
             if (outImp != null)
             {
                 outImp.sRGBTexture = false;
+                outImp.maxTextureSize = 4096;
+                outImp.anisoLevel = 8;
                 outImp.textureCompression = TextureImporterCompression.Uncompressed;
                 outImp.SaveAndReimport();
             }
@@ -462,6 +511,20 @@ namespace Falco3DGen.Editor
                     try
                     {
                         bool extracted = importer.ExtractTextures(texDir);
+
+                        // Copia eventuali mappe non embeddate da Blender (es. *_ao.png) dalla cartella sibling <prefix>_textures/
+                        string siblingTexDir = fbxPath.Substring(0, fbxPath.Length - "_unity.fbx".Length) + "_textures";
+                        string siblingTexFull = Path.GetFullPath(siblingTexDir);
+                        if (Directory.Exists(siblingTexFull))
+                        {
+                            foreach (string srcPng in Directory.EnumerateFiles(siblingTexFull, "*.png", SearchOption.TopDirectoryOnly))
+                            {
+                                string dstPng = Path.Combine(texDirFull, Path.GetFileName(srcPng));
+                                if (!File.Exists(dstPng))
+                                    File.Copy(srcPng, dstPng);
+                            }
+                        }
+
                         var extractedFiles = Directory.EnumerateFiles(texDirFull, "*.*", SearchOption.AllDirectories)
                             .Where(f => !f.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
                             .ToList();
@@ -475,12 +538,14 @@ namespace Falco3DGen.Editor
                                 string assetTex = FullToAssetPath(fullFile);
                                 bool isNormal = fn.IndexOf("normal", StringComparison.OrdinalIgnoreCase) >= 0;
                                 bool isMask = fn.IndexOf("metallic", StringComparison.OrdinalIgnoreCase) >= 0
-                                    || fn.IndexOf("roughness", StringComparison.OrdinalIgnoreCase) >= 0;
+                                    || fn.IndexOf("roughness", StringComparison.OrdinalIgnoreCase) >= 0
+                                    || fn.IndexOf("_ao", StringComparison.OrdinalIgnoreCase) >= 0
+                                    || fn.IndexOf("occlusion", StringComparison.OrdinalIgnoreCase) >= 0;
                                 EnsureTextureImportSettings(assetTex, isNormal, isMask);
                             }
                             TryBuildMetallicSmoothnessMap(texDir, extractedFiles);
                             needsReimport = true;
-                            Debug.Log($"[Falco3DGen] Estratte {extractedFiles.Count} texture embedded per '{fbxPath}' in '{texDir}'.");
+                            Debug.Log($"[Falco3DGen] Estratte/collegate {extractedFiles.Count} texture 4K per '{fbxPath}' in '{texDir}'.");
                         }
                         else
                         {

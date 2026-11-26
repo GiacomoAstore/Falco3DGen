@@ -2479,7 +2479,7 @@
             try {
                 const cfgResp = await fetch('/app_config');
                 const cfg = await cfgResp.json();
-                document.getElementById('resolution').value = cfg.low_vram ? '1024' : '1536';
+                document.getElementById('resolution').value = (cfg.low_vram && (cfg.gpu_vram_gb || 0) < 12) ? '1024' : '1536';
 
                 const blenderTag = cfg.blender_available ? ' | Blender Pronto' : ' | Senza Blender';
                 if (cfg.models_error) {

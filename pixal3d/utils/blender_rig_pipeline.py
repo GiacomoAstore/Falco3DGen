@@ -151,6 +151,30 @@ def _export_bpy_image_as_png(img, tex_path: str, name: str, colorspace: str = "s
     w, h = img.size[0], img.size[1]
     if w <= 0 or h <= 0:
         return None
+    os.makedirs(os.path.dirname(tex_path), exist_ok=True)
+    orig_fp = img.filepath_raw
+    orig_fmt = img.file_format
+    saved_ok = False
+    try:
+        img.filepath_raw = tex_path
+        img.file_format = "PNG"
+        img.save()
+        saved_ok = os.path.isfile(tex_path) and os.path.getsize(tex_path) > 0
+    except Exception:
+        saved_ok = False
+    finally:
+        try:
+            img.filepath_raw = orig_fp
+            img.file_format = orig_fmt
+        except Exception:
+            pass
+
+    if saved_ok:
+        loaded = bpy.data.images.load(tex_path, check_existing=False)
+        loaded.name = name
+        loaded.colorspace_settings.name = colorspace
+        return loaded
+
     buf = np.empty(w * h * 4, dtype=np.float32)
     img.pixels.foreach_get(buf)
     arr = buf.reshape((h, w, 4))
@@ -206,9 +230,19 @@ def prepare_pbr_materials_for_export(mesh_obj, tex_dir: str):
         met_img, met_ch = _trace_image_from_socket(bsdf.inputs.get("Metallic"))
         rgh_img, rgh_ch = _trace_image_from_socket(bsdf.inputs.get("Roughness"))
         nrm_img, _ = _trace_image_from_socket(bsdf.inputs.get("Normal"))
+        gltf_out = next(
+            (n for n in nt.nodes if n.type == "GROUP" and getattr(getattr(n, "node_tree", None), "name", "") == "glTF Material Output"),
+            None,
+        )
+        ao_img, ao_ch = (
+            _trace_image_from_socket(gltf_out.inputs.get("Occlusion"))
+            if (gltf_out is not None and "Occlusion" in gltf_out.inputs)
+            else (None, None)
+        )
 
-        # Only export normal map if it is genuinely distinct from ORM MetallicRoughness texture
+        # Only export normal/AO maps if genuinely distinct from base color / normal respectively
         has_distinct_normal = nrm_img is not None and nrm_img is not met_img and nrm_img is not rgh_img
+        has_distinct_ao = ao_img is not None and ao_img is not base_img and ao_img is not nrm_img and ao_img.size[0] > 0
 
         albedo_loaded = None
         if base_img is not None and base_img.size[0] > 0:
@@ -237,6 +271,14 @@ def prepare_pbr_materials_for_export(mesh_obj, tex_dir: str):
         if has_distinct_normal and nrm_img.size[0] > 0:
             nrm_path = os.path.abspath(os.path.join(tex_dir, f"{safe_mat}_normal.png"))
             normal_loaded = _export_bpy_image_as_png(nrm_img, nrm_path, f"{safe_mat}_normal.png", colorspace="Non-Color")
+
+        ao_loaded = None
+        if has_distinct_ao:
+            ao_path = os.path.abspath(os.path.join(tex_dir, f"{safe_mat}_ao.png"))
+            if ao_ch is not None:
+                ao_loaded = _export_channel_as_png(ao_img, ao_ch, ao_path, f"{safe_mat}_ao.png")
+            else:
+                ao_loaded = _export_bpy_image_as_png(ao_img, ao_path, f"{safe_mat}_ao.png", colorspace="Non-Color")
 
         # Rebuild clean FBX & Blender compatible node graph (no Separate Color / rogue Alpha links)
         nt.nodes.clear()
@@ -280,6 +322,31 @@ def prepare_pbr_materials_for_export(mesh_obj, tex_dir: str):
             nrm_map.location = (-300, -560)
             nt.links.new(tex_nrm.outputs["Color"], nrm_map.inputs["Color"])
             nt.links.new(nrm_map.outputs["Normal"], new_bsdf.inputs["Normal"])
+
+        if ao_loaded is not None:
+            tex_ao = nt.nodes.new("ShaderNodeTexImage")
+            tex_ao.name = "Falco3DGen_AO_Tex"
+            tex_ao.location = (-600, 480)
+            tex_ao.image = ao_loaded
+            gltf_ng = bpy.data.node_groups.get("glTF Material Output")
+            if gltf_ng is None:
+                gltf_ng = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+            if hasattr(gltf_ng, "interface"):
+                has_occ = any(
+                    getattr(it, "item_type", None) == "SOCKET"
+                    and getattr(it, "in_out", None) == "INPUT"
+                    and it.name == "Occlusion"
+                    for it in gltf_ng.interface.items_tree
+                )
+                if not has_occ:
+                    gltf_ng.interface.new_socket(name="Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+            elif hasattr(gltf_ng, "inputs") and "Occlusion" not in gltf_ng.inputs:
+                gltf_ng.inputs.new("NodeSocketFloat", "Occlusion")
+            gltf_node = nt.nodes.new("ShaderNodeGroup")
+            gltf_node.node_tree = gltf_ng
+            gltf_node.location = (350, 260)
+            if "Occlusion" in gltf_node.inputs:
+                nt.links.new(tex_ao.outputs["Color"], gltf_node.inputs["Occlusion"])
 
     # Remove orphaned raw glTF/WEBP images so only clean PNGs are packed/embedded
     used_imgs = set()
@@ -370,6 +437,35 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
             continue
     scene.view_settings.exposure = 0.0
 
+    # Wire non-destructive Cavity AO multiply into Base Color for native Blender lookdev ONLY
+    # (runs after GLB and Unity FBX exports so exported albedos remain un-darkened).
+    if mesh_obj and mesh_obj.type == "MESH" and mesh_obj.data.materials:
+        for mat in mesh_obj.data.materials:
+            if mat is None or not getattr(mat, "use_nodes", True) or mat.node_tree is None:
+                continue
+            nt = mat.node_tree
+            if nt.nodes.get("Falco3DGen_AO_Multiply") is not None:
+                continue
+            tex_ao = nt.nodes.get("Falco3DGen_AO_Tex")
+            bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
+            if tex_ao is None or bsdf is None or "Base Color" not in bsdf.inputs or not bsdf.inputs["Base Color"].is_linked:
+                continue
+            src_sock = bsdf.inputs["Base Color"].links[0].from_socket
+            mix = nt.nodes.new("ShaderNodeMix")
+            mix.name = "Falco3DGen_AO_Multiply"
+            mix.label = "Cavity AO Multiply"
+            mix.data_type = "RGBA"
+            mix.blend_type = "MULTIPLY"
+            mix.location = (-160, 260)
+            fac_in = next(s for s in mix.inputs if s.name == "Factor" and s.type == "VALUE")
+            a_in = next(s for s in mix.inputs if s.name == "A" and s.type == "RGBA")
+            b_in = next(s for s in mix.inputs if s.name == "B" and s.type == "RGBA")
+            res_out = next(s for s in mix.outputs if s.name == "Result" and s.type == "RGBA")
+            fac_in.default_value = 0.50
+            nt.links.new(src_sock, a_in)
+            nt.links.new(tex_ao.outputs["Color"], b_in)
+            nt.links.new(res_out, bsdf.inputs["Base Color"])
+
 
 def import_and_prepare_mesh(input_glb: str, target_height: float):
     if not os.path.isfile(input_glb):
@@ -424,8 +520,7 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
     scale = target_height / height
 
     offset = Vector((-center_x, -center_y, -min_z))
-    for v in verts:
-        v.co = (v.co + offset) * scale
+    mesh_obj.data.transform(Matrix.Scale(scale, 4) @ Matrix.Translation(offset))
     mesh_obj.data.update()
 
     # Detect facing direction (+Y vs -Y) in normalized Z-up Blender space.
@@ -436,9 +531,7 @@ def import_and_prepare_mesh(input_glb: str, target_height: float):
     detected_facing = detect_facing_direction_vertices(coords_np)
     facing_flipped_180 = False
     if detected_facing == "+Y":
-        for v in verts:
-            v.co.x = -v.co.x
-            v.co.y = -v.co.y
+        mesh_obj.data.transform(Matrix.Rotation(math.pi, 4, "Z"))
         mesh_obj.data.update()
         facing_flipped_180 = True
         print(f"[Blender Rig] Normalized +Y facing mesh -> -Y via 180 deg Z rotation.")
@@ -2376,10 +2469,12 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         export_animations=has_anim,
         export_nla_strips=multi_clip,
         export_skins=(arm_obj is not None),
+        export_normals=True,
+        export_tangents=True,
         export_yup=True,
     )
 
-    # 2. Unity 3D FBX (-Z forward, Y up, no extra leaf bones, embedded PNG textures)
+    # 2. Unity 3D FBX (-Z forward, Y up, no extra leaf bones, embedded PNG textures, MikkTSpace tangents)
     saved_active_action = None
     if multi_clip and arm_obj is not None and arm_obj.animation_data:
         saved_active_action = arm_obj.animation_data.action
@@ -2394,6 +2489,8 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         axis_forward="-Z",
         axis_up="Y",
         object_types=fbx_object_types,
+        mesh_smooth_type="FACE",
+        use_tspace=True,
         use_armature_deform_only=(arm_obj is not None),
         add_leaf_bones=False,
         bake_anim=has_anim,
@@ -2418,6 +2515,7 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
     pack_all_images()
     bpy.ops.wm.save_as_mainfile(filepath=blend_out)
 
+    manifest_info["textures_exported"] = sorted(os.listdir(tex_dir)) if os.path.isdir(tex_dir) else []
     manifest_info["outputs"] = {
         "animated_glb": glb_out,
         "unity_fbx": fbx_out,

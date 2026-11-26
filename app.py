@@ -147,8 +147,8 @@ IMAGE_COND_CONFIGS = {
         "image_size": 1024,
         "grid_resolution": 64,
         "use_naf_upsample": True,
-        # Keep 512 NAF on <22 GB GPUs (1024 NAF emits 4.29 GiB tensor causing WDDM thrashing with 1.3B DiT)
-        "naf_target_size": 1024 if (_GPU_VRAM_GB >= 22.0 or os.environ.get("LOW_VRAM", "1").strip().lower() in ("0", "false", "no")) else 512,
+        # Full 1024 NAF on >=12 GB GPUs (executed in bf16 + immediate CPU offload in LOW_VRAM=1); cap to 512 only <12 GB
+        "naf_target_size": 1024 if (_GPU_VRAM_GB >= 12.0 or os.environ.get("LOW_VRAM", "1").strip().lower() in ("0", "false", "no")) else 512,
     },
 }
 
@@ -805,6 +805,7 @@ async def get_config():
     """Return server configuration and pipeline readiness for frontend."""
     return JSONResponse({
         "low_vram": LOW_VRAM,
+        "gpu_vram_gb": round(_GPU_VRAM_GB, 2),
         "models_ready": pipeline is not None,
         "models_initializing": models_initializing,
         "models_error": models_error,

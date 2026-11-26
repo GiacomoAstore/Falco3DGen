@@ -5,6 +5,23 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Ripristino Qualità AAA: Export PBR+AO 4K Bit-Exact, Tangenti Unity 4K URP, Default `1536` & `NAF 1024` `bf16` - 2026-11-26
+### Corretto & Migliorato
+- **Export Blender 4K Bit-Exact, AO & Tangenti (`pixal3d/utils/blender_rig_pipeline.py`)**:
+  - Sostituita la riscrittura via buffer temporaneo `bpy.data.images.new(..., alpha=False)` (causava drift sRGB lineare fino a `0.902`) con `img.save()` diretto in `_export_bpy_image_as_png()` (**`max_diff = 0.0`** su `_albedo.png`).
+  - Estratta e preservata **`Material_0_ao.png`** (`glTF Material Output -> Occlusion`): ricollegata al `.glb`, copiata in `exports/<prefix>_textures/` e cablata non distruttivamente (`Falco3DGen_AO_Multiply` `MULTIPLY 0.50`) SOLO in `setup_studio_scene_for_blend()` dopo gli export GLB/FBX.
+  - Sostituiti i cicli su vertici con `mesh_obj.data.transform(Matrix...)` in `import_and_prepare_mesh()` per preservare le split normals custom anche dopo la rotazione `+Y→-Y`, e abilitati `export_normals=True, export_tangents=True` (GLB) + `mesh_smooth_type="FACE", use_tspace=True` (FBX MikkTSpace).
+- **Ripristino Default `1536` & `NAF 1024` in `bfloat16` (`app.py`, `index.html`, `pixal3d/trainers/flow_matching/mixins/image_conditioned_proj.py`)**:
+  - Esposto `gpu_vram_gb` in `GET /app_config`; su GPU ≥ 12 GB (RTX 5070 Ti `15.89 GB`), la Web UI imposta **`1536`** di default e `_run_naf_upsample()` esegue `NAF 1024×1024` sotto `torch.amp.autocast("cuda", dtype=torch.bfloat16)` con offload CPU immediato e allineamento dtype in `sample_features()` (cap/fallback `512` solo `< 12 GB` o OOM).
+- **Postprocessor Unity 6 URP 4K Completo (`docs/state/UNITY-CHECKLIST.md`)**:
+  - Aggiornato `Falco3DGenAssetPostprocessor.cs`: `importNormals=Import`, `importTangents=Import`, **`maxTextureSize=4096`** e `anisoLevel=8` su tutte le mappe, import automatico `*_ao.png` da sibling `*_textures/` collegata a `_OcclusionMap` (`_OcclusionStrength=1.0`, `_BumpScale=1.0`).
+- **Verifiche (`tests/test_aaa_export_quality.py`, Chrome Web UI `1536`, Unity 6 `6000.5.4f1`)**:
+  - Suite `unittest`: **`5/5 OK`** (`albedo_max_diff=0.0`, `glb_has_ao=true`, `has_ao_mix=true`, `1536`/`NAF 1024` e Fase A).
+  - Chrome Web UI E2E (`02_stormtrooper_movie.jpg`): `res=1536`, `NAF 1024 bf16` (`1.40 it/s`, zero fallback), `250k` 4K Baker, `0` errori JS -> [falco3dgen_none_none_10919e28_unity.fbx](file:///c:/Users/Utente/Downloads/Falco3DGen/exports/falco3dgen_none_none_10919e28_unity.fbx) + 5 PNG 4K (screenshot [27_falco3dgen_aaa_1536_naf1024_ao_stormtrooper.png](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/27_falco3dgen_aaa_1536_naf1024_ao_stormtrooper.png)).
+  - Unity 6 (`6000.5.4f1` URP, `FalcoAAAExportVerifier`): `allPassed=true`, `Universal Render Pipeline/Lit`, `179,295` vtx/norm/tan, `_BaseMap`/`_BumpMap`/`_MetallicGlossMap`/`_OcclusionMap` tutti `4096×4096`.
+
+---
+
 ## [Unreleased] - Fase A: Hardening `LOW_VRAM=1` Default, `refine_hands=False` su API & Semaforo GPU - 2026-11-19
 ### Aggiunto & Corretto
 - **Semaforo GPU con Telemetria Live & Protezione Busy (`pixal3d/utils/gpu_semaphore.py`, `app.py`)**:

@@ -17,19 +17,19 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
 ## 2. Dettaglio Tecnico per Formato
 
 ### A. Pipeline Materiali PBR Lossless (`prepare_pbr_materials_for_export`)
-- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L161) converte gli shader importati dal `.glb`:
-  - Sostituisce il nodo glTF `Separate Color` (non supportato dall'exporter FBX di Blender, che altrimenti corrompeva i collegamenti su `Alpha`/`Normal` causando modelli grigi o opachi errati) e le immagini WEBP embedded con file PNG reali ad alta risoluzione (**4096×4096**).
+- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) converte gli shader importati dal `.glb`:
+  - Sostituisce il nodo glTF `Separate Color` e le immagini WEBP embedded con file PNG reali **4096×4096 bit-exact**: `_export_bpy_image_as_png()` salva direttamente `bpy.types.Image` via `img.save()` evitando il drift sRGB lineare (`max_diff = 0.0`).
   - Esporta ed impacchetta separatamente (4096×4096 lossless PNG):
-    - `Material_0_albedo.png` (`sRGB`, collegato a `Principled BSDF -> Base Color`)
+    - `Material_0_albedo.png` (`sRGB`, collegato a `Principled BSDF -> Base Color` senza scurimento)
     - `Material_0_normal.png` (`Non-Color`, Tangent-Space Normal Map High-Poly→Low-Poly + RNM `micro_normal_strength=0.20` da `to_glb_aaa`, collegato via `Normal Map` a `Principled BSDF -> Normal`)
     - `Material_0_metallic.png` (`Non-Color`, dal canale Blu ORM, collegato a `Metallic`)
     - `Material_0_roughness.png` (`Non-Color`, dal canale Verde ORM, collegato a `Roughness`)
-  - Nel `.glb` nativo è inoltre integrata la mappa `occlusionTexture` (Geometric Cavity + Multi-Scale DoG AO 4096×4096).
+    - `Material_0_ao.png` (`Non-Color`, estratta da `glTF Material Output -> Occlusion` di `to_glb_aaa`, ricollegata al node group `glTF Material Output` per preservare `occlusionTexture` in `_animated.glb`, copiata in `exports/<prefix>_textures/` per Unity `_OcclusionMap`, e collegata con `ShaderNodeMix` (`MULTIPLY`, Factor=`0.50`, nodo `Falco3DGen_AO_Multiply`) SOLO in `setup_studio_scene_for_blend()` dopo gli export GLB/FBX).
 
 ### B. Formato Autodesk FBX (`.fbx`)
-- **Generatore**: `bpy.ops.export_scene.fbx()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py).
+- **Generatore**: `bpy.ops.export_scene.fbx()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py).
 - **Parametri Reali di Export**:
-  - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`
+  - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`, **`mesh_smooth_type="FACE"`**, **`use_tspace=True`** (tangenti MikkTSpace preservate insieme alle normali custom su rotazioni `+Y→-Y` via `mesh.transform(Matrix...)`; su `.glb` attivi `export_normals=True, export_tangents=True`).
   - `axis_forward="-Z"`, `axis_up="Y"` (convenzione Y-up Unity, con normalizzazione modello a `-Y` forward in Blender)
   - Mesh statiche (`rig_type="none"`): `object_types={"MESH"}`, `bake_anim=False`, `has_skeleton=false`, `has_animation=false`
   - Mesh riggate: `object_types={"ARMATURE", "MESH"}`, `use_armature_deform_only=True`, `add_leaf_bones=False`
@@ -37,12 +37,11 @@ Tutte le esportazioni supportano ora sia l'export **statico senza scheletro/anim
     - Umanoidi `all_standard`: tutte le **8 clip** BVH CC0 (`idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`).
     - Non-umanoidi `generic` `all_standard`: **4 clip** morfologiche (`idle`, `walk`, `run`, `jump`).
 - **Compatibilità Verificata**:
-  - **Blender 5.2.3 LTS**: **VERIFICATO (`FUNZIONA`)** — reimportazione FBX testata su `650e17ae` (statico), `2536cc6f` (8 clip humanoid, `max_vertex_delta_m=0.0828`, 0 vertici senza peso) e `a38751de` (T-Rex 4 clip generic, `max_vertex_delta_m=0.1052`, 0 vertici senza peso).
-  - **Unity 6 (`6000.5.4f1` URP)**: **VERIFICATO (`FUNZIONA`, `allPassed=true`, `count=3`)** tramite [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e `Falco3DGenAssetPostprocessor.cs`:
-    - Estrazione automatica PNG + sintesi `Material_0_metallic_smoothness.png` (R=Metallic, Alpha=`255 - Roughness`).
-    - `650e17ae`: `AnimationType.None`, `staticMeshCount=1`, `textureCount=2`.
-    - `2536cc6f`: `AnimationType.Human`, `avatarValid=true`, `avatarIsHuman=true`, **19/19 ossa Mecanim**, `8` clip `isLooping=true` (`30 FPS`, `130` curve), `textureCount=2`.
-    - `a38751de`: `AnimationType.Generic`, `avatarValid=true`, `17` ossa deformanti, `4` clip `isLooping=true` (`30 FPS`, `180` curve), `textureCount=2`.
+  - **Blender 4.0.2 / 5.2.3 LTS**: **VERIFICATO (`FUNZIONA`)** — test `test_aaa_export_quality.py` (`albedo_max_diff=0.0`, `glb_has_ao=true`, `has_ao_mix=true`, `min_face_loop_dot > 0`) e reimportazione FBX su `650e17ae`, `2536cc6f` e `a38751de`.
+  - **Unity 6 (`6000.5.4f1` URP)**: **VERIFICATO (`FUNZIONA`)** tramite [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e `Falco3DGenAssetPostprocessor.cs`:
+    - Estrazione PNG + copia `*_ao.png` dalla cartella sibling `*_textures/` + sintesi `Material_0_metallic_smoothness.png` + `maxTextureSize=4096` / `anisoLevel=8` + `importTangents=Import`.
+    - `falco3dgen_none_none_10919e28_unity.fbx` (`FalcoAAAExportVerifier`): `allPassed=true`, `Universal Render Pipeline/Lit`, `179,295` vertici/normali/tangenti, **`_BaseMap`, `_BumpMap` (`NormalMap`, Scale=1), `_MetallicGlossMap`, `_OcclusionMap` (`Strength=1`) tutti `4096×4096`**.
+    - `650e17ae`, `2536cc6f`, `a38751de`, `131b7e24`, `16c04da3`: tutti **PASS**.
 
 ### C. Formato Progetto Blender (`.blend`) & Studio Lighting (`setup_studio_scene_for_blend`)
 - Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/utils/blender_rig_pipeline.py#L283) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:

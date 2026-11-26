@@ -126,6 +126,8 @@ def sample_features(fmap: torch.Tensor, queries_ndc: torch.Tensor) -> torch.Tens
 
     # grid_sample requires (B, out_h, out_w, 2), here we want K points -> out_h=K, out_w=1
     grid = queries_ndc.view(B, K, 1, 2)  # (B, K, 1, 2)
+    if grid.dtype != fmap.dtype:
+        grid = grid.to(fmap.dtype)
 
     # Bilinear interpolation, align_corners=False (consistent with [-1,1] pixel center convention)
     feat = F.grid_sample(
@@ -464,6 +466,10 @@ _SHARED_NAF_MODEL: Optional[nn.Module] = None
 _LAST_DINO_EXTRACTION: Dict[str, Any] = {}
 
 
+def _is_low_vram_env() -> bool:
+    return os.environ.get("LOW_VRAM", "1").strip().lower() not in ("0", "false", "no")
+
+
 def clear_dino_feature_cache():
     """Clear cached intermediate DINOv3 features."""
     _LAST_DINO_EXTRACTION.clear()
@@ -579,6 +585,42 @@ class DinoV3ProjFeatureExtractor(nn.Module):
                 self.naf_model.requires_grad_(False)
                 if self.share_backbone:
                     _SHARED_NAF_MODEL = self.naf_model
+
+    def _run_naf_upsample(
+        self,
+        image_for_naf: torch.Tensor,
+        lr_features_bchw: torch.Tensor,
+    ) -> torch.Tensor:
+        """Run NAF high-res feature upsampling in bfloat16 for >512 under LOW_VRAM=1 with 512 fallback."""
+        self._load_naf()
+        assert self.naf_model is not None
+        target_device = lr_features_bchw.device
+        if next(self.naf_model.parameters()).device != target_device:
+            self.naf_model.to(target_device)
+        _gpu_vram_gb = (
+            torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
+            if torch.cuda.is_available() else 0.0
+        )
+        _low_vram = _is_low_vram_env()
+        effective_naf_size = (
+            (min(self.naf_target_size[0], 512), min(self.naf_target_size[1], 512))
+            if (_low_vram and _gpu_vram_gb < 12.0)
+            else self.naf_target_size
+        )
+        use_bf16 = (target_device.type == "cuda" and max(effective_naf_size) > 512 and _low_vram)
+        try:
+            if use_bf16:
+                with torch.amp.autocast("cuda", dtype=torch.bfloat16):
+                    return self.naf_model(image_for_naf, lr_features_bchw, effective_naf_size)
+            return self.naf_model(image_for_naf, lr_features_bchw, effective_naf_size)
+        except RuntimeError as exc:
+            if max(effective_naf_size) > 512:
+                print(f"[NAF] High-res {effective_naf_size} fallback to (512, 512) after error: {exc}")
+                if target_device.type == "cuda":
+                    torch.cuda.empty_cache()
+                fallback_size = (min(effective_naf_size[0], 512), min(effective_naf_size[1], 512))
+                return self.naf_model(image_for_naf, lr_features_bchw, fallback_size)
+            raise
         
     def to(self, device):
         super().to(device)
@@ -708,7 +750,7 @@ class DinoV3ProjFeatureExtractor(nn.Module):
                         "image_for_naf": raw_image_for_cache.detach().cpu(),
                     }
                 del z, image_norm, image
-                if os.environ.get("LOW_VRAM", "0") == "1" and next(self.model.parameters()).device.type != "cpu":
+                if _is_low_vram_env() and next(self.model.parameters()).device.type != "cpu":
                     self.model.cpu()
                     torch.cuda.empty_cache()
 
@@ -724,25 +766,10 @@ class DinoV3ProjFeatureExtractor(nn.Module):
             
             # --- High-resolution branch (NAF): upsample then sample ---
             if self.use_naf_upsample:
-                self._load_naf()
-                assert self.naf_model is not None
-                if next(self.naf_model.parameters()).device != target_device:
-                    self.naf_model.to(target_device)
-                _gpu_vram_gb = (
-                    torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-                    if torch.cuda.is_available() else 0.0
-                )
-                effective_naf_size = (
-                    (min(self.naf_target_size[0], 512), min(self.naf_target_size[1], 512))
-                    if (os.environ.get("LOW_VRAM", "0") == "1" and _gpu_vram_gb < 22.0)
-                    else self.naf_target_size
-                )
                 # NAF expects: guide [B, 3, H, W], lr_features [B, C, h, w], target_size (H', W')
                 lr_features_bchw = z_patchtokens_spatial.permute(0, 3, 1, 2)  # [B, D, h, w]
                 del z_patchtokens_spatial
-                hr_features = self.naf_model(
-                    image_for_naf, lr_features_bchw, effective_naf_size
-                )  # [B, D, H', W']
+                hr_features = self._run_naf_upsample(image_for_naf, lr_features_bchw)  # [B, D, H', W']
                 del lr_features_bchw, image_for_naf
                 
                 # Sample from high-res feature map using same projection coordinates
@@ -754,8 +781,12 @@ class DinoV3ProjFeatureExtractor(nn.Module):
                     transform_matrix,
                     BHWC=False,  # hr_features is [B, C, H', W']
                     sparse_coords=sparse_coords,
-                )  # [B, K, D]
+                ).to(z_proj_lr.dtype)  # [B, K, D]
                 del hr_features
+                if _is_low_vram_env() and self.naf_model is not None and next(self.naf_model.parameters()).device.type != "cpu":
+                    self.naf_model.cpu()
+                    if target_device.type == "cuda":
+                        torch.cuda.empty_cache()
                 
                 # Concatenate lr and hr: [B, grid_res³, D*2]
                 z_proj = torch.cat([z_proj_lr, z_proj_hr], dim=-1)
@@ -855,25 +886,12 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
             sparse_coords=sparse_coords,
         )
         if self.use_naf_upsample:
-            self._load_naf()
-            assert self.naf_model is not None
-            if next(self.naf_model.parameters()).device != z_patchtokens_spatial.device:
-                self.naf_model.to(z_patchtokens_spatial.device)
-            _gpu_vram_gb = (
-                torch.cuda.get_device_properties(0).total_memory / (1024 ** 3)
-                if torch.cuda.is_available() else 0.0
-            )
-            effective_naf_size = (
-                (min(self.naf_target_size[0], 512), min(self.naf_target_size[1], 512))
-                if (os.environ.get("LOW_VRAM", "0") == "1" and _gpu_vram_gb < 22.0)
-                else self.naf_target_size
-            )
             lr_features_bchw = z_patchtokens_spatial.permute(0, 3, 1, 2)
-            hr_features = self.naf_model(image_for_naf, lr_features_bchw, effective_naf_size)
+            hr_features = self._run_naf_upsample(image_for_naf, lr_features_bchw)
             z_proj_hr = self.proj_grid(
                 hr_features, camera_angle_x_v, distance_v, mesh_scale_v, calc_mat_v,
                 BHWC=False, sparse_coords=sparse_coords,
-            )
+            ).to(z_proj_lr.dtype)
             out = torch.cat([z_proj_lr, z_proj_hr], dim=-1)  # [b, K, 2D]
             del lr_features_bchw, hr_features, z_proj_lr, z_proj_hr
             return out
@@ -926,7 +944,7 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
             )
             feat_device = z_patchtokens_spatial.device
             del z, img_norm
-            if os.environ.get("LOW_VRAM", "0") == "1" and next(self.model.parameters()).device.type != "cpu":
+            if _is_low_vram_env() and next(self.model.parameters()).device.type != "cpu":
                 self.model.cpu()
                 torch.cuda.empty_cache()
 
@@ -968,6 +986,11 @@ class DinoV3ProjMultiViewFeatureExtractor(DinoV3ProjFeatureExtractor):
                         del z_view
                 else:
                     per_view_proj.append(z_view)
+
+            if self.use_naf_upsample and _is_low_vram_env() and self.naf_model is not None and next(self.naf_model.parameters()).device.type != "cpu":
+                self.naf_model.cpu()
+                if feat_device.type == "cuda":
+                    torch.cuda.empty_cache()
 
             # z_global per view: [B, V, 1+num_reg, D]
             z_global_all = torch.cat([z_clstoken, z_regtokens], dim=1)  # [B*V, 1+num_reg, D]

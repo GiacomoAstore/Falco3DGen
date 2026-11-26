@@ -57,7 +57,7 @@ La pipeline converte immagini singole (`Falco3DGenImageTo3DPipeline`) o multi-an
 ### Stage 5: Texture Generation (Texture SLAT DiT Flow)
 - **Implementazione**: `sample_tex_slat()` in [Falco3DGen/pipelines/Falco3DGen_image_to_3d.py:518](file:///c:/Users/Utente/Downloads/Falco3DGen/Falco3DGen/pipelines/Falco3DGen_image_to_3d.py#L518).
 - **Modello Utilizzato**: `slat_flow_imgshape2tex_dit_1_3B_1024_bf16`.
-- **Parametri**: `solver_mode` (`euler_aaa` default **18 step**). In modalità multi-view su `RTX 5070 Ti` (< 22 GB VRAM, `LOW_VRAM=1`), il modulo NAF è limitato a `512` per evitare il tensore fp32 `4.29 GiB` e paging WDDM.
+- **Parametri**: `solver_mode` (`euler_aaa` default **18 step**). Su GPU ≥ 12 GB (`RTX 5070 Ti 16 GB`), la risoluzione predefinita UI resta **`1536`** e `_run_naf_upsample()` esegue `NAF 1024×1024` in **`torch.bfloat16`** (~2.14 GiB anziché 4.29 GiB fp32) con offload immediato `naf_model.cpu()` e fallback automatico a `512` solo in caso di `< 12 GB` VRAM o OOM.
 - **Formato Input**: Immagini RGBA originali, geometria latente estratta allo Stage 4, coordinate spaziali sparse.
 - **Formato Output**: Tensore continuo dei canali colore/albedo `tex_features`.
 - **Tempo Tipico Verificato (`euler_aaa` 18 step, MV `V=4`)**: ~14.5s campionamento texture SLat (~1.24 it/s) + 8 frame preview in ~5s (`105.5s` totali end-to-end generazione MV 18 step con FastCache HIT).
@@ -76,7 +76,7 @@ La pipeline converte immagini singole (`Falco3DGenImageTo3DPipeline`) o multi-an
 - **Parametri UI**: `decimation_target` (`50k`–`1M` facce, default `250k (AAA High)`), `texture_size` (`4096` con fallback automatico `2048` in caso di OOM).
 - **Formato Output**: File binario glTF 2.0 lossless PNG (`extension_webp=False`) con 4 texture 4K embedded (`baseColorTexture`, `metallicRoughnessTexture`, `normalTexture`, `occlusionTexture`) salvato in `/app/tmp/result_<timestamp>.glb`.
 - **Tempo Tipico Verificato (RTX 5070 Ti a `250k`)**: **`61.8s`** complessivi Single-View (~22s decode + ~38s `to_glb_aaa` 4K), **`84.5s`** Multi-View complesso (`assets/villa/`).
-- **Gestione VRAM & RAM Host (`Smart Stage-VRAM Mode`)**: Con `LOW_VRAM=1` (`DiskOffloadedModel` + `FastCache` su volume ext4 `falco3d_fastcache`), ogni stage gira su GPU con 7–9 GB di picco; su GPU `< 22 GB` (RTX 5070 Ti 16 GB) `tex_1024` usa `naf_target_size=512` anti-paging WDDM mentre gli `envmap` (~80 MB) restano su CUDA; lato RAM host `MALLOC_ARENA_MAX=2` + `MMAP/TRIM=131072` + `_release_host_ram()` mantengono `RssAnon ~6.0 GiB` stabili su run consecutive.
+- **Gestione VRAM & RAM Host (`Smart Stage-VRAM Mode`)**: Con `LOW_VRAM=1` (`DiskOffloadedModel` + `FastCache` su volume ext4 `falco3d_fastcache`), ogni stage gira su GPU con 7–9 GB di picco; su GPU ≥ 12 GB (RTX 5070 Ti 16 GB) `tex_1024` usa **`NAF 1024` in `bfloat16`** con offload CPU immediato (cap `512` solo sotto `< 12 GB`) e gli `envmap` (~80 MB) restano su CUDA; lato RAM host `MALLOC_ARENA_MAX=2` + `MMAP/TRIM=131072` + `_release_host_ram()` mantengono `RssAnon ~6.0 GiB` stabili su run consecutive.
 
 ---
 
