@@ -260,6 +260,32 @@ def compute_calibrated_ao_map(
     return np.stack([ao_u8, ao_u8, ao_u8], axis=-1)
 
 
+def _sanitize_cumesh_topology(
+    mesh: cumesh.CuMesh,
+    min_component_ratio: float = 1e-5,
+    fill_holes: bool = False,
+) -> Dict[str, int]:
+    """
+    Remove duplicate faces, split/repair non-manifold edges, drop tiny disconnected
+    islands, prune degenerate faces, and unify face winding before UV unwrapping.
+    Avoids post-repair fill_holes by default so thin seams do not receive zero-area slivers.
+    """
+    faces_before = int(mesh.num_faces)
+    if faces_before <= 0:
+        raise RuntimeError("Topology sanitization received an empty mesh (0 faces)")
+    mesh.remove_duplicate_faces()
+    mesh.repair_non_manifold_edges()
+    mesh.remove_small_connected_components(min_component_ratio)
+    mesh.remove_degenerate_faces()
+    if fill_holes:
+        mesh.fill_holes(max_hole_perimeter=3e-2)
+    mesh.unify_face_orientations()
+    faces_after = int(mesh.num_faces)
+    if faces_after <= 0:
+        raise RuntimeError("Topology sanitization produced an empty mesh (0 faces)")
+    return {"faces_before": faces_before, "faces_after": faces_after}
+
+
 def to_glb_aaa(
     vertices: torch.Tensor,
     faces: torch.Tensor,
@@ -344,16 +370,9 @@ def to_glb_aaa(
         pbar.set_description("Remeshing & Decimation (AAA)")
     if not remesh:
         mesh.simplify(decimation_target * 3, verbose=verbose)
-        mesh.remove_duplicate_faces()
-        mesh.repair_non_manifold_edges()
-        mesh.remove_small_connected_components(1e-5)
-        mesh.fill_holes(max_hole_perimeter=3e-2)
+        _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
         mesh.simplify(decimation_target, verbose=verbose)
-        mesh.remove_duplicate_faces()
-        mesh.repair_non_manifold_edges()
-        mesh.remove_small_connected_components(1e-5)
-        mesh.fill_holes(max_hole_perimeter=3e-2)
-        mesh.unify_face_orientations()
+        _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
     else:
         center = aabb.mean(dim=0)
         scale = (aabb[1] - aabb[0]).max().item()
@@ -370,8 +389,12 @@ def to_glb_aaa(
             bvh=bvh,
         ))
         mesh.simplify(decimation_target, verbose=verbose)
+        _sanitize_cumesh_topology(mesh, min_component_ratio=1e-5, fill_holes=False)
     if pbar:
         pbar.update(1)
+
+    if int(mesh.num_faces) == 0:
+        raise RuntimeError("Mesh has 0 faces before uv_unwrap")
 
     # --- Step 4: UV Unwrapping ---
     if pbar:
