@@ -20,3 +20,4 @@
 13. [13-DOMANDE-APERTE.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/13-DOMANDE-APERTE.md): Registro delle decisioni di prodotto e architetturali: Q1–Q9 decise e implementate su `main`, Q10 (modalità 100% offline/air-gapped) unica domanda aperta.
 14. [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md): Checklist operativa e script C# di verifica importazione in Unity 6 (`6000.5.4f1` URP) per materiali PBR 4K, Avatar Humanoid 52 ossa, blendshapes e 8 clip animate.
 15. [CHANGELOG.md](file:///c:/Users/Utente/Downloads/Falco3DGen/CHANGELOG.md): Registro cronologico delle versioni e delle modifiche su `main` secondo lo standard Keep a Changelog.
+16. [STATO-LAVORO.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/plans/STATO-LAVORO.md): Roadmap operativa e avanzamento dettagliato delle fasi implementate su `main` (incluse Fasi 0–E, F-lite e voci esplicitamente fuori perimetro).

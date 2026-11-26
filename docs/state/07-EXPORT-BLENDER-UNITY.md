@@ -82,3 +82,20 @@ Tutti i file esportati dalla pipeline risiedono rigorosamente ed **esclusivament
 - **`exports/<nome_modello>/blender/`**: pacchetto autosufficiente per Blender (`<nome>_blender.blend`, `<nome>_animated.glb`, `<nome>_manifest.json`, `<nome>_textures/`).
 
 È tassativamente vietato da regola di progetto copiare, trasferire o disperdere automaticamente file in cartelle esterne (quali cartelle di progetti Unity esterni, Desktop o cartella Downloads di sistema). Il prelievo dei file è a gestione esclusiva dell'utente.
+
+---
+
+## 5. Telemetria Baker & Quality Gate nei Manifest (`*_manifest.json`) — Fase F3
+
+Entrambi i manifest generati in `exports/<nome>/unity/<nome>_manifest.json` ed `exports/<nome>/blender/<nome>_manifest.json` propagano i metadati dal sidecar `<glb>.meta.json` prodotto durante l'estrazione ([rig_and_animate.py:85](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py#L85)), senza mai omettere silenziosamente la perdita di qualità:
+
+| Campo Manifest | Valori Tipici (Sidecar Presente) | Valore con Sidecar Scaduto/Assente | Significato |
+| :--- | :--- | :--- | :--- |
+| `extraction_report` | Oggetto telemetry (`schema_version: 1`, `oom_retried`, `remesh_used`, `topology_sanitized`, `fault_injected`, ...) | `"unavailable"` | Report completo di estrazione o marcatura esplicita di indisponibilità. |
+| `extraction_report_reason` | *(omesso)* | `"sidecar .meta.json scaduto o non trovato"` | Motivo esplicito dell'indisponibilità del report (es. scadenza TTL 30m in `tmp/`). |
+| `baker_tier` | `"tier1_aaa_full"`, `"tier2_aaa_oom_2048"`, `"tier2_aaa_no_remesh"`, `"tier3_ovoxel_fallback"` | `"unavailable"` | Tier effettivo del baker utilizzato per la mesh/texture. |
+| `degraded` | `false` (Tier 1) \| `true` (Tier 2/3) | `false` | Flag booleano di degrado rispetto al profilo AAA 4K richiesto. |
+| `texture_size_requested` / `texture_size_used` | Es. `4096` / `4096` oppure `4096` / `2048` | `null` / `null` | Confronto tra risoluzione PBR richiesta e risoluzione effettiva. |
+| `normal_source` / `ao_source` | `"aaa_high_to_low_rnm"` / `"aaa_geometric_cavity_dog"` (o `"fallback_albedo_approx"` / `"none"` in Tier 3) | `"unavailable"` / `"unavailable"` | Origine della Normal Map tangente e della Cavity AO. |
+| `baker_fallback_reason` / `fallback_reason` | `null` (Tier 1) \| stringa motivo degrado | `"sidecar .meta.json scaduto o non trovato"` | Motivazione tecnica di eventuale fallback o retry OOM. |
+| `quality_gate` | `{passed, status, warnings, errors, vertex_count, triangle_count, zero_area_faces, ...}` | *(omesso)* | Esito del quality gate eseguito sul GLB prima della scrittura su disco. |

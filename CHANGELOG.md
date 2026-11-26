@@ -5,6 +5,28 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase F-lite: Sanitizzazione Topologica (F1), Resilienza 3-Tier (F2, Hardening Preventivo), Quality Gate & Telemetria (F3) - 2026-11-26
+### Aggiunto & Corretto
+- **F1 – Sanitizzazione Topologica Pre-UV (`pixal3d/utils/aaa_pbr_baker.py`, `tests/test_phase_f1_topology_sanitization.py`)**:
+  - Introdotta `_sanitize_cumesh_topology()` (Approccio 1A: `remove_duplicate_faces`, `repair_non_manifold_edges`, `remove_small_connected_components(1e-5)`, `remove_degenerate_faces`, `unify_face_orientations`, guardia `mesh.num_faces == 0` prima di `uv_unwrap()`) su entrambi i rami `remesh=True` e `remesh=False`, omettendo `fill_holes()` post-riparazione perché il benchmark A/B su Paperino iniettava `236` sliver `zero_area`.
+  - Verificato import/export `.blend` + `.fbx` reale su `real_fixture_paperino.glb` (`bad_normals=0`, `bad_tangents=0`, `pct_neg_face_loop_dot=0.8674%` vs `2.538%` baseline, `max_seam_weight_diff=0.0`, `max_seam_deformed_gap_m=0.0`).
+- **F2 – Resilienza Baker GPU AAA a 3 Tier & Fault-Injection Gated (*Hardening Preventivo*) (`app.py`, `pixal3d/utils/aaa_pbr_baker.py`, `docker-compose.yml`, `tests/test_phase_f2_baker_resilience.py`)**:
+  - **Nota esplicita**: i crash non-OOM su Dual Contouring `remesh=True` non sono stati riprodotti empiricamente; F2 è pertanto introdotto come **hardening preventivo** contro futuri OOM o guasti di remeshing/UV.
+  - Introdotta `_extract_mesh_with_resilience()`: `Tier 1 (4096px AAA)` → 1 ritentativo a `4096px` su OOM dopo `_release_host_ram()` → `Tier 2a (2048px AAA)` su secondo OOM → `Tier 2b (no-remesh 4096px)` su `BakerRemeshError`/`BakerUVError` o OOM in remesh → `Tier 3 (o_voxel)` con marcatura esplicita `fallback_albedo_approx` su normal/AO.
+  - Aggiunto meccanismo di fault-injection sicuro (`FALCO_BAKER_FAULT_INJECT=oom_4096|remesh_error|tier3_ovoxel` attivo **solo** con `FALCO_ALLOW_TEST_FAULT_INJECT=1`, entrambi OFF di default in `docker-compose.yml`) ed esposti `fault_injection_active` / `fault_injection_mode` su `GET /app_config`.
+- **F3 – Quality Gate a 2 Livelli, Sidecar `.meta.json`, `/api/extract_meta` & Badge UI (`pixal3d/utils/aaa_pbr_baker.py`, `app.py`, `pixal3d/utils/rig_and_animate.py`, `index.html`, `tests/test_phase_f3_quality_gate_and_meta.py`)**:
+  - `validate_extracted_glb()`: blocco hard-fail (`QualityGateError` propagato in toast UI `GLB scartato: ...`) su vertici `NaN/Inf`, mesh vuota o `baseColorTexture` mancante; warning non bloccanti su `zero_area_faces`, UV e risoluzione.
+  - Scrittura sidecar `<glb>.meta.json`, endpoint `GET /api/extract_meta` protetto da `_resolve_glb_input()` (`allowed_roots`, blocco `../` e symlink esterni, mappatura sicura cache `/tmp/gradio/<hash>/...` -> `TMP_DIR/...`), propagazione completa nei manifest `exports/<nome>/{unity,blender}/<nome>_manifest.json` (con `extraction_report="unavailable"` esplicito se sidecar scaduto/non trovato) e UI `#baker-status-badge` + `#fault-inject-banner` (nessun preset `Game Ready`/`Light/Prop` aggiunto).
+
+### Verificato
+- **Unit Test Docker (`falco3d-pipeline`)**: F1 `4/4 OK` (`26.920s`), F2 `7/7 OK` (`10.627s`), F3 `14/14 OK` (`19.745s`) inclusi test di sicurezza traversal/symlink/Gradio cache.
+- **Collaudo E2E Web UI Chrome (`tests/test_phase_f_lite_chrome_e2e.js`, `http://localhost:7860`)**: tutti e **5 gli scenari** (`tier1`, `oom_4096`, `remesh_error`, `tier3_ovoxel`, `missing_sidecar`) superati con `0` errori console/JS, manifest `{unity,blender}` coerenti in `exports/PhaseF_*` e verifica finale `fault_injection_active: false`.
+
+### Fuori Perimetro
+- Restano esplicitamente **fuori perimetro** della Fase F-lite i debiti già noti: `tests/test_metamorphic.py` (casi **Mirror** e **Vertex Noise** ancora in `FAIL`) e `Q10` (modalità 100% offline/air-gapped).
+
+---
+
 ## [Unreleased] - Pulizia Rami Morti, GC/Quota `/app/tmp` & Allineamento Documentazione - 2026-11-26
 ### Rimosso & Pulito
 - **Potatura Branch Remoto & Codice Morto (`app.py`, `index.html`, `pixal3d/`, `tests/`)**:

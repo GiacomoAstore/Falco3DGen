@@ -1,0 +1,438 @@
+const { spawn } = require('child_process');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const CHROME_PATH = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const TARGET_URL = "http://localhost:7860";
+const REPO_ROOT = path.resolve(__dirname, "..");
+
+function parseArgs(argv) {
+    const out = { scenario: "tier1", port: 9228 };
+    for (let i = 0; i < argv.length; i++) {
+        const a = argv[i];
+        if (a === "--scenario" && argv[i + 1]) out.scenario = argv[++i];
+        else if (a === "--state-path" && argv[i + 1]) out.statePath = argv[++i];
+        else if (a === "--glb-path" && argv[i + 1]) out.glbPath = argv[++i];
+        else if (a === "--glb-url" && argv[i + 1]) out.glbUrl = argv[++i];
+        else if (a === "--out-json" && argv[i + 1]) out.outJson = argv[++i];
+        else if (a === "--port" && argv[i + 1]) out.port = parseInt(argv[++i], 10);
+    }
+    return out;
+}
+
+function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function fetchJson(url) {
+    return new Promise((resolve, reject) => {
+        http.get(url, (res) => {
+            let data = '';
+            res.on('data', (chunk) => (data += chunk));
+            res.on('end', () => {
+                try {
+                    resolve(JSON.parse(data));
+                } catch (e) {
+                    reject(e);
+                }
+            });
+        }).on('error', reject);
+    });
+}
+
+class CDPClient {
+    constructor(wsUrl) {
+        this.wsUrl = wsUrl;
+        this.ws = null;
+        this.nextId = 1;
+        this.callbacks = new Map();
+        this.exceptions = [];
+        this.consoleErrors = [];
+    }
+
+    async connect() {
+        this.ws = new WebSocket(this.wsUrl);
+        await new Promise((resolve, reject) => {
+            this.ws.onopen = resolve;
+            this.ws.onerror = reject;
+        });
+        this.ws.onmessage = (event) => {
+            const msg = JSON.parse(event.data);
+            if (msg.id && this.callbacks.has(msg.id)) {
+                const { resolve, reject } = this.callbacks.get(msg.id);
+                this.callbacks.delete(msg.id);
+                if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+                else resolve(msg.result);
+            } else if (msg.method === "Runtime.exceptionThrown") {
+                this.exceptions.push(msg.params);
+            } else if (msg.method === "Log.entryAdded" && msg.params?.entry?.level === "error") {
+                this.consoleErrors.push(msg.params.entry);
+            }
+        };
+    }
+
+    send(method, params = {}) {
+        return new Promise((resolve, reject) => {
+            const id = this.nextId++;
+            this.callbacks.set(id, { resolve, reject });
+            this.ws.send(JSON.stringify({ id, method, params }));
+        });
+    }
+
+    async eval(expr) {
+        const res = await this.send("Runtime.evaluate", {
+            expression: expr,
+            returnByValue: true,
+            awaitPromise: true,
+        });
+        if (res.exceptionDetails) {
+            throw new Error(`JS Eval error: ${JSON.stringify(res.exceptionDetails)}`);
+        }
+        return res.result?.value;
+    }
+
+    close() {
+        if (this.ws) this.ws.close();
+    }
+}
+
+function assert(cond, msg) {
+    if (!cond) throw new Error(msg);
+}
+
+const SCENARIO_EXPORT_NAMES = {
+    tier1: "PhaseF_Tier1",
+    oom_4096: "PhaseF_OOM_2048",
+    remesh_error: "PhaseF_RemeshFallback",
+    tier3_ovoxel: "PhaseF_Tier3_OVoxel",
+    missing_sidecar: "PhaseF_MissingSidecar",
+};
+
+async function installToastObserver(client) {
+    await client.eval(`(() => {
+        window.__fLiteToasts = [];
+        const toastEl = document.getElementById('toast');
+        if (!toastEl) return false;
+        const push = () => {
+            const txt = (toastEl.textContent || '').trim();
+            if (txt && window.__fLiteToasts[window.__fLiteToasts.length - 1] !== txt) {
+                window.__fLiteToasts.push(txt);
+            }
+        };
+        if (window.__fLiteToastObs) window.__fLiteToastObs.disconnect();
+        const obs = new MutationObserver(push);
+        obs.observe(toastEl, { childList: true, characterData: true, subtree: true, attributes: true });
+        window.__fLiteToastObs = obs;
+        return true;
+    })()`);
+}
+
+async function waitForRigAndExport(client, exportName) {
+    console.log(`   Triggering #rig-btn and confirming #export-name-modal for ${exportName}...`);
+    await client.eval(`document.getElementById('rig-btn').click()`);
+    await delay(400);
+
+    const modalVisible = await client.eval(`getComputedStyle(document.getElementById('export-name-modal')).display !== 'none'`);
+    assert(modalVisible, "#export-name-modal did not open");
+
+    await client.eval(`(() => {
+        const inp = document.getElementById('export-model-name-input');
+        inp.value = ${JSON.stringify(exportName)};
+        inp.dispatchEvent(new Event('input'));
+        document.getElementById('export-name-confirm-btn').click();
+    })()`);
+
+    const expectedDir = path.join(REPO_ROOT, "exports", exportName);
+    const unityManifest = path.join(expectedDir, "unity", `${exportName}_manifest.json`);
+    const blenderManifest = path.join(expectedDir, "blender", `${exportName}_manifest.json`);
+    const fbxPath = path.join(expectedDir, "unity", `${exportName}_unity.fbx`);
+    const blendPath = path.join(expectedDir, "blender", `${exportName}_blender.blend`);
+    const glbOutPath = path.join(expectedDir, "blender", `${exportName}_animated.glb`);
+
+    let completed = false;
+    for (let i = 0; i < 240; i++) {
+        const rigBtnDisabled = await client.eval(`document.getElementById('rig-btn')?.disabled`);
+        if (fs.existsSync(unityManifest) && fs.existsSync(blenderManifest) && fs.existsSync(fbxPath) && !rigBtnDisabled) {
+            completed = true;
+            break;
+        }
+        await delay(1000);
+    }
+    assert(completed, `Timed out waiting for export files in exports/${exportName}`);
+    assert(fs.existsSync(blendPath), `Missing ${blendPath}`);
+    assert(fs.existsSync(glbOutPath), `Missing ${glbOutPath}`);
+
+    return {
+        unityManifest: JSON.parse(fs.readFileSync(unityManifest, "utf8")),
+        blenderManifest: JSON.parse(fs.readFileSync(blenderManifest, "utf8")),
+    };
+}
+
+async function waitForExtractionResult(client, timeoutSec = 300) {
+    let extracted = null;
+    for (let i = 0; i < timeoutSec; i++) {
+        const st = await client.eval(`(() => {
+            const badge = document.getElementById('baker-status-badge');
+            const badgeStyle = badge ? getComputedStyle(badge) : null;
+            const p3 = document.getElementById('panel-3');
+            return {
+                glbPath: typeof window.getExtractedGlbPath === 'function' ? window.getExtractedGlbPath() : null,
+                step3Active: p3 ? p3.classList.contains('active') : false,
+                badgeVisible: badgeStyle ? badgeStyle.display !== 'none' : false,
+                badgeText: badge ? badge.textContent.trim() : '',
+                badgeTitle: badge ? (badge.title || '') : '',
+                toasts: window.__fLiteToasts || [],
+                viewerSrc: document.querySelector('model-viewer')?.src || ''
+            };
+        })()`);
+        if (st.glbPath && st.step3Active && st.badgeVisible && st.badgeText) {
+            extracted = st;
+            break;
+        }
+        await delay(1000);
+    }
+    assert(extracted, "Timed out waiting for Step 3 extraction result and #baker-status-badge");
+    return extracted;
+}
+
+async function main() {
+    const args = parseArgs(process.argv.slice(2));
+    const scenario = args.scenario;
+    const exportName = SCENARIO_EXPORT_NAMES[scenario];
+    assert(exportName, `Unknown scenario: ${scenario}`);
+
+    const expectedDir = path.join(REPO_ROOT, "exports", exportName);
+    if (fs.existsSync(expectedDir)) {
+        fs.rmSync(expectedDir, { recursive: true, force: true });
+    }
+
+    const profile = path.join(os.tmpdir(), `falco3d_phase_f_${scenario}_${Date.now()}`);
+    const chromeProc = spawn(
+        CHROME_PATH,
+        [
+            `--remote-debugging-port=${args.port}`,
+            `--remote-allow-origins=*`,
+            `--user-data-dir=${profile}`,
+            `--no-first-run`,
+            `--no-default-browser-check`,
+            `--window-size=1600,980`,
+            TARGET_URL,
+        ],
+        { stdio: "ignore" }
+    );
+
+    let targets = null;
+    for (let i = 0; i < 30; i++) {
+        try {
+            targets = await fetchJson(`http://127.0.0.1:${args.port}/json`);
+            if (Array.isArray(targets) && targets.some((t) => t.type === "page")) break;
+        } catch (e) {}
+        await delay(400);
+    }
+    const page = (targets || []).find((t) => t.type === "page" && t.url.includes("localhost:7860"))
+        || (targets || []).find((t) => t.type === "page");
+    assert(page && page.webSocketDebuggerUrl, `No Chrome CDP page found on port ${args.port}`);
+
+    const client = new CDPClient(page.webSocketDebuggerUrl);
+    await client.connect();
+    try {
+        await client.send("Page.enable");
+        await client.send("Runtime.enable");
+        await client.send("Log.enable");
+        await client.send("DOM.enable");
+        await client.send("Page.navigate", { url: TARGET_URL });
+
+        console.log(`[${scenario}] Waiting for AI Pronto | Blender Pronto...`);
+        let readyState = null;
+        for (let i = 0; i < 60; i++) {
+            const st = await client.eval(`(() => {
+                const banner = document.getElementById('fault-inject-banner');
+                const pill = document.getElementById('server-status-pill');
+                return {
+                    pill: pill ? pill.textContent.trim() : '',
+                    hasBadge: !!document.getElementById('baker-status-badge'),
+                    hasHelpers: typeof window.prepareExtractFromStatePath === 'function',
+                    bannerDisplay: banner ? getComputedStyle(banner).display : 'missing',
+                    bannerText: banner ? banner.textContent.trim() : '',
+                };
+            })()`);
+            if (st.pill.includes("AI Pronto | Blender Pronto") && st.hasBadge && st.hasHelpers) {
+                readyState = st;
+                break;
+            }
+            await delay(500);
+        }
+        assert(readyState, "UI did not reach AI Pronto | Blender Pronto");
+        await delay(800);
+
+        const bannerCheck = await client.eval(`(() => {
+            const b = document.getElementById('fault-inject-banner');
+            return { display: b ? getComputedStyle(b).display : 'missing', text: b ? b.textContent.trim() : '' };
+        })()`);
+
+        if (scenario === "tier1" || scenario === "missing_sidecar") {
+            assert(bannerCheck.display === "none", `Expected #fault-inject-banner hidden in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
+        } else {
+            assert(bannerCheck.display !== "none", `Expected #fault-inject-banner visible in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
+            assert(bannerCheck.text.includes("Modalità test fault-injection attiva") && bannerCheck.text.includes(scenario),
+                `Unexpected banner text in ${scenario}: ${bannerCheck.text}`);
+        }
+
+        await installToastObserver(client);
+
+        let statePath = args.statePath || null;
+        let extracted = null;
+
+        if (scenario === "tier1") {
+            const samplePath = path.join(REPO_ROOT, "assets", "internet_samples", "01_homer_simpson.png");
+            assert(fs.existsSync(samplePath), `Missing sample image: ${samplePath}`);
+            const doc = await client.send("DOM.getDocument", { depth: -1 });
+            const q = await client.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#slot-input-front" });
+            assert(q && q.nodeId, "Missing #slot-input-front element");
+            await client.send("DOM.setFileInputFiles", { files: [samplePath], nodeId: q.nodeId });
+
+            let canGenerate = false;
+            for (let i = 0; i < 45; i++) {
+                const genSt = await client.eval(`(() => ({
+                    disabled: document.getElementById('generate-btn')?.disabled ?? true,
+                    previewSrc: document.getElementById('preview-front')?.src || '',
+                }))()`);
+                if (!genSt.disabled && genSt.previewSrc) {
+                    canGenerate = true;
+                    break;
+                }
+                await delay(400);
+            }
+            assert(canGenerate, "#generate-btn stayed disabled after uploading sample image");
+            await delay(2000);
+
+            console.log("[tier1] Clicking #generate-btn...");
+            await client.eval(`document.getElementById('generate-btn').click()`);
+
+            for (let i = 0; i < 240; i++) {
+                const sp = await client.eval(`(() => ({
+                    statePath: window.getGenerationStatePath(),
+                    extractVisible: getComputedStyle(document.getElementById('extract-btn')).display !== 'none',
+                }))()`);
+                if (sp.statePath && sp.extractVisible) {
+                    statePath = sp.statePath;
+                    break;
+                }
+                await delay(1000);
+            }
+            assert(statePath, "Timed out waiting for #generate-btn completion / state_path");
+            console.log(`[tier1] state_path=${statePath}; clicking #extract-btn...`);
+            await client.eval(`window.__fLiteToasts = []; document.getElementById('extract-btn').click()`);
+            extracted = await waitForExtractionResult(client, 300);
+
+            assert(extracted.badgeText.includes("Baker AAA 4096px") && extracted.badgeText.includes("Tier 1"),
+                `Expected Tier 1 badge, got: ${extracted.badgeText}`);
+
+            const { unityManifest, blenderManifest } = await waitForRigAndExport(client, exportName);
+            for (const m of [unityManifest, blenderManifest]) {
+                assert(m.extraction_report && typeof m.extraction_report === "object", `Expected extraction_report object, got ${m.extraction_report}`);
+                assert(m.baker_tier === "tier1_aaa_full", `Expected tier1_aaa_full, got ${m.baker_tier}`);
+                assert(m.degraded === false, `Expected degraded=false, got ${m.degraded}`);
+                assert(m.texture_size_requested === 4096 && m.texture_size_used === 4096, `Unexpected texture sizes: ${JSON.stringify(m)}`);
+                assert(m.normal_source === "aaa_high_to_low_rnm", `Unexpected normal_source: ${m.normal_source}`);
+                assert(m.ao_source === "aaa_geometric_cavity_dog", `Unexpected ao_source: ${m.ao_source}`);
+                assert(m.fallback_reason === null, `Expected fallback_reason=null, got ${m.fallback_reason}`);
+            }
+
+            if (args.outJson) {
+                fs.writeFileSync(args.outJson, JSON.stringify({
+                    statePath,
+                    glbPath: extracted.glbPath,
+                    glbUrl: extracted.viewerSrc,
+                }, null, 2));
+            }
+            console.log("SCENARIO_OK", { scenario, badge: extracted.badgeText, toasts: extracted.toasts, statePath, glbPath: extracted.glbPath });
+        } else if (scenario === "oom_4096" || scenario === "remesh_error" || scenario === "tier3_ovoxel") {
+            assert(statePath, `--state-path required for ${scenario}`);
+            const prepped = await client.eval(`window.prepareExtractFromStatePath(${JSON.stringify(statePath)})`);
+            assert(prepped, "prepareExtractFromStatePath returned false");
+            await client.eval(`window.__fLiteToasts = []; document.getElementById('extract-btn').click()`);
+            extracted = await waitForExtractionResult(client, 300);
+
+            if (scenario === "oom_4096") {
+                assert(extracted.badgeText.includes("Tier 2") && extracted.badgeText.includes("2048px") && extracted.badgeText.includes("OOM"),
+                    `Expected Tier 2 OOM 2048px badge, got: ${extracted.badgeText}`);
+                assert(extracted.toasts.some((t) => t.includes("Tier 2") && t.includes("2048px") && t.includes("OOM")),
+                    `Missing degradation toast in ${JSON.stringify(extracted.toasts)}`);
+            } else if (scenario === "remesh_error") {
+                assert(extracted.badgeText.includes("Tier 2") && extracted.badgeText.includes("no-remesh") && extracted.badgeText.includes("4096px"),
+                    `Expected Tier 2 no-remesh badge, got: ${extracted.badgeText}`);
+                assert(extracted.toasts.some((t) => t.includes("Tier 2") && t.includes("no-remesh")),
+                    `Missing remesh fallback toast in ${JSON.stringify(extracted.toasts)}`);
+            } else if (scenario === "tier3_ovoxel") {
+                assert(extracted.badgeText.includes("Fallback Tier 3: normal/AO approssimate"),
+                    `Expected Tier 3 explicit normal/AO badge, got: ${extracted.badgeText}`);
+                assert(extracted.toasts.some((t) => t.includes("Fallback Tier 3: normal/AO approssimate")),
+                    `Missing Tier 3 explicit toast in ${JSON.stringify(extracted.toasts)}`);
+            }
+
+            const { unityManifest, blenderManifest } = await waitForRigAndExport(client, exportName);
+            for (const m of [unityManifest, blenderManifest]) {
+                assert(m.extraction_report && typeof m.extraction_report === "object", `Expected extraction_report object, got ${m.extraction_report}`);
+                assert(m.degraded === true, `Expected degraded=true in ${scenario}`);
+                assert(typeof m.fallback_reason === "string" && m.fallback_reason.length > 0, `Expected non-empty fallback_reason`);
+                if (scenario === "oom_4096") {
+                    assert(m.baker_tier === "tier2_aaa_oom_2048", `Got ${m.baker_tier}`);
+                    assert(m.texture_size_requested === 4096 && m.texture_size_used === 2048);
+                    assert(m.extraction_report.oom_retried === true, `Expected oom_retried=true, got ${m.extraction_report.oom_retried}`);
+                    assert(m.normal_source === "aaa_high_to_low_rnm");
+                    assert(m.ao_source === "aaa_geometric_cavity_dog");
+                } else if (scenario === "remesh_error") {
+                    assert(m.baker_tier === "tier2_aaa_no_remesh", `Got ${m.baker_tier}`);
+                    assert(m.texture_size_used === 4096);
+                    assert(m.normal_source === "aaa_high_to_low_rnm");
+                } else if (scenario === "tier3_ovoxel") {
+                    assert(m.baker_tier === "tier3_ovoxel_fallback", `Got ${m.baker_tier}`);
+                    assert(m.normal_source === "fallback_albedo_approx", `Got ${m.normal_source}`);
+                    assert(m.ao_source === "fallback_albedo_approx", `Got ${m.ao_source}`);
+                }
+            }
+            console.log("SCENARIO_OK", { scenario, badge: extracted.badgeText, toasts: extracted.toasts, banner: bannerCheck.text });
+        } else if (scenario === "missing_sidecar") {
+            assert(args.glbPath, "--glb-path required for missing_sidecar");
+            const meta = await client.eval(`window.prepareMissingSidecarStudio(${JSON.stringify(args.glbPath)}, ${JSON.stringify(args.glbUrl || "")})`);
+            assert(meta && meta.available === false && meta.status === "unavailable", `Expected unavailable meta, got ${JSON.stringify(meta)}`);
+
+            let badgeText = "";
+            for (let i = 0; i < 30; i++) {
+                const st = await client.eval(`(() => {
+                    const b = document.getElementById('baker-status-badge');
+                    return { visible: b && getComputedStyle(b).display !== 'none', text: b ? b.textContent.trim() : '', rigDisabled: document.getElementById('rig-btn')?.disabled ?? true };
+                })()`);
+                if (st.visible && st.text && !st.rigDisabled) {
+                    badgeText = st.text;
+                    break;
+                }
+                await delay(500);
+            }
+            assert(badgeText === "Stato baker non disponibile", `Expected unavailable badge, got: ${badgeText}`);
+
+            const { unityManifest, blenderManifest } = await waitForRigAndExport(client, exportName);
+            for (const m of [unityManifest, blenderManifest]) {
+                assert(m.extraction_report === "unavailable", `Expected extraction_report=unavailable, got ${m.extraction_report}`);
+                assert(m.baker_tier === "unavailable", `Expected baker_tier=unavailable, got ${m.baker_tier}`);
+                assert(typeof m.extraction_report_reason === "string" && m.extraction_report_reason.length > 0, `Missing extraction_report_reason`);
+            }
+            console.log("SCENARIO_OK", { scenario, badge: badgeText, extraction_report: unityManifest.extraction_report, reason: unityManifest.extraction_report_reason });
+        }
+
+        assert(client.exceptions.length === 0, `JS exceptions detected: ${JSON.stringify(client.exceptions)}`);
+        assert(client.consoleErrors.length === 0, `Console errors detected: ${JSON.stringify(client.consoleErrors)}`);
+    } finally {
+        client.close();
+        try { chromeProc.kill(); } catch (e) {}
+        try { fs.rmSync(profile, { recursive: true, force: true }); } catch (e) {}
+    }
+}
+
+main().catch((err) => {
+    console.error("PHASE_F_LITE_CHROME_E2E_FAILED:", err);
+    process.exit(1);
+});
