@@ -1306,6 +1306,7 @@ async def api_rig_animate_export(request: Request):
         "joints_origin": manifest_data.get("joints_origin", "auto"),
         "confidence": manifest_data.get("confidence", 1.0),
         "quality_gate_passed": manifest_data.get("quality_gate_passed", True),
+        "rig_integrity": manifest_data.get("rig_integrity"),
         "fallback_reason": manifest_data.get("fallback_reason"),
         "joints_graph": res.get("joints_graph"),
     })
@@ -1379,6 +1380,9 @@ async def api_rebake_animation(request: Request):
         "manifest_url": _export_url(res["manifest"]),
         "manifest": manifest_data,
         "resolved_rig_type": manifest_data.get("resolved_rig_type", rig_type),
+        "quality_gate_passed": manifest_data.get("quality_gate_passed", True),
+        "rig_integrity": manifest_data.get("rig_integrity"),
+        "fallback_reason": manifest_data.get("fallback_reason"),
     })
 
 

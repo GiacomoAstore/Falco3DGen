@@ -2632,6 +2632,290 @@ def augment_humanoid_armature_hands_face(
     return {"finger_bones": finger_bones, "face_bones": face_bones}
 
 
+def compute_rig_deformation_integrity(mesh_obj, arm_obj, bounds: dict = None, rig_type: str = "humanoid") -> dict:
+    """
+    Post-skinning / post-animation geometric integrity gate (Phase G0b).
+    Detects catastrophic tearing/stretching during animation, head<->arm weight contamination,
+    collapsed bilateral ankles, bilateral leg component splitting, and detached peripheral bones.
+    """
+    if mesh_obj is None or arm_obj is None or rig_type in ("none", "prop"):
+        return {
+            "passed": True,
+            "status": "not_applicable",
+            "errors": [],
+            "warnings": [],
+            "metrics": {},
+        }
+
+    mesh = mesh_obj.data
+    n_verts = len(mesh.vertices)
+    n_edges = len(mesh.edges)
+    if n_verts == 0 or n_edges == 0:
+        return {
+            "passed": True,
+            "status": "not_applicable",
+            "errors": [],
+            "warnings": [],
+            "metrics": {},
+        }
+
+    mw = mesh_obj.matrix_world
+    aw = arm_obj.matrix_world
+    raw_co = np.empty(n_verts * 3, dtype=np.float64)
+    mesh.vertices.foreach_get("co", raw_co)
+    co_local = raw_co.reshape((-1, 3))
+    rot3 = np.array(mw.to_3x3(), dtype=np.float64)
+    trans3 = np.array(mw.translation[:], dtype=np.float64)
+    verts_w = co_local @ rot3.T + trans3
+
+    z_min = float(np.min(verts_w[:, 2]))
+    z_max = float(np.max(verts_w[:, 2]))
+    h = max(float((bounds or {}).get("height_z") or (z_max - z_min)), z_max - z_min, 1e-4)
+
+    raw_edges = np.empty(n_edges * 2, dtype=np.int32)
+    mesh.edges.foreach_get("vertices", raw_edges)
+    edge_pairs = raw_edges.reshape((-1, 2))
+    rest_lens = np.linalg.norm(verts_w[edge_pairs[:, 0]] - verts_w[edge_pairs[:, 1]], axis=1)
+    valid_edges = rest_lens >= 1e-5
+    valid_pairs = edge_pairs[valid_edges]
+    valid_rest = rest_lens[valid_edges]
+
+    # 1. Animated Edge Stretch (supports both direct action and pushed NLA tracks)
+    p95_worst = 1.0
+    p99_worst = 1.0
+    max_worst = 1.0
+    over_2x_worst_pct = 0.0
+    over_5x_worst_pct = 0.0
+    over_10x_worst_cnt = 0
+    worst_frame = None
+    evaluated_action_name = None
+
+    scene = bpy.context.scene
+    saved_frame = scene.frame_current
+    ad = arm_obj.animation_data
+    saved_action = ad.action if ad else None
+    saved_mutes = [t.mute for t in ad.nla_tracks] if ad else []
+
+    chosen_action = saved_action
+    if chosen_action is None and ad is not None and len(ad.nla_tracks) > 0:
+        priority = ("walk", "run", "jump", "combat", "crouch", "wave", "idle", "spin")
+        tracks_by_name = {t.name.lower(): t for t in ad.nla_tracks}
+        ordered_tracks = [tracks_by_name[p] for p in priority if p in tracks_by_name]
+        ordered_tracks.extend(t for t in ad.nla_tracks if t not in ordered_tracks)
+        for trk in ordered_tracks:
+            for stp in trk.strips:
+                if getattr(stp, "action", None) is not None:
+                    chosen_action = stp.action
+                    break
+            if chosen_action is not None:
+                break
+
+    if chosen_action is not None:
+        evaluated_action_name = chosen_action.name
+        f0, f1 = chosen_action.frame_range
+        span = max(float(f1 - f0), 0.0)
+        if span >= 1.0:
+            eval_frames = sorted({int(round(f0 + q * span)) for q in (0.0, 0.25, 0.50, 0.75, 1.0)})
+        else:
+            eval_frames = [int(round(f0))]
+    else:
+        eval_frames = [saved_frame]
+
+    try:
+        if ad is not None and saved_action is None and chosen_action is not None:
+            for trk in ad.nla_tracks:
+                trk.mute = True
+            ad.action = chosen_action
+
+        deps = bpy.context.evaluated_depsgraph_get()
+        if len(valid_rest) > 0:
+            for fr in eval_frames:
+                scene.frame_set(fr)
+                deps.update()
+                ev = mesh_obj.evaluated_get(deps)
+                em = ev.to_mesh()
+                try:
+                    ev_co = np.empty(len(em.vertices) * 3, dtype=np.float64)
+                    em.vertices.foreach_get("co", ev_co)
+                    emw = ev.matrix_world
+                    erot = np.array(emw.to_3x3(), dtype=np.float64)
+                    etrans = np.array(emw.translation[:], dtype=np.float64)
+                    dv = ev_co.reshape((-1, 3)) @ erot.T + etrans
+                    def_lens = np.linalg.norm(dv[valid_pairs[:, 0]] - dv[valid_pairs[:, 1]], axis=1)
+                    ratios = def_lens / valid_rest
+                    p95 = float(np.percentile(ratios, 95))
+                    p99 = float(np.percentile(ratios, 99))
+                    rmax = float(np.max(ratios))
+                    o2 = float(np.mean(ratios > 2.0) * 100.0)
+                    o5 = float(np.mean(ratios > 5.0) * 100.0)
+                    o10 = int(np.sum(ratios > 10.0))
+                    if p99 > p99_worst or rmax > max_worst:
+                        worst_frame = fr
+                    p95_worst = max(p95_worst, p95)
+                    p99_worst = max(p99_worst, p99)
+                    max_worst = max(max_worst, rmax)
+                    over_2x_worst_pct = max(over_2x_worst_pct, o2)
+                    over_5x_worst_pct = max(over_5x_worst_pct, o5)
+                    over_10x_worst_cnt = max(over_10x_worst_cnt, o10)
+                finally:
+                    ev.to_mesh_clear()
+    finally:
+        if ad is not None:
+            ad.action = saved_action
+            for trk, mflag in zip(ad.nla_tracks, saved_mutes):
+                trk.mute = mflag
+        scene.frame_set(saved_frame)
+
+    metrics = {
+        "evaluated_action": evaluated_action_name,
+        "worst_frame": worst_frame,
+        "p95_stretch": round(p95_worst, 4),
+        "p99_stretch": round(p99_worst, 4),
+        "max_stretch": round(max_worst, 4),
+        "edges_over_2x_pct": round(over_2x_worst_pct, 4),
+        "edges_over_5x_pct": round(over_5x_worst_pct, 4),
+        "edges_over_10x_count": int(over_10x_worst_cnt),
+    }
+
+    errors = []
+    warnings = []
+    if p99_worst > 1.80:
+        errors.append("animated_p99_stretch_explosion")
+    if max_worst > 12.0 and over_10x_worst_cnt >= 10:
+        errors.append("animated_mesh_tearing_gt10x")
+    if over_5x_worst_pct > 0.25:
+        errors.append("animated_edges_5x_explosion")
+
+    # 2. Dominant-bone array (exact O(V) pass over Blender vertex groups)
+    dom_group_idx = np.full(n_verts, -1, dtype=np.int32)
+    vg_names = [vg.name for vg in mesh_obj.vertex_groups]
+    n_vg = len(vg_names)
+    if n_vg > 0:
+        dom_w = np.zeros(n_verts, dtype=np.float32)
+        for vi, v in enumerate(mesh.vertices):
+            best_g = -1
+            best_w = 0.0
+            for g in v.groups:
+                if g.weight > best_w:
+                    best_w = g.weight
+                    best_g = g.group
+            dom_group_idx[vi] = best_g
+            dom_w[vi] = best_w
+
+    bones_by_name = arm_obj.data.bones
+    if rig_type == "humanoid" and n_vg > 0:
+        # 2a. Head-region distal arm/hand/finger weight contamination
+        head_bone = bones_by_name.get("Head")
+        neck_bone = bones_by_name.get("Neck")
+        if head_bone is not None and neck_bone is not None:
+            bhead = aw @ head_bone.head_local
+            head_mask = (verts_w[:, 2] >= z_min + 0.72 * h) & (np.abs(verts_w[:, 0] - float(bhead.x)) <= 0.14 * h)
+            n_head = int(np.sum(head_mask))
+            if n_head >= 16:
+                distal_arm_kw = ("LowerArm", "Hand", "Thumb", "Index", "Middle", "Ring", "Little")
+                is_arm_vg = np.array([any(kw in bn for kw in distal_arm_kw) for bn in vg_names], dtype=bool)
+                h_dom = dom_group_idx[head_mask]
+                arm_hits = int(np.sum((h_dom >= 0) & is_arm_vg[np.clip(h_dom, 0, n_vg - 1)]))
+                head_arm_bleed_pct = (arm_hits / float(n_head)) * 100.0
+            else:
+                head_arm_bleed_pct = 0.0
+            metrics["head_arm_bleed_pct"] = round(head_arm_bleed_pct, 2)
+            if head_arm_bleed_pct > 3.0:
+                errors.append("head_arm_weight_contamination")
+
+        # 2b. Collapsed bilateral ankles
+        lf_bone = bones_by_name.get("LeftFoot")
+        rf_bone = bones_by_name.get("RightFoot")
+        if lf_bone is not None and rf_bone is not None:
+            lf_p = aw @ lf_bone.head_local
+            rf_p = aw @ rf_bone.head_local
+            ankle_sep_pct = (math.hypot(float(lf_p.x - rf_p.x), float(lf_p.y - rf_p.y)) / h) * 100.0
+            metrics["ankle_separation_pct"] = round(ankle_sep_pct, 2)
+            if ankle_sep_pct < 3.0:
+                errors.append("collapsed_bilateral_ankles")
+
+        # 2c. Bilateral leg component split (same welded leg component split between Left* and Right*)
+        eps = max(5e-4 * h, 1e-4)
+        q = np.round(verts_w / eps).astype(np.int64)
+        _, _, inv = np.unique(q, axis=0, return_index=True, return_inverse=True)
+        leg_orig = np.where(verts_w[:, 2] < z_min + 0.25 * h)[0]
+        max_split = 0.0
+        leg_comp_count = 0
+        if len(leg_orig) > 0:
+            n_w = int(inv.max()) + 1
+            leg_mask_w = np.zeros(n_w, dtype=bool)
+            leg_mask_w[inv[leg_orig]] = True
+            w_pairs = inv[edge_pairs]
+            keep_lp = (w_pairs[:, 0] != w_pairs[:, 1]) & leg_mask_w[w_pairs[:, 0]] & leg_mask_w[w_pairs[:, 1]]
+            lp = w_pairs[keep_lp]
+            w_to_orig = np.full(n_w, -1, dtype=np.int32)
+            w_to_orig[inv[leg_orig]] = leg_orig.astype(np.int32)
+
+            if len(lp) > 0:
+                adj = sp.csr_matrix(
+                    (np.ones(len(lp) * 2, dtype=np.int8),
+                     (np.concatenate([lp[:, 0], lp[:, 1]]), np.concatenate([lp[:, 1], lp[:, 0]]))),
+                    shape=(n_w, n_w),
+                )
+                _, labels = csgraph.connected_components(adj, directed=False, return_labels=True)
+                leg_w_nodes = np.where(leg_mask_w)[0]
+                is_left_vg = np.array([bn.startswith("Left") for bn in vg_names], dtype=bool)
+                is_right_vg = np.array([bn.startswith("Right") for bn in vg_names], dtype=bool)
+
+                comp_ids, comp_counts = np.unique(labels[leg_w_nodes], return_counts=True)
+                for cid, ccnt in zip(comp_ids, comp_counts):
+                    if int(ccnt) < 300:
+                        continue
+                    leg_comp_count += 1
+                    c_nodes = leg_w_nodes[labels[leg_w_nodes] == cid]
+                    orig_idx = w_to_orig[c_nodes]
+                    c_dom = dom_group_idx[orig_idx]
+                    valid_c = c_dom[c_dom >= 0]
+                    if len(valid_c) == 0:
+                        continue
+                    lc = int(np.sum(is_left_vg[valid_c]))
+                    rc = int(np.sum(is_right_vg[valid_c]))
+                    tot_lr = max(lc + rc, 1)
+                    split_pct = min(lc, rc) / float(tot_lr) * 100.0
+                    max_split = max(max_split, split_pct)
+        metrics["leg_components_below_25pct"] = int(leg_comp_count)
+        metrics["max_leg_component_lr_split_pct"] = round(max_split, 2)
+        if leg_comp_count >= 2 and max_split >= 15.0:
+            errors.append("bilateral_leg_component_split")
+        elif leg_comp_count == 1 and max_split >= 15.0:
+            warnings.append("single_fused_lower_body_component")
+
+        # 2d. Peripheral limb/eye bones detached far outside surface in empty air
+        periph_names = (
+            "LeftUpperArm", "LeftLowerArm", "LeftHand",
+            "RightUpperArm", "RightLowerArm", "RightHand",
+            "LeftEye", "RightEye",
+        )
+        periph_pts = []
+        for pbn in periph_names:
+            pb = bones_by_name.get(pbn)
+            if pb is not None:
+                periph_pts.append((aw @ pb.head_local)[:])
+                periph_pts.append((aw @ pb.tail_local)[:])
+        if periph_pts:
+            sub_step = max(1, n_verts // 40000)
+            tree = cKDTree(verts_w[::sub_step])
+            dists, _ = tree.query(np.array(periph_pts, dtype=np.float64), k=1)
+            max_periph_pct = float(np.max(dists) / h * 100.0)
+            metrics["max_peripheral_surface_dist_pct"] = round(max_periph_pct, 2)
+            if max_periph_pct > 4.2:
+                errors.append("peripheral_bone_detached_from_mesh")
+
+    passed = len(errors) == 0
+    return {
+        "passed": passed,
+        "status": "ok" if passed else "failed",
+        "errors": errors,
+        "warnings": warnings,
+        "metrics": metrics,
+    }
+
+
 def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_info: dict, bounds: dict = None):
     os.makedirs(output_dir, exist_ok=True)
     glb_out = os.path.abspath(os.path.join(output_dir, f"{prefix}_animated.glb"))
@@ -2820,6 +3104,9 @@ def main():
                     anim_params=anim_params,
                     use_procedural_fallback=use_proc_fb,
                 )
+                rig_integrity = compute_rig_deformation_integrity(
+                    mesh_obj, arm_obj, bounds, rig_type=args.rig_type
+                )
                 manifest = {
                     "blender_version": bpy.app.version_string,
                     "rig_type": args.rig_type,
@@ -2831,6 +3118,7 @@ def main():
                     "vertex_count": len(mesh_obj.data.vertices),
                     "bones": [b.name for b in arm_obj.data.bones],
                     "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
+                    "rig_integrity": rig_integrity,
                 }
                 glb_out, fbx_out, blend_out, manifest_out = export_outputs(
                     arm_obj, mesh_obj, args.output_dir, args.prefix, manifest
@@ -2938,6 +3226,9 @@ def main():
             joints_graph_data=joints_graph_data,
         )
 
+    rig_integrity = compute_rig_deformation_integrity(
+        mesh_obj, arm_obj, bounds, rig_type=args.rig_type
+    )
     bone_names_list = [b.name for b in arm_obj.data.bones] if arm_obj is not None else []
     extra_bones_list = [bn for bn in bone_names_list if bn not in MECANIM_REQUIRED_SET] if args.rig_type == "humanoid" else []
     manifest = {
@@ -2963,6 +3254,7 @@ def main():
         "bones": bone_names_list,
         "extra_bones": extra_bones_list,
         "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
+        "rig_integrity": rig_integrity,
     }
     glb_out, fbx_out, blend_out, manifest_out = export_outputs(
         arm_obj, mesh_obj, args.output_dir, args.prefix, manifest, bounds=bounds

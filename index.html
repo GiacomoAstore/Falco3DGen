@@ -4512,7 +4512,17 @@
                         ? `Umanoide Confermato: Scheletro Mecanim ${bonesN} ossa (Posa Base, senza animazioni)!`
                         : `Umanoide Confermato: Scheletro Mecanim ${bonesN} ossa + ${clipsN || 1} animazioni NLA esportate!`;
                 }
-                showToast(rigMsg);
+                const rigInt = data.rig_integrity || data.manifest?.rig_integrity;
+                if (rigInt && rigInt.passed === false) {
+                    const errs = Array.isArray(rigInt.errors) && rigInt.errors.length
+                        ? rigInt.errors.join(', ')
+                        : 'deformazione anomala';
+                    showToast(`⚠️ Integrità rig non superata (${errs}): verifica posa/scheletro prima dell'uso in produzione.`);
+                } else if (data.quality_gate_passed === false && data.fallback_reason) {
+                    showToast(`⚠️ ${rigMsg} — ${data.fallback_reason}`);
+                } else {
+                    showToast(rigMsg);
+                }
                 return data;
             } catch (err) {
                 console.error(err);
@@ -4567,7 +4577,15 @@
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 const dt = ((performance.now() - t0) / 1000).toFixed(1);
-                showToast(`Animazione '${animation}' ricalcolata in ${dt}s!`);
+                const rigInt = data.rig_integrity || data.manifest?.rig_integrity;
+                if (rigInt && rigInt.passed === false) {
+                    const errs = Array.isArray(rigInt.errors) && rigInt.errors.length
+                        ? rigInt.errors.join(', ')
+                        : 'deformazione anomala';
+                    showToast(`⚠️ Re-bake completato in ${dt}s ma integrità rig non superata (${errs})`);
+                } else {
+                    showToast(`Animazione '${animation}' ricalcolata in ${dt}s!`);
+                }
             } catch (err) {
                 console.error(err);
                 showToast(err.message || "Re-bake animazione fallito.");

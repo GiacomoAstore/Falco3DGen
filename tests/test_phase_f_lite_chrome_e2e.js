@@ -9,15 +9,18 @@ const TARGET_URL = "http://localhost:7860";
 const REPO_ROOT = path.resolve(__dirname, "..");
 
 function parseArgs(argv) {
-    const out = { scenario: "tier1", port: 9228 };
+    const out = { scenario: "tier1", port: 9228, expectIntegrityFail: false };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === "--scenario" && argv[i + 1]) out.scenario = argv[++i];
         else if (a === "--state-path" && argv[i + 1]) out.statePath = argv[++i];
         else if (a === "--glb-path" && argv[i + 1]) out.glbPath = argv[++i];
         else if (a === "--glb-url" && argv[i + 1]) out.glbUrl = argv[++i];
+        else if (a === "--sample" && argv[i + 1]) out.sample = argv[++i];
+        else if (a === "--export-name" && argv[i + 1]) out.exportName = argv[++i];
         else if (a === "--out-json" && argv[i + 1]) out.outJson = argv[++i];
         else if (a === "--port" && argv[i + 1]) out.port = parseInt(argv[++i], 10);
+        else if (a === "--expect-integrity-fail") out.expectIntegrityFail = true;
     }
     return out;
 }
@@ -109,6 +112,7 @@ const SCENARIO_EXPORT_NAMES = {
     remesh_error: "PhaseF_RemeshFallback",
     tier3_ovoxel: "PhaseF_Tier3_OVoxel",
     missing_sidecar: "PhaseF_MissingSidecar",
+    rebake_integrity_pass: "PhaseG0b_RobotMV_Pass",
 };
 
 async function installToastObserver(client) {
@@ -201,7 +205,7 @@ async function waitForExtractionResult(client, timeoutSec = 300) {
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const scenario = args.scenario;
-    const exportName = SCENARIO_EXPORT_NAMES[scenario];
+    const exportName = args.exportName || SCENARIO_EXPORT_NAMES[scenario];
     assert(exportName, `Unknown scenario: ${scenario}`);
 
     const expectedDir = path.join(REPO_ROOT, "exports", exportName);
@@ -273,7 +277,7 @@ async function main() {
             return { display: b ? getComputedStyle(b).display : 'missing', text: b ? b.textContent.trim() : '' };
         })()`);
 
-        if (scenario === "tier1" || scenario === "tier1_humanoid" || scenario === "missing_sidecar") {
+        if (scenario === "tier1" || scenario === "tier1_humanoid" || scenario === "missing_sidecar" || scenario === "rebake_integrity_pass") {
             assert(bannerCheck.display === "none", `Expected #fault-inject-banner hidden in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
         } else {
             assert(bannerCheck.display !== "none", `Expected #fault-inject-banner visible in ${scenario}, got ${JSON.stringify(bannerCheck)}`);
@@ -287,7 +291,9 @@ async function main() {
         let extracted = null;
 
         if (scenario === "tier1") {
-            const samplePath = path.join(REPO_ROOT, "assets", "internet_samples", "01_homer_simpson.png");
+            const samplePath = args.sample
+                ? path.resolve(args.sample)
+                : path.join(REPO_ROOT, "assets", "internet_samples", "01_homer_simpson.png");
             assert(fs.existsSync(samplePath), `Missing sample image: ${samplePath}`);
             const doc = await client.send("DOM.getDocument", { depth: -1 });
             const q = await client.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: "#slot-input-front" });
@@ -379,6 +385,7 @@ async function main() {
             })()`);
 
             const { unityManifest, blenderManifest } = await waitForRigAndExport(client, exportName);
+            const postRigToasts = await client.eval(`window.__fLiteToasts || []`);
             for (const m of [unityManifest, blenderManifest]) {
                 assert(m.extraction_report && typeof m.extraction_report === "object", `Expected extraction_report object`);
                 assert(m.baker_tier === "tier1_aaa_full", `Expected tier1_aaa_full, got ${m.baker_tier}`);
@@ -389,11 +396,27 @@ async function main() {
                 assert(Array.isArray(m.quality_gate?.warnings) && m.quality_gate.warnings.length === 0, `Expected 0 warnings`);
                 assert(m.bones && m.bones.length >= 52, `Expected >=52 bones, got ${m.bones?.length}`);
                 assert(m.blendshapes && m.blendshapes.length === 5, `Expected 5 blendshapes, got ${m.blendshapes?.length}`);
+                assert(m.rig_integrity && typeof m.rig_integrity === "object", `Expected rig_integrity object in manifest`);
+                if (m.rig_integrity.passed === false) {
+                    assert(m.quality_gate_passed === false, `Expected quality_gate_passed=false when rig_integrity fails`);
+                    assert(m.morphology_detection?.forced_override === true, `Expected forced_override=true`);
+                    assert(postRigToasts.some((t) => t.includes("Integrità rig non superata")), `Expected visible rig integrity warning toast, got ${JSON.stringify(postRigToasts)}`);
+                }
+            }
+            if (args.expectIntegrityFail) {
+                assert(unityManifest.rig_integrity.passed === false,
+                    `Expected rig_integrity.passed=false with --expect-integrity-fail, got ${JSON.stringify(unityManifest.rig_integrity)}`);
+                assert(unityManifest.quality_gate_passed === false,
+                    `Expected quality_gate_passed=false, got ${unityManifest.quality_gate_passed}`);
+            } else {
+                assert(unityManifest.rig_integrity.passed === true,
+                    `Rig integrity FAILED on ${exportName} (truthful UI warning verified): ${JSON.stringify(unityManifest.rig_integrity)}`);
             }
             console.log("SCENARIO_OK", {
                 scenario,
                 badge: extracted.badgeText,
                 quality_gate: unityManifest.quality_gate,
+                rig_integrity: unityManifest.rig_integrity,
                 bones: unityManifest.bones.length,
                 blendshapes: unityManifest.blendshapes.length,
                 vertex_count: unityManifest.vertex_count,
@@ -471,6 +494,55 @@ async function main() {
                 assert(typeof m.extraction_report_reason === "string" && m.extraction_report_reason.length > 0, `Missing extraction_report_reason`);
             }
             console.log("SCENARIO_OK", { scenario, badge: badgeText, extraction_report: unityManifest.extraction_report, reason: unityManifest.extraction_report_reason });
+        } else if (scenario === "rebake_integrity_pass") {
+            const glbPathArg = args.glbPath || "/app/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb";
+            const glbUrlArg = args.glbUrl || "/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb";
+            const meta = await client.eval(`window.prepareMissingSidecarStudio(${JSON.stringify(glbPathArg)}, ${JSON.stringify(glbUrlArg)})`);
+            assert(meta, "prepareMissingSidecarStudio returned falsy");
+
+            await client.eval(`(() => {
+                window.__fLiteToasts = [];
+                const animSel = document.getElementById('anim-preset');
+                if (animSel) { animSel.value = 'walk'; animSel.dispatchEvent(new Event('change')); }
+                const studioAnim = document.getElementById('studio-anim-preset');
+                if (studioAnim) { studioAnim.value = 'walk'; studioAnim.dispatchEvent(new Event('change')); }
+                const rb = document.getElementById('rebake-anim-btn');
+                if (rb) rb.click();
+            })()`);
+            await delay(400);
+
+            const modalVisible = await client.eval(`getComputedStyle(document.getElementById('export-name-modal')).display !== 'none'`);
+            assert(modalVisible, "#export-name-modal did not open for #rebake-anim-btn");
+            await client.eval(`(() => {
+                const inp = document.getElementById('export-model-name-input');
+                inp.value = ${JSON.stringify(exportName)};
+                inp.dispatchEvent(new Event('input'));
+                document.getElementById('export-name-confirm-btn').click();
+            })()`);
+
+            const uManPath = path.join(expectedDir, "unity", `${exportName}_manifest.json`);
+            const bManPath = path.join(expectedDir, "blender", `${exportName}_manifest.json`);
+            let done = false;
+            for (let i = 0; i < 180; i++) {
+                const rbDisabled = await client.eval(`document.getElementById('rebake-anim-btn')?.disabled`);
+                if (fs.existsSync(uManPath) && fs.existsSync(bManPath) && !rbDisabled) {
+                    done = true;
+                    break;
+                }
+                await delay(1000);
+            }
+            assert(done, `Timed out waiting for rebake manifests in exports/${exportName}`);
+            const unityManifest = JSON.parse(fs.readFileSync(uManPath, "utf8"));
+            const blenderManifest = JSON.parse(fs.readFileSync(bManPath, "utf8"));
+            const postToasts = await client.eval(`window.__fLiteToasts || []`);
+
+            for (const m of [unityManifest, blenderManifest]) {
+                assert(m.rig_integrity && m.rig_integrity.passed === true, `Expected rig_integrity.passed=true, got ${JSON.stringify(m.rig_integrity)}`);
+                assert(Array.isArray(m.rig_integrity.errors) && m.rig_integrity.errors.length === 0, `Expected 0 errors`);
+                assert(m.rig_integrity.metrics?.head_arm_bleed_pct === 0, `Expected head_arm_bleed_pct=0, got ${m.rig_integrity.metrics?.head_arm_bleed_pct}`);
+            }
+            assert(!postToasts.some((t) => t.includes("Integrità rig non superata")), `Unexpected failure toast: ${JSON.stringify(postToasts)}`);
+            console.log("SCENARIO_OK", { scenario, exportName, rig_integrity: unityManifest.rig_integrity, toasts: postToasts });
         }
 
         assert(client.exceptions.length === 0, `JS exceptions detected: ${JSON.stringify(client.exceptions)}`);

@@ -237,6 +237,9 @@ def run_rig_and_animate(
         resolved_template = "humanoid"
         quality_gate_passed = True
         fallback_reason = None
+        auto_warnings = []
+        auto_pinned = []
+        auto_recommended = "humanoid"
         try:
             from pixal3d.rigging import estimate_humanoid_joints
             engine_res = estimate_humanoid_joints(input_glb)
@@ -244,14 +247,28 @@ def run_rig_and_animate(
                 joints_data = engine_res.get("joints")
             riggability = engine_res.get("riggability", {})
             pose_analysis = riggability.get("pose_analysis", pose_analysis)
-            confidence = max(0.85, float(engine_res.get("confidence", riggability.get("confidence", 0.9))))
+            auto_qgate = bool(riggability.get("quality_gate_passed", True))
+            auto_req_ed = bool(riggability.get("requires_skeleton_editor", False))
+            auto_warnings = list(riggability.get("warnings", []))
+            auto_fallback = riggability.get("fallback_reason")
+            auto_pinned = list(riggability.get("pinned_limbs", []))
+            auto_recommended = riggability.get("resolved_rig_type", "humanoid")
+            confidence = float(engine_res.get("confidence", riggability.get("confidence", 0.85)))
+            quality_gate_passed = auto_qgate
+            requires_skeleton_editor = auto_req_ed
+            if not auto_qgate:
+                fallback_reason = (
+                    f"Rig Umanoide forzato su posa/geometria non idonea: "
+                    f"{auto_fallback or 'verifica scheletro richiesta'}"
+                )
             cand_graph = engine_res.get("joints_graph")
             cand_names = {b.get("name") for b in (cand_graph or {}).get("bones", [])}
             if cand_graph and MECANIM_REQUIRED_SET.issubset(cand_names):
                 graph_obj = SkeletonGraph.from_dict(cand_graph, default_rig_type="humanoid")
                 graph_obj.rig_type = "humanoid"
                 graph_obj.template_type = "humanoid"
-                graph_obj.quality_gate_passed = True
+                graph_obj.quality_gate_passed = quality_gate_passed
+                graph_obj.fallback_reason = fallback_reason
                 graph_obj.joints_origin = resolved_origin
             elif joints_data:
                 graph_obj = from_humanoid_joints_dict(
@@ -261,8 +278,8 @@ def run_rig_and_animate(
                     rig_type="humanoid",
                     joints_origin=resolved_origin,
                     confidence=confidence,
-                    quality_gate_passed=True,
-                    fallback_reason=None,
+                    quality_gate_passed=quality_gate_passed,
+                    fallback_reason=fallback_reason,
                     facing_axis=engine_res.get("facing_axis", "-Y"),
                 )
                 graph_obj.coordinate_space = (
@@ -273,13 +290,17 @@ def run_rig_and_animate(
         morphology_info = {
             "branch": "forced_humanoid",
             "policy": "user_override_humanoid",
-            "reason": "Modalità Umanoide selezionata dall'utente: scheletro Mecanim (19 ossa + eventuali extra).",
+            "forced_override": True,
+            "auto_recommended_rig_type": auto_recommended,
+            "pinned_limbs": auto_pinned,
+            "auto_warnings": auto_warnings,
+            "reason": fallback_reason or "Modalità Umanoide selezionata dall'utente: scheletro Mecanim (19 ossa + eventuali extra).",
             "can_rig": True,
             "suggested_template": "humanoid",
             "asset_track": "humanoid",
             "pose_analysis": pose_analysis,
-            "quality_gate_passed": True,
-            "requires_skeleton_editor": False,
+            "quality_gate_passed": quality_gate_passed,
+            "requires_skeleton_editor": requires_skeleton_editor,
         }
     elif rig_type == "prop":
         resolved_rig_type = "prop"
@@ -531,6 +552,12 @@ def run_rig_and_animate(
     manifest_data["suggested_template"] = suggested_template
     manifest_data["joints_origin"] = resolved_origin
     manifest_data["confidence"] = round(confidence, 4)
+    rig_integrity = manifest_data.get("rig_integrity")
+    if isinstance(rig_integrity, dict) and rig_integrity.get("passed") is False:
+        quality_gate_passed = False
+        err_list = ", ".join(rig_integrity.get("errors", [])) or "deformazione anomala"
+        int_msg = f"Controllo integrità rig fallito ({err_list})"
+        fallback_reason = f"{fallback_reason}; {int_msg}" if fallback_reason else int_msg
     manifest_data["quality_gate_passed"] = bool(quality_gate_passed)
     manifest_data["fallback_reason"] = fallback_reason
     manifest_data["requires_skeleton_editor"] = bool(requires_skeleton_editor)
@@ -627,6 +654,7 @@ def run_rig_and_animate(
                 result_paths["textures_dir"] = dst_u_tex_dir
 
     result_paths["manifest_data"] = manifest_data
+    result_paths["rig_integrity"] = manifest_data.get("rig_integrity")
     result_paths["requires_skeleton_editor"] = False
     result_paths["joints_graph"] = graph_obj.to_dict() if graph_obj is not None else None
     return result_paths

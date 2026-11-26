@@ -56,6 +56,16 @@
   - **F3 (Quality Gate + Sidecar `.meta.json` + Badge UI)**: `validate_extracted_glb()` a due livelli, `<glb>.meta.json` + `GET /api/extract_meta` (con whitelist `allowed_roots`, lookup sicuro `/tmp/gradio/...` -> `TMP_DIR/...` e rifiuto HTTP `400` / `ValueError` per file `/tmp/gradio/` orfani privi di copia canonica in `TMP_DIR`), propagazione nei manifest `{unity,blender}` (esplicito `extraction_report="unavailable"` se sidecar scaduto) e badge `#baker-status-badge` + toast/banner UI verificati end-to-end su Chrome (`tier1`, `tier1_humanoid`, `oom_4096`, `remesh_error`, `tier3_ovoxel`, `missing_sidecar`) con `0` errori console.
   - **Fuori Perimetro Fase F-lite (Debiti Invariati)**: restano esplicitamente fuori perimetro e aperti `tests/test_metamorphic.py` (casi **Mirror** e **Vertex Noise** ancora in FAIL — §1b punto 2) e `Q10` (modalità 100% offline/air-gapped).
 
+### Bug 15: Falsi Verdi su Rig Corrotti & Mascheramento Warning in `force_humanoid` (Fase G0b + Root Cause per G2+G3 / G5)
+- **Stato Gate & Trasparenza**: **RISOLTO (26 Novembre 2026 — Fase G0b su `main`)**:
+  - Introdotto `compute_rig_deformation_integrity()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) (`rig_integrity` nei manifest `{unity,blender}`), propagazione onesta di `pose_analysis`/`auto_warnings`/`forced_override=true` su `force_humanoid` in [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py) e warning toast in [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html) + `/api/rig_animate_export` & `/api/rebake_animation` ([app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py)).
+  - Verificato in Chrome Web UI (`PhaseG0b_Homer_Rig` FAIL onesto con `quality_gate_passed=false`; `PhaseG0b_RobotMV_Pass` PASS con `p99=1.24x, head_arm_bleed=0%, 0 errori`).
+- **Root Cause Geometriche Verificate (Aperte, schedulate in `G2+G3` e `G5`)**:
+  1. `is_symmetric` sempre falso-positivo in [joint_estimator.py:101](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py#L101) (`bounds[0][0] + bounds[1][0] ≈ 0` su ogni mesh centrata), che specchia ciecamente un braccio sull'altro e azzera `arm_asymmetry_deg` (`→ G2+G3`).
+  2. `_find_neck_z` ([joint_estimator.py:60-75](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py#L60-L75)) ingannato da braccia alzate/oggetti laterali o armature larghe (`→ G2+G3`), più assenza di SDF clamping post-aggiunta dita/volto (`→ G2+G3`).
+  3. Drift `UpperArm.tail` indietro (`Y=+0.271`) e strappi sui pauldron/torace su Cavaliere single-view (`max=45.62x`, `86` edge `>10x` in `PhaseG0b_Knight_Rig`) (`→ G2+G3` + `G5`).
+  4. Taglio sagittale fisso `X = sagittal_x` in `bilateral_forbidden` ([blender_rig_pipeline.py:1211-1222](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L1211-L1222)) che spacca a metà singole gambe su soggetti ruotati in yaw (`42.9%` L/R split su Homer) (`→ G5`).
+
 ---
 
 ## 1b. Limiti Residui Osservati nei Test E2E & Sviluppi Futuri

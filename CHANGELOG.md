@@ -5,6 +5,19 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase G0b: Gate Hard-Fail Integrità Rig & Deformazione Animata, Trasparenza `force_humanoid` - 2026-11-26
+### Aggiunto & Corretto
+- **Gate Post-Skinning/Animazione `compute_rig_deformation_integrity()` (`pixal3d/utils/blender_rig_pipeline.py`)**:
+  - Controlla automaticamente (sia su `action` diretta sia su strip NLA `all_standard`, in export normale e `--rebake_only`): stretch animato degli edge (`p99 <= 1.80`, `edges_over_5x_pct <= 0.25%`, non-tearing `!(max > 12.0 && edges>10x >= 10)`), contaminazione testa↔arti distali (`head_arm_bleed_pct <= 3.0%` su colonna cranica centrale `z >= 72% H` per `LowerArm/Hand`/dita), collasso caviglie bilaterali (`ankle_separation_pct >= 3.0%`), split bilaterale di una stessa componente gamba sotto `25% H` (`max_leg_component_lr_split_pct < 15.0%`) e distanza superficiale massima di arti/occhi (`max_peripheral_surface_dist_pct <= 4.2%`).
+  - Esporta l'esito strutturato `rig_integrity` (`passed`, `status`, `errors`, `warnings`, `metrics`) in entrambi i manifest `{unity,blender}`.
+- **Override Trasparenti `force_humanoid` & Segnalazione UI/API (`pixal3d/utils/rig_and_animate.py`, `app.py`, `index.html`)**:
+  - `rig_type="humanoid"` non sovrascrive più silenziosamente `quality_gate_passed=true` né scarta `pose_analysis`, `auto_warnings`, `auto_recommended_rig_type` e `requires_skeleton_editor`; imposta `forced_override=true` e, in caso di `rig_integrity.passed=false`, forza `quality_gate_passed=false` emettendo toast esplicito `⚠️ Integrità rig non superata (...)`.
+- **Suite Test & E2E Chrome (`tests/test_phase_g0b_rig_integrity_gate.py`, `tests/test_phase_f_lite_chrome_e2e.js`)**:
+  - `11/11 OK` in `falco3d-pipeline` (`test_phase_g0b_rig_integrity_gate` 4/4 + `test_phase_g0_metrics_contract` 4/4 + `test_phase3_mocap_animations` 3/3).
+  - Chrome Web UI E2E (`http://localhost:7860`): `PhaseG0b_Homer_Rig` (`--expect-integrity-fail`) verificato `rig_integrity.passed=false`, `quality_gate_passed=false` e toast UI visivo; `PhaseG0b_Knight_Rig` (single-view pre-G2/G5) intercettato onestamente (`max=45.62x`, `periph=4.54%`); `PhaseG0b_RobotMV_Pass` (`rebake_integrity_pass`) verificato **`rig_integrity.passed=true`** (`p95=1.0569x`, `p99=1.2363x`, `edges_over_10x=0`, `head_arm_bleed=0%`, `0` errori console).
+
+---
+
 ## [Unreleased] - Fase G0: Metriche Affidabili Unity 6, Rietichettatura Twist Storici & Licenze Mocap - 2026-11-26
 ### Aggiunto & Corretto
 - **Verificatore Unity 6 Name-Based (`tests/unity/FalcoPhaseGUnityVerifier.cs`, `tests/unity/Falco3DGenAssetPostprocessor.cs`, `tests/test_phase_g0_unity_metrics.ps1`)**:

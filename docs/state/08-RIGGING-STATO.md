@@ -142,3 +142,21 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
    - `import_and_prepare_mesh()` ([blender_rig_pipeline.py:555](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L555)) propaga `normalized_facing_axis="-Y"` a `hand_face_rig.py` garantendo che ossa facciali e blendshape puntino sempre in avanti anche dopo rotazione automatica 180° `+Y→-Y`.
 3. **Export Multi-Clip Completo & Switcher Interattivo**:
    - `all_standard` emette tutte e **8 le clip** anche in fallback procedurale (`_bake_procedural_humanoid_pack`), lascia un'unica traccia attiva (`walk`) nel `.blend` e popola `#viewer-anim-switcher` (`Posa Base (T-Pose)` + 8 clip) nella Web UI (`MV_ROBOT_8CLIPS_CHROME_E2E_OK`).
+
+---
+
+## 9. Fase G0b — Gate Geometrico Post-Skinning & Override Trasparenti
+
+1. **`compute_rig_deformation_integrity()` ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py))**:
+   - Eseguito automaticamente in export normale e `--rebake_only` su clip diretta o strip NLA (`walk`/`run`/...), verificando 5 invarianti geometrici:
+     - **Stretch animato**: `p99_stretch <= 1.80`, `edges_over_5x_pct <= 0.25%` e non-strappo (`!(max_stretch > 12.0 && edges_over_10x_count >= 10)`).
+     - **Contaminazione testa↔arti distali (`head_arm_bleed_pct <= 3.0%`)**: percentuale di vertici nella colonna cranica centrale (`z >= 72% H`, `|x - Head.x| <= 14% H`) dominati da ossa `LowerArm`/`Hand`/dita (zero falsi positivi sui pauldron).
+     - **Collasso caviglie bilaterali (`ankle_separation_pct >= 3.0%`)**: distanza orizzontale minima `LeftFoot`↔`RightFoot`.
+     - **Split bilaterale singola gamba (`bilateral_leg_component_split`)**: vieta il taglio L/R `>= 15%` all'interno della medesima componente connessa sotto `z < 25% H` (in presenza di `>= 2` componenti gamba).
+     - **Ossa periferiche staccate (`max_peripheral_surface_dist_pct <= 4.2%`)**: distanza euclidea massima dalla superficie mesh per `{UpperArm,LowerArm,Hand,Eye}`.
+2. **Trasparenza `force_humanoid` ([rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+   - `rig_type="humanoid"` preserva `pose_analysis`, `auto_warnings`, `auto_recommended_rig_type`, `requires_skeleton_editor` e `forced_override=true` nel manifest; un fallimento di `rig_integrity` imposta `quality_gate_passed=false` e mostra toast visivo di avviso in Web UI.
+3. **Verifiche Misurate (Unit Test `11/11 OK` & Chrome Web UI E2E `http://localhost:7860`)**:
+   - **Homer (`PhaseG0b_Homer_Rig`, posa estrema forzata)**: `rig_integrity.passed=false` (`7` errori: `p99=8.08x`, `max=122.30x`, `3388` edge `>10x`, `head_arm_bleed=58%` pre-raffinamento / `15.89%` distale, `ankle_sep=2.54%`, `leg_split=42.93%`, `periph=6.5%`), `quality_gate_passed=false`, toast UI verificato.
+   - **Cavaliere Single-View (`PhaseG0b_Knight_Rig`, pre-G2/G5)**: intercettati difetti reali pre-G2/G5 (`p99=1.87x`, `max=45.62x`, `86` edge `>10x`, `UpperArm` a `Y=+0.271` con `periph=4.54%`) — zero falsi verdi; bug schedulati in **G2+G3** e **G5**.
+   - **Cavaliere Turnaround MV (`PhaseG0b_RobotMV_Pass`, Chrome `rebake_integrity_pass`)**: **`rig_integrity.passed=true`**, `errors=[]`, `p95=1.0569x`, `p99=1.2363x`, `max=7.2254x`, `edges_over_10x=0`, `head_arm_bleed=0%`, `ankle_sep=19.17%`, `leg_split=0%`, `periph=1.78%`.
