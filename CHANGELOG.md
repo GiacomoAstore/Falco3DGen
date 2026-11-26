@@ -5,6 +5,17 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fase G0: Metriche Affidabili Unity 6, Rietichettatura Twist Storici & Licenze Mocap - 2026-11-26
+### Aggiunto & Corretto
+- **Verificatore Unity 6 Name-Based (`tests/unity/FalcoPhaseGUnityVerifier.cs`, `tests/unity/Falco3DGenAssetPostprocessor.cs`, `tests/test_phase_g0_unity_metrics.ps1`)**:
+  - Sostituito il lookup posizionale (`muscles[44]` / `muscles[53]`, che in Unity `HumanTrait.MuscleName` corrispondono a `Left/Right Hand Down-Up` `[-80°, 80°]`) con ricerca esplicita per nome su `"Left/Right Forearm Twist In-Out"` (`[43]`/`[52]`, `[-90°, 90°]`) e `"Left/Right Hand Down-Up"` separati, protocollo batch a 2 passaggi con clone del template Pass-1 per prevenire `uds_commit filesystem error`, e hard-fail se `!avatar.isHuman`.
+  - Rietichettati i valori storici `21.23°`, `20.04°`, `48.69°` e `0.0839°`/`0.0853°` in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md) e nel `CHANGELOG` come `legacyHandDownUp90x` (`muscles[44]/[53]*90°`).
+  - Rimisurati in Unity `6000.5.4f1` tutti e 7 i modelli di riferimento (`avatarValid=true`, `avatarHuman=true`, `mappedBones=52`), evidenziando `Forearm Twist In-Out = 5.62°..20.48°` su 6 modelli e un picco asimmetrico reale **`96.16°` (`Δ=69.26°`) su `Paperino_52` (sinistro)**.
+- **Metrica Foot Sliding Nello Spazio Mondo & Licenze Oneste (`tests/test_phase_g0_metrics_contract.py`, `pixal3d/utils/mocap_retargeter.py`, `assets/mocap/index.json`, `docs/state/10-LICENZE-E-DIPENDENZE.md`)**:
+  - Definita `compute_world_space_foot_sliding()` per clip in-place (`y_world = y_local - v_walk * t`) e chiarito che le 8 clip attuali in `assets/mocap/` sono sintetiche procedurali (`CC0-1.0`) e **non** registrazioni CMU reali; riportati i termini ufficiali CMU (uso libero anche in prodotti commerciali, vietata la rivendita diretta dei dati anche convertiti, citazione `NSF EIA-0196217`).
+
+---
+
 ## [Unreleased] - Fase F-lite: Sanitizzazione Topologica (F1), Resilienza 3-Tier (F2, Hardening Preventivo), Quality Gate & Telemetria (F3) - 2026-11-26
 ### Aggiunto & Corretto
 - **F1 – Sanitizzazione Topologica Pre-UV (`pixal3d/utils/aaa_pbr_baker.py`, `tests/test_phase_f1_topology_sanitization.py`)**:
@@ -69,7 +80,7 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
   - Aggiunti i toggle UI `#include-fingers-check` e `#include-face-check` (`index.html`) e i parametri API `include_fingers` / `include_face_rig` (`app.py`, `rig_and_animate.py`).
 - **Verifiche (`tests/test_phase_e_hands_face_blendshapes.py`, Chrome E2E, Unity 6 `6000.5.4f1`)**:
   - `unittest`: **3/3 OK**; Chrome Web UI E2E (`PHASE_E_CHROME_E2E_OK`): `52` ossa, `30` finger bones, `3` face bones, `5` blendshape, `178,964` vtx invariati, `0` errori JS/console.
-  - Unity 6 `6000.5.4f1` URP (`FalcoPhaseEHumanoidVerifier`): `allPassed=true`, `mappedHumanBones=52`, `blendShapeCount=5`, clip `walk` (`twist=21.23°`, `spalle=45.54°`, `anche=6.18°`).
+  - Unity 6 `6000.5.4f1` URP (`FalcoPhaseEHumanoidVerifier`): `allPassed=true`, `mappedHumanBones=52`, `blendShapeCount=5`, clip `walk` (`legacyHandDownUp90x [44]/[53]*90° = 21.23°`, etichettato erroneamente twist pre-G0; `spalle=45.54°`, `anche=6.18°`).
 
 ---
 
