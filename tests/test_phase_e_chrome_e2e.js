@@ -90,6 +90,12 @@ function assert(cond, msg) {
 }
 
 async function main() {
+    const exportName = "PhaseE_Humanoid_Rig";
+    const expectedDir = path.join(REPO_ROOT, "exports", exportName);
+    if (fs.existsSync(expectedDir)) {
+        fs.rmSync(expectedDir, { recursive: true, force: true });
+    }
+
     const profile = path.join(os.tmpdir(), "falco3d_phase_e_chrome_" + Date.now());
     const chromeProc = spawn(
         CHROME_PATH,
@@ -146,9 +152,10 @@ async function main() {
         console.log("[2/5] Loading humanoid GLB from gallery...");
         const clickInfo = await client.eval(`(() => {
             const cards = [...document.querySelectorAll('#examples-grid .example-item')];
-            const card = cards.find(c => (c.title || '').includes('result_1795681713816.glb'))
+            const card = cards.find(c => (c.title || '').includes('RobotTurnaround'))
                 || cards.find(c => (c.title || '').includes('falco3dgen_humanoid'))
-                || cards.find(c => (c.title || '').includes('.glb'))
+                || cards.find(c => (c.title || '').includes('.glb') && !(c.title || '').includes('${exportName}'))
+                || cards.find(c => !(c.title || '').includes('${exportName}'))
                 || cards[0];
             if (!card) return null;
             const info = {
@@ -191,7 +198,6 @@ async function main() {
             setCheck('enable-skeleton-check', true);
             setCheck('enable-animation-check', true);
             setCheck('force-humanoid-check', true);
-            setCheck('refine-hands-check', false);
             setCheck('include-fingers-check', true);
             setCheck('include-face-check', true);
             const rigSel = document.getElementById('rig-type');
@@ -201,12 +207,6 @@ async function main() {
             const studioAnim = document.getElementById('studio-anim-preset');
             if (studioAnim) { studioAnim.value = 'walk'; studioAnim.dispatchEvent(new Event('change')); }
         })()`);
-
-        const exportName = "PhaseE_Humanoid_Rig";
-        const expectedDir = path.join(REPO_ROOT, "exports", exportName);
-        if (fs.existsSync(expectedDir)) {
-            fs.rmSync(expectedDir, { recursive: true, force: true });
-        }
 
         console.log("[4/5] Clicking #rig-btn and confirming #export-name-modal...");
         await client.eval(`document.getElementById('rig-btn').click()`);

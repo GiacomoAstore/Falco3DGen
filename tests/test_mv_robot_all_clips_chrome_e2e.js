@@ -252,7 +252,6 @@ async function main() {
             setCheck('enable-skeleton-check', true);
             setCheck('enable-animation-check', true);
             setCheck('force-humanoid-check', true);
-            setCheck('refine-hands-check', false);
             setCheck('include-fingers-check', true);
             setCheck('include-face-check', true);
             const rigSel = document.getElementById('rig-type');

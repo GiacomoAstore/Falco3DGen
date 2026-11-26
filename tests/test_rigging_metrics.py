@@ -30,7 +30,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from Falco3DGen.utils.blender_rig_pipeline import (
+from pixal3d.utils.blender_rig_pipeline import (
     assign_analytical_weights,
     build_humanoid_armature,
     import_and_prepare_mesh,

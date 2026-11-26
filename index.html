@@ -1536,13 +1536,6 @@
                         </select>
                     </div>
 
-                    <div class="input-wrapper" id="refine-hands-wrapper" style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(0, 235, 199, 0.2);">
-                        <div style="display: flex; flex-direction: column;">
-                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Mani HD (5 Dita Separate)</span>
-                            <span style="font-size: 0.65rem; color: var(--text-dim);">Rifinisce e separa le dita anatomiche per umanoidi</span>
-                        </div>
-                        <input type="checkbox" id="refine-hands-check" style="width: 16px; height: 16px; accent-color: #00ebc7; cursor: pointer;">
-                    </div>
                     <div class="input-wrapper" id="include-fingers-wrapper" style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
                         <div style="display: flex; flex-direction: column;">
                             <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Rig Dita Non-Distruttivo (30 ossa Mecanim)</span>
@@ -2949,6 +2942,11 @@
                         const totalMb = (d.total_disk_mb !== undefined && d.total_disk_mb !== null) ? d.total_disk_mb : d.tmp_size_mb;
                         const el = document.getElementById('cache-size-text');
                         if (el) el.textContent = `Pulisci File (${totalMb} MB)`;
+                        const clearBtn = document.getElementById('btn-clear-cache');
+                        if (clearBtn && d.tmp_quota_mb !== undefined) {
+                            const ttlMin = Math.round((d.tmp_ttl_sec || 1800) / 60);
+                            clearBtn.title = `tmp: ${d.tmp_size_mb}/${d.tmp_quota_mb} MB (GC auto ${ttlMin}m) | exports: ${d.exports_size_mb} MB`;
+                        }
                     }
                 } catch (e) { }
             }
@@ -4310,7 +4308,6 @@
                     animation: animation,
                     anim_params: animParams,
                     use_procedural_fallback: useProcFallback,
-                    refine_hands: Boolean(document.getElementById('refine-hands-check')?.checked ?? false),
                     include_fingers: Boolean(document.getElementById('include-fingers-check')?.checked ?? false),
                     include_face_rig: Boolean(document.getElementById('include-face-check')?.checked ?? false),
                     stop_on_editor_required: Boolean(options.stopOnEditorRequired) && skelEnabled

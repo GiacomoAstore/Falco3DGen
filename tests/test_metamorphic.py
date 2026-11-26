@@ -14,7 +14,7 @@ import trimesh
 import numpy as np
 
 sys.path.insert(0, "/app")
-from Falco3DGen.rigging import estimate_humanoid_joints
+from pixal3d.rigging import estimate_humanoid_joints
 
 FIXTURES_DIR = "/app/tests/fixtures"
 

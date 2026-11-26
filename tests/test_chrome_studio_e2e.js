@@ -346,12 +346,17 @@ async function runChromeE2E() {
             if (document.getElementById('anim-preset').value !== 'all_standard') {
                 throw new Error('Enabling animation did not default to all_standard');
             }
-            const refineHandsChk = document.getElementById('refine-hands-check');
-            if (!refineHandsChk) {
-                throw new Error('Mani HD toggle (#refine-hands-check) missing');
+            if (document.getElementById('refine-hands-check')) {
+                throw new Error('Legacy destructive Mani HD toggle (#refine-hands-check) must be removed');
             }
-            if (refineHandsChk.checked) {
-                throw new Error('Mani HD toggle (#refine-hands-check) must be OFF by default');
+            for (const optId of ['include-fingers-check', 'include-face-check']) {
+                const optChk = document.getElementById(optId);
+                if (!optChk) {
+                    throw new Error(`Phase E toggle (#${optId}) missing`);
+                }
+                if (optChk.checked) {
+                    throw new Error(`Phase E toggle (#${optId}) must be OFF by default`);
+                }
             }
             window.syncRigModeUI('humanoid');
             const sel = document.getElementById('anim-preset');

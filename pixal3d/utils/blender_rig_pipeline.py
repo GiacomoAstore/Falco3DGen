@@ -73,8 +73,6 @@ def parse_args():
     parser.add_argument("--rebake_only", action="store_true", help="Only re-bake animation on an existing rigged GLB")
     parser.add_argument("--use_procedural_fallback", action="store_true", help="Use legacy procedural animator fallback")
     parser.add_argument("--normalize_bind_pose", action="store_true", default=False, help="Normalize asymmetric humanoid arms toward relaxed A-pose before animation")
-    parser.add_argument("--refine_hands", action="store_true", default=False, help="Procedurally refine and graft clean 5-finger hands for humanoid models")
-    parser.add_argument("--no_refine_hands", dest="refine_hands", action="store_false", help="Disable procedural 5-finger hand refinement")
     parser.add_argument("--include_fingers", action="store_true", default=False, help="Add non-destructive 30-bone Mecanim finger rig for humanoid models")
     parser.add_argument("--include_face_rig", action="store_true", default=False, help="Add Jaw, LeftEye, RightEye bones and facial blendshapes for humanoid models")
     return parser.parse_args(argv)
@@ -2870,15 +2868,6 @@ def main():
         except Exception as exc:
             print(f"[Blender Rig] Warning: failed to load joints JSON ({exc})")
 
-    hand_graft_res = None
-    if args.rig_type == "humanoid" and getattr(args, "refine_hands", False):
-        try:
-            from pixal3d.anatomy.hand_grafting import graft_humanoid_hands
-            hand_graft_res = graft_humanoid_hands(mesh_obj, bounds, joints_dict=joints_dict)
-            print(f"[Blender Rig] Humanoid 5-finger hand refinement applied: {hand_graft_res}")
-        except Exception as exc:
-            print(f"[Blender Rig] Warning: hand refinement fallback ({exc})")
-
     template_type = getattr(args, "template_type", None) or (
         joints_graph_data.get("template_type") if isinstance(joints_graph_data, dict) else None
     )
@@ -2968,7 +2957,6 @@ def main():
         "weighted_vertices": weighted_verts,
         "used_fallback_skinning": used_fallback,
         "bind_pose_normalization": bind_norm_res or {"applied": False},
-        "hand_refinement": hand_graft_res or {"enabled": False},
         "finger_bones": extra_rig_res.get("finger_bones", []),
         "face_bones": extra_rig_res.get("face_bones", []),
         "blendshapes": blendshapes_list,

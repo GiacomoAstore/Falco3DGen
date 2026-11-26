@@ -115,35 +115,39 @@ class TestPhaseAVramHandsSemaphore(unittest.TestCase):
         self.assertIn('GpuExecutionGate(max_concurrent=1)', app_txt)
         self.assertIn('try_acquire_job("clean_cache"', app_txt)
         self.assertIn('status_code=409', app_txt)
-        self.assertIn('"refine_hands_default": False', app_txt)
         # Ensure _run_3d_generation_impl doesn't recursively acquire _gpu_lock via purge_system_cache
         self.assertIn('_purge_system_cache_impl(scope="tmp", max_age_sec=max_age_sec)', app_txt)
 
-    def test_refine_hands_false_across_all_layers(self):
+    def test_legacy_destructive_hand_grafting_removed(self):
         from pixal3d.utils.rig_and_animate import run_rig_and_animate
 
+        self.assertFalse(os.path.isdir(os.path.join(REPO_ROOT, "pixal3d", "anatomy")))
+
         sig = inspect.signature(run_rig_and_animate)
-        self.assertIs(sig.parameters["refine_hands"].default, False)
+        self.assertNotIn("refine_hands", sig.parameters)
 
         blender_script = os.path.join(REPO_ROOT, "pixal3d", "utils", "blender_rig_pipeline.py")
         with open(blender_script, "r", encoding="utf-8") as f:
             bs_txt = f.read()
-        self.assertIn('"--refine_hands", action="store_true", default=False', bs_txt)
+        self.assertNotIn("--refine_hands", bs_txt)
 
         app_path = os.path.join(REPO_ROOT, "app.py")
         with open(app_path, "r", encoding="utf-8") as f:
             app_txt = f.read()
-        self.assertIn('payload.get("refine_hands", False)', app_txt)
-        self.assertNotIn('payload.get("refine_hands", True)', app_txt)
+        self.assertNotIn("refine_hands", app_txt)
+        self.assertNotIn("FlowAB2GuidanceIntervalSampler", app_txt)
+        self.assertNotIn("/api/generate_multiview", app_txt)
         # Verify AST parses cleanly
         ast.parse(app_txt)
 
         html_path = os.path.join(REPO_ROOT, "index.html")
         with open(html_path, "r", encoding="utf-8") as f:
             html_txt = f.read()
-        m = re.search(r'<input[^>]*id="refine-hands-check"[^>]*>', html_txt)
-        self.assertIsNotNone(m, "#refine-hands-check missing from index.html")
-        self.assertNotIn("checked", m.group(0).lower())
+        self.assertIsNone(re.search(r'<input[^>]*id="refine-hands-check"[^>]*>', html_txt))
+        for opt_id in ("include-fingers-check", "include-face-check"):
+            m = re.search(rf'<input[^>]*id="{opt_id}"[^>]*>', html_txt)
+            self.assertIsNotNone(m, f"#{opt_id} missing from index.html")
+            self.assertNotIn("checked", m.group(0).lower())
 
 
 if __name__ == "__main__":

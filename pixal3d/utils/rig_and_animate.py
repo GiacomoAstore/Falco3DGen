@@ -99,7 +99,6 @@ def run_rig_and_animate(
     joints_origin: Optional[str] = None,
     stop_on_editor_required: bool = False,
     use_procedural_fallback: bool = False,
-    refine_hands: bool = False,
     normalize_bind_pose: bool = False,
     include_fingers: bool = False,
     include_face_rig: bool = False,
@@ -447,8 +446,6 @@ def run_rig_and_animate(
         cmd.extend(["--template_type", str(resolved_template)])
     if normalize_bind_pose:
         cmd.append("--normalize_bind_pose")
-    if refine_hands:
-        cmd.append("--refine_hands")
     if include_fingers:
         cmd.append("--include_fingers")
     if include_face_rig:

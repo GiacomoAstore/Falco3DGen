@@ -74,14 +74,23 @@ from falco3dgen.pipelines import (
 )
 from falco3dgen.pipelines.samplers import (
     FlowEulerGuidanceIntervalSampler,
-    FlowAB2GuidanceIntervalSampler,
 )
 from falco3dgen.renderers import EnvMap
 from falco3dgen.utils import render_utils
 from falco3dgen.utils.multiview_synthesizer import synthesize_multiview_zero123plus
 from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate, sanitize_model_name
 from falco3dgen.utils.text_to_image import generate_image_from_text
-from falco3dgen.utils.mocap_retargeter import load_mocap_index
+from falco3dgen.utils.tmp_storage_gc import (
+    ActivePathRegistry,
+    DEFAULT_TMP_GC_INTERVAL_SEC,
+    DEFAULT_TMP_MAX_AGE_SEC,
+    DEFAULT_TMP_MAX_MB,
+    DEFAULT_TMP_PROTECT_RECENT_SEC,
+    enforce_tmp_retention,
+    start_background_tmp_gc,
+)
+_active_tmp_paths = ActivePathRegistry()
+_tmp_gc_lock = threading.Lock()
 from falco3dgen.rigging import (
     SkeletonGraph,
     clamp_viewer_point_to_mesh,
@@ -185,13 +194,12 @@ models_initializing = False
 models_error = None
 LOW_VRAM = os.environ.get("LOW_VRAM", "1").strip().lower() not in ("0", "false", "no")
 _samplers_euler = None
-_samplers_ab2 = None
 mv_init_lock = threading.Lock()
 
 
 def _init_sampler_variants():
-    global _samplers_euler, _samplers_ab2
-    if _samplers_euler is not None and _samplers_ab2 is not None:
+    global _samplers_euler
+    if _samplers_euler is not None:
         return
     if pipeline is None:
         return
@@ -202,11 +210,6 @@ def _init_sampler_variants():
         FlowEulerGuidanceIntervalSampler(sigma_min=ss_smin),
         FlowEulerGuidanceIntervalSampler(sigma_min=sh_smin),
         FlowEulerGuidanceIntervalSampler(sigma_min=tx_smin),
-    )
-    _samplers_ab2 = (
-        FlowAB2GuidanceIntervalSampler(sigma_min=ss_smin),
-        FlowAB2GuidanceIntervalSampler(sigma_min=sh_smin),
-        FlowAB2GuidanceIntervalSampler(sigma_min=tx_smin),
     )
 
 
@@ -550,11 +553,6 @@ def _extract_clean_rgba(image_input: Union[str, Image.Image], pipe, manage_vram:
     return Image.fromarray(arr, mode="RGBA")
 
 
-def load_rgba_pil(image_input: Union[str, Image.Image], pipe) -> Image.Image:
-    """Read image as cleaned RGBA, matting once if no valid transparency or black-canvas mask."""
-    return _extract_clean_rgba(image_input, pipe, manage_vram=True)
-
-
 def _crop_center_rgba(rgba_img: Image.Image, target_h_frac: Optional[float] = None, keep_height_match: bool = True) -> Tuple[Image.Image, float]:
     """
     Center an RGBA subject on a square transparent canvas.
@@ -761,7 +759,7 @@ def _purge_dir_contents(
                 for dname in dirs:
                     dp = os.path.join(root, dname)
                     try:
-                        if max_age_sec > 0 and (now - os.stat(dp).st_mtime) < max_age_sec:
+                        if os.path.realpath(dp) == os.path.realpath(PROGRESS_DIR):
                             continue
                         if not os.listdir(dp):
                             os.rmdir(dp)
@@ -789,6 +787,10 @@ def get_cache_status() -> Dict[str, Any]:
     return {
         "tmp_size_mb": round(tmp_bytes / (1024 * 1024), 2),
         "tmp_files_count": tmp_count,
+        "tmp_quota_mb": round(DEFAULT_TMP_MAX_MB, 2),
+        "tmp_ttl_sec": int(DEFAULT_TMP_MAX_AGE_SEC),
+        "tmp_gc_interval_sec": int(DEFAULT_TMP_GC_INTERVAL_SEC),
+        "tmp_quota_pct": round((tmp_bytes / (1024 * 1024)) / max(DEFAULT_TMP_MAX_MB, 1.0) * 100.0, 1),
         "exports_size_mb": round(exp_bytes / (1024 * 1024), 2),
         "exports_files_count": exp_count,
         "mocap_size_mb": round(mocap_bytes / (1024 * 1024), 2),
@@ -859,10 +861,46 @@ def purge_system_cache(scope: str = "all", max_age_sec: int = 0) -> Dict[str, An
     return res
 
 
-def _cleanup_old_tmp_files(max_age_sec: int = 3600):
-    """Remove temporary files older than max_age_sec from TMP_DIR without touching user exports."""
+def _cleanup_old_tmp_files(
+    max_age_sec: int = DEFAULT_TMP_MAX_AGE_SEC,
+    protected_extra: Optional[Iterable[str]] = None,
+):
+    """Remove temporary files older than max_age_sec and enforce LRU disk quota on TMP_DIR without touching user exports."""
     # Called inside _run_3d_generation_impl while _gpu_lock is already held; avoid recursive lock acquisition.
     _purge_system_cache_impl(scope="tmp", max_age_sec=max_age_sec)
+    prot = set(_active_tmp_paths.snapshot())
+    if protected_extra:
+        for p in protected_extra:
+            if p:
+                prot.add(str(p))
+    with _tmp_gc_lock:
+        enforce_tmp_retention(
+            tmp_dir=TMP_DIR,
+            max_age_sec=max_age_sec,
+            max_mb=DEFAULT_TMP_MAX_MB,
+            protect_recent_sec=DEFAULT_TMP_PROTECT_RECENT_SEC,
+            extra_dirs=("/tmp/gradio",),
+            protected_prefixes=prot,
+            keep_dirs=(PROGRESS_DIR,),
+        )
+
+
+def _enforce_tmp_quota_safe(protected_extra: Optional[Iterable[str]] = None) -> None:
+    prot = set(_active_tmp_paths.snapshot())
+    if protected_extra:
+        for p in protected_extra:
+            if p:
+                prot.add(str(p))
+    with _tmp_gc_lock:
+        enforce_tmp_retention(
+            tmp_dir=TMP_DIR,
+            max_age_sec=DEFAULT_TMP_MAX_AGE_SEC,
+            max_mb=DEFAULT_TMP_MAX_MB,
+            protect_recent_sec=DEFAULT_TMP_PROTECT_RECENT_SEC,
+            extra_dirs=("/tmp/gradio",),
+            protected_prefixes=prot,
+            keep_dirs=(PROGRESS_DIR,),
+        )
 
 def pack_state(shape_slat, tex_slat, res):
     state_data = {
@@ -979,7 +1017,6 @@ async def get_config():
         "models_initializing": models_initializing,
         "models_error": models_error,
         "blender_available": find_blender_executable() is not None,
-        "refine_hands_default": False,
         **_gpu_lock.status(),
     })
 
@@ -1107,7 +1144,6 @@ async def api_rig_animate_export(request: Request):
     joints_origin = payload.get("joints_origin", None)
     stop_on_editor_required = bool(payload.get("stop_on_editor_required", False))
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
-    refine_hands = bool(payload.get("refine_hands", False))
     include_fingers = bool(payload.get("include_fingers", False))
     include_face_rig = bool(payload.get("include_face_rig", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
@@ -1126,32 +1162,35 @@ async def api_rig_animate_export(request: Request):
 
     work_dir = os.path.join(TMP_DIR, f"rig_{uuid.uuid4().hex[:8]}")
     try:
-        res = await asyncio.to_thread(
-            run_rig_and_animate,
-            input_glb=input_glb,
-            output_dir=work_dir,
-            exports_dir=EXPORTS_DIR,
-            prefix=job_prefix,
-            rig_type=rig_type,
-            animation=animation,
-            force_humanoid=force_humanoid if "rig_type" not in payload else None,
-            anim_params=anim_params,
-            joints_graph=joints_graph,
-            template_type=template_type,
-            joints_origin=joints_origin,
-            stop_on_editor_required=stop_on_editor_required,
-            use_procedural_fallback=use_procedural_fallback,
-            refine_hands=refine_hands,
-            include_fingers=include_fingers,
-            include_face_rig=include_face_rig,
-            model_name=raw_model_name,
-        )
+        with _active_tmp_paths.track(work_dir, input_glb):
+            res = await asyncio.to_thread(
+                run_rig_and_animate,
+                input_glb=input_glb,
+                output_dir=work_dir,
+                exports_dir=EXPORTS_DIR,
+                prefix=job_prefix,
+                rig_type=rig_type,
+                animation=animation,
+                force_humanoid=force_humanoid if "rig_type" not in payload else None,
+                anim_params=anim_params,
+                joints_graph=joints_graph,
+                template_type=template_type,
+                joints_origin=joints_origin,
+                stop_on_editor_required=stop_on_editor_required,
+                use_procedural_fallback=use_procedural_fallback,
+                include_fingers=include_fingers,
+                include_face_rig=include_face_rig,
+                model_name=raw_model_name,
+            )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except FileNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        await asyncio.to_thread(_enforce_tmp_quota_safe, (input_glb,))
 
     manifest_data = res.get("manifest_data", {})
     if res.get("requires_skeleton_editor"):
@@ -1226,27 +1265,31 @@ async def api_rebake_animation(request: Request):
 
     work_dir = os.path.join(TMP_DIR, f"rebake_{uuid.uuid4().hex[:8]}")
     try:
-        res = await asyncio.to_thread(
-            run_rig_and_animate,
-            input_glb=input_glb,
-            output_dir=work_dir,
-            exports_dir=EXPORTS_DIR,
-            prefix=job_prefix,
-            rig_type=rig_type,
-            animation=animation,
-            force_humanoid=force_humanoid if "rig_type" not in payload else None,
-            anim_params=anim_params,
-            template_type=template_type,
-            use_procedural_fallback=use_procedural_fallback,
-            rebake_only=True,
-            model_name=raw_model_name,
-        )
+        with _active_tmp_paths.track(work_dir, input_glb):
+            res = await asyncio.to_thread(
+                run_rig_and_animate,
+                input_glb=input_glb,
+                output_dir=work_dir,
+                exports_dir=EXPORTS_DIR,
+                prefix=job_prefix,
+                rig_type=rig_type,
+                animation=animation,
+                force_humanoid=force_humanoid if "rig_type" not in payload else None,
+                anim_params=anim_params,
+                template_type=template_type,
+                use_procedural_fallback=use_procedural_fallback,
+                rebake_only=True,
+                model_name=raw_model_name,
+            )
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
     except FileNotFoundError as exc:
         return JSONResponse({"error": str(exc)}, status_code=503)
     except Exception as exc:
         return JSONResponse({"error": str(exc)}, status_code=500)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+        await asyncio.to_thread(_enforce_tmp_quota_safe, (input_glb,))
 
     manifest_data = res.get("manifest_data", {})
     return JSONResponse({
@@ -1469,12 +1512,6 @@ async def api_upload_glb(file: UploadFile = File(...)):
     })
 
 
-@app.get("/api/mocap/library")
-async def api_mocap_library():
-    """Return local mocap BVH catalog and explicit license metadata."""
-    data = await asyncio.to_thread(load_mocap_index)
-    return JSONResponse(data)
-
 @app.get("/progress")
 async def progress_poll(request: Request):
     """Polling endpoint for real-time progress updates during generation."""
@@ -1588,7 +1625,8 @@ def _run_3d_generation_impl(
     session_id: str = "",
     solver_mode: str = "euler_aaa",
 ) -> Dict:
-    _cleanup_old_tmp_files()
+    protected_inputs = [v.get("image") for v in (views_list or []) if isinstance(v, dict) and isinstance(v.get("image"), str)]
+    _cleanup_old_tmp_files(protected_extra=protected_inputs)
     _reset_progress(session_id)
     _update_progress("Pre-elaborazione e stima fotocamera", 0, 1)
 
@@ -1906,81 +1944,6 @@ def generate_3d(
         solver_mode=solver_mode,
     )
 
-@app.post("/api/generate_multiview")
-async def api_generate_multiview(request: Request):
-    """Direct REST endpoint for multi-view 3D generation."""
-    try:
-        payload = await request.json()
-    except Exception:
-        return JSONResponse({"error": "Corpo JSON non valido."}, status_code=400)
-
-    views_in = payload.get("views", [])
-    if not views_in:
-        return JSONResponse({"error": "È richiesta almeno una vista nella lista 'views'."}, status_code=400)
-
-    views_list = []
-    base_dir = os.path.dirname(os.path.abspath(__file__))
-    for idx, v in enumerate(views_in):
-        img_ref = v.get("image") or v.get("path") or v.get("url") or ""
-        if img_ref.startswith("/tmp/"):
-            img_ref = os.path.join(TMP_DIR, os.path.basename(img_ref))
-        elif img_ref.startswith("/assets/"):
-            img_ref = os.path.join(base_dir, img_ref.lstrip("/"))
-        elif not os.path.isabs(img_ref):
-            candidate = os.path.join(base_dir, img_ref)
-            if os.path.exists(candidate):
-                img_ref = candidate
-        if not os.path.exists(img_ref):
-            return JSONResponse({"error": f"File immagine non trovato: {img_ref}"}, status_code=400)
-        
-        entry = {
-            "image": img_ref,
-            "azimuth": float(v.get("azimuth", 0.0 if idx == 0 else 90.0 * idx)),
-            "elevation": float(v.get("elevation", 0.0)),
-            "name": v.get("name", f"view_{idx}"),
-        }
-        if v.get("camera_angle_x") is not None:
-            entry["camera_angle_x"] = float(v["camera_angle_x"])
-        views_list.append(entry)
-
-    seed = int(payload.get("seed", 42))
-    resolution = int(payload.get("resolution", 1024))
-    manual_fov = float(payload.get("manual_fov", -1.0))
-    fov_unit = payload.get("fov_unit", "deg")
-    session_id = payload.get("session_id", uuid.uuid4().hex[:8])
-    solver_mode = str(payload.get("solver_mode", "euler_aaa"))
-
-    try:
-        res = await asyncio.to_thread(
-            _run_3d_generation,
-            views_list=views_list,
-            seed=seed,
-            resolution=resolution,
-            ss_sampling_steps=int(payload.get("ss_sampling_steps", 12)),
-            ss_guidance_strength=float(payload.get("ss_guidance_strength", 7.5)),
-            shape_slat_sampling_steps=int(payload.get("shape_slat_sampling_steps", 12)),
-            shape_slat_guidance_strength=float(payload.get("shape_slat_guidance_strength", 7.5)),
-            manual_fov=manual_fov,
-            fov_unit=fov_unit,
-            session_id=session_id,
-            solver_mode=solver_mode,
-        )
-        render_urls = {}
-        for mode, fds in res.get("render_paths", {}).items():
-            render_urls[mode] = [f"/tmp/{os.path.basename(fd['path'] if isinstance(fd, dict) else fd.path)}" for fd in fds]
-
-        return JSONResponse({
-            "render_urls": render_urls,
-            "state_path": res.get("state_path"),
-            "camera_angle_x": res.get("camera_angle_x"),
-            "distance": res.get("distance"),
-            "session_id": session_id,
-        })
-    except Exception as exc:
-        import traceback
-        traceback.print_exc()
-        return JSONResponse({"error": str(exc)}, status_code=500)
-
 
 def _resolve_safe_image_path(ref: str) -> str:
     """Resolve an image URL or filesystem path safely within workspace/tmp/gradio."""
@@ -2191,8 +2154,10 @@ def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int
                 print(f"[Extract] Warning generating fallback PBR normal/AO maps: {_pbr_exc}")
 
         out_glb = os.path.join(TMP_DIR, f"result_{int(time.time()*1000)}.glb")
-        # Export lossless PNG PBR textures inside GLB so Web preview, Blender and Unity keep identical full quality
-        glb.export(out_glb, extension_webp=False)
+        with _active_tmp_paths.track(state_path, out_glb):
+            # Export lossless PNG PBR textures inside GLB so Web preview, Blender and Unity keep identical full quality
+            glb.export(out_glb, extension_webp=False)
+            _enforce_tmp_quota_safe((state_path, out_glb))
         _finish_progress()
         return FileData(path=out_glb)
     finally:
@@ -2316,4 +2281,16 @@ if __name__ == "__main__":
     else:
         init_models()
     
+    start_background_tmp_gc(
+        TMP_DIR,
+        max_age_sec=DEFAULT_TMP_MAX_AGE_SEC,
+        max_mb=DEFAULT_TMP_MAX_MB,
+        interval_sec=DEFAULT_TMP_GC_INTERVAL_SEC,
+        protect_recent_sec=DEFAULT_TMP_PROTECT_RECENT_SEC,
+        extra_dirs=("/tmp/gradio",),
+        get_protected=_active_tmp_paths.snapshot,
+        keep_dirs=(PROGRESS_DIR,),
+        lock=_tmp_gc_lock,
+    )
+
     app.launch(server_name=args.host, server_port=args.port, show_error=True, share=args.share, allowed_paths=[TMP_DIR, EXPORTS_DIR])

@@ -1,8 +1,6 @@
 import importlib
 
 __attributes = {
-    "Trellis2ImageTo3DPipeline": "trellis2_image_to_3d",
-    "Trellis2TexturingPipeline": "trellis2_texturing",
     "Pixal3DImageTo3DPipeline": "pixal3d_image_to_3d",
     "Pixal3DMVImageTo3DPipeline": "pixal3d_mv_image_to_3d",
     "Falco3DGenImageTo3DPipeline": "pixal3d_image_to_3d",
@@ -53,7 +51,5 @@ def from_pretrained(path: str):
 # For PyLance
 if __name__ == '__main__':
     from . import samplers, rembg
-    from .trellis2_image_to_3d import Trellis2ImageTo3DPipeline
-    from .trellis2_texturing import Trellis2TexturingPipeline
     from .pixal3d_image_to_3d import Pixal3DImageTo3DPipeline
     from .pixal3d_mv_image_to_3d import Pixal3DMVImageTo3DPipeline
