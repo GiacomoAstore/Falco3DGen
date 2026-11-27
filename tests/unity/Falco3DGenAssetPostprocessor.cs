@@ -272,6 +272,8 @@ namespace Falco3DGen.Editor
                 var c = clips[i];
                 if (!string.IsNullOrEmpty(c.name) && c.name.StartsWith("Key|", StringComparison.OrdinalIgnoreCase))
                     continue;
+                if (!string.IsNullOrEmpty(c.name) && c.name.IndexOf("__Falco_BindPose__", StringComparison.OrdinalIgnoreCase) >= 0)
+                    continue;
                 if (!string.IsNullOrEmpty(c.name) && c.name.StartsWith("Falco3DGen_Armature|", StringComparison.OrdinalIgnoreCase))
                     c.name = c.name.Substring("Falco3DGen_Armature|".Length);
                 c.loopTime = shouldLoop;

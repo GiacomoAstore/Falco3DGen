@@ -196,3 +196,13 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 4. **Licenze Mocap & `Paperino` in Unity 6**:
    - Creato [assets/mocap/LICENSES.json](file:///c:/Users/Utente/Downloads/Falco3DGen/assets/mocap/LICENSES.json) (`CC0-1.0`, `cmu_mocap_used: false`).
    - Con il solo fix di orientamento glTF Y-up (`rig_engine: legacy_bbox -> v2`), `Paperino` scende in Unity 6 (`6000.5.4f1`) da `Forearm Twist In-Out L = 118.68°` (max `96.16°`) a **`-8.40°` bind** (`max 14.91°`), e `periph` da `36.18% -> 3.08%`.
+
+---
+
+## 12. Fix Difetto 2B — Preservazione Bind Pose REST in FBX / Unity / GLB / `.blend` (27 Novembre 2026)
+
+1. **Causa radice verificata A/B**: l'importer FBX di Unity 6 popola i `Transform` iniziali del prefab (`Animator.enabled = false`) valutando `AnimStack[0]` a `t=0` (`idle`), sovrascrivendo le `Lcl` REST dei `LimbNode` (anche forzando `rest=True`).
+2. **Soluzione (Approccio A1)**: [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) esporta il `.glb` con `export_rest_position_armature=True`, poi per il solo `.fbx` antepone temporaneamente una traccia NLA 2-frame `__Falco_BindPose__` (tutti i `pose_bones` a identità) + `rest=True` sui `LimbNode` e ripristina tutto prima di salvare il `.blend`. [Falco3DGenAssetPostprocessor.cs](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/unity/Falco3DGenAssetPostprocessor.cs) filtra `__Falco_BindPose__` preservando esattamente le `8` clip.
+3. **Verifica & Rimisurazione Baseline**:
+   - `test_defect_2b_bind_pose.py` (`OK`), `test_phase_g2a1_orientation_and_router.py` + `test_branch_classification.py` + `test_phase4_skeleton_editor.py` (`11/11 OK`), `test_phase2a2_unified.py` (`OK`), `test_phase2_humanoid_quality.py` (`OK`, con `real_dense_203k` registrato come fallimento noto in `11-LIMITI-NOTI-E-DEBITO.md`).
+   - Unity 6 `Animator.enabled = false`: `BronzeKnight` `-0.53°`, `CanonTPose` `-1.98°`, `CanonAPose` `-43.06°` (A-pose preservata), `clips=8`, diff `idle`/`walk` `<= 0.002 mm`. Rimisurate le 7 baseline G0 in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).

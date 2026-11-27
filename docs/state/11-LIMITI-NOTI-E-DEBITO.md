@@ -75,6 +75,21 @@
 
 ---
 
+### Bug 16: Bind Pose FBX/Unity Non Coincidente con la Posa REST della Mesh (`Difetto 2B`) & Punti Aperti G2b / Fase H
+- **Difetto 2B — RISOLTO (27 Novembre 2026)**:
+  - **Causa radice**: quando un FBX contiene `AnimStack` (clip NLA), l'importer FBX di Unity 6 popola la gerarchia `Transform` iniziale valutando `AnimStack[0]` a `t=0` (es. `idle` in A-pose), ignorando le trasformazioni di rest `Lcl Rotation/Translation` dei `LimbNode` (verificato con test A/B misurato in Blender 5.2 + Unity 6).
+  - **Fix**: `export_outputs()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) antepone temporaneamente una traccia NLA 2-frame `__Falco_BindPose__` (tutti i `pose_bones` a identità = REST pose della mesh) + `rest=True` sui `LimbNode` solo per l'FBX (senza contaminare `.blend` né `.glb`, che esplicita `export_rest_position_armature=True`), e [Falco3DGenAssetPostprocessor.cs](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/unity/Falco3DGenAssetPostprocessor.cs) filtra `__Falco_BindPose__` in `OnPreprocessAnimation()`. Verificato su `BronzeKnight` (`-0.53°`), `CanonTPose` (`-1.98°`) e `CanonAPose` (`-43.06°`, A-pose preservata), `<= 0.01 mm` diff sulle traiettorie `idle`/`walk`.
+- **Difetto 2A (`UpperArm.head` arretrata di `178 mm` su Cavaliere T-pose — Target Primario `G2b`)**:
+  - Su [cavaliere_bronzo_fronte.png](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/screenshots/cavaliere_bronzo_fronte.png), `UpperArm.head` nel `.blend` REST è a `Y = +0.065 m` mentre la sezione delle braccia in T-pose è a `Y = +0.244 m` (`dy = -178 mm`, `dist3d = 181 mm`), causando `rest_signed_bend = 56.4°`. Criteri di accettazione `G2b`: `|dy| <= 25 mm`, `dist3d <= 35 mm`, `rest_signed_bend >= 0°`, `spine_tilt < 2.5°`, tutte le ossa con `SDF <= 0`.
+- **Fallimento Noto in `tests/test_phase2_humanoid_quality.py` (`real_dense_203k` / Paperino — Regola 7)**:
+  - **NON È VERDE**: in `ac635c5` sono state allentate temporaneamente 3 soglie solo su `real_dense` (`max_strict: 0.0 -> 10.0`, `max_torso_bleed: 6.0 -> 8.0`, skip `max_edge_stretch < 6.0`). Con `rig_engine="v2"` reale (non più mascherato da `legacy_bbox`), Paperino presenta **`strict_core_bleed=8.437%`**, **`torso_arm_bleed=6.2%`** e **`max_edge_stretch=10.857x`** su crouch (debito aperto per `G2a-2` / `G2b` / `G5`).
+- **Backlog Fase H (Router & Creature — Fuori Perimetro `G2`)**:
+  - **`proc_bird`**: etichetta attesa **`branch="c"`, `suggested_template="bird"`, `resolved_rig_type="generic"`** (oggi esce `b/humanoid` perché le ali piatte `±X` soddisfano `has_opposing_arms`).
+  - **Regola quadrupede compatto (`ground_tips >= 4`, `extents[2] < 1.05 * max(X, Y)`)**: attualmente calibrata su **1 solo campione** (`real_fixture_animal`); da validare su campioni candidati multipli (tartaruga, armadillo, bulldog, maiale, ippopotamo).
+  - **Nota Web UI Cavaliere T-pose largo**: su `cavaliere_bronzo_fronte.png` (`width_x=1.697, height_z=1.40`), senza `force_humanoid` esplicito il router tende a instradare a `quadruped` (4 clip).
+
+---
+
 ## 1b. Limiti Residui Osservati nei Test E2E & Sviluppi Futuri
 
 0. **Ambito d'Uso di `✨ Viste 360° AI (Beta)` (`Zero123++ v1.2`)**:

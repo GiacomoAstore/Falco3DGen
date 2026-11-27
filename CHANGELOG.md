@@ -5,6 +5,19 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Fix Difetto 2B: Preservazione Bind Pose REST in Export FBX / Unity / GLB / `.blend` - 2026-11-27
+### Aggiunto & Corretto
+- **Bind Pose FBX & GLB Fedeli alla Posa REST della Mesh (`pixal3d/utils/blender_rig_pipeline.py`, `tests/unity/Falco3DGenAssetPostprocessor.cs`)**:
+  - Confermato tramite A/B in Blender 5.2 + Unity 6 (`6000.5.4f1`) che Unity inizializza i `Transform` del prefab valutando `AnimStack[0]` a `t=0` (`idle`), ignorando `Lcl Rotation` se non è preceduto da uno stack di bind pose.
+  - `export_outputs()` esporta `.glb` con `export_rest_position_armature=True`, poi per il solo `.fbx` antepone temporaneamente una traccia NLA 2-frame `__Falco_BindPose__` (REST identity) + `rest=True` sui `LimbNode`, ripristinando stato NLA/Action prima di salvare `.blend`. `Falco3DGenAssetPostprocessor.cs` filtra `__Falco_BindPose__` in `OnPreprocessAnimation()` mantenendo esattamente le 8 clip e 52 ossa Mecanim.
+- **Test Permanente & Documentazione (`tests/test_defect_2b_bind_pose.py`, `docs/state/UNITY-CHECKLIST.md`, `docs/state/11-LIMITI-NOTI-E-DEBITO.md`)**:
+  - Aggiunto test permanente `test_defect_2b_bind_pose.py` su `CanonTPose`, `CanonAPose` (che resta in A-pose senza forzatura a T) e `BronzeKnight` (`<= 1.0 mm`, `<= 3.0°`).
+  - Rimisurate le 7 baseline G0 post-2B in Unity 6 (`BronzeKnight -0.53°` bind `2.46°`, `CanonTPose -1.98°` bind `0.22°`, `CanonAPose -43.06°` bind `75.49°`), sostituita la copia C# inline in `UNITY-CHECKLIST.md` con link canonico a `tests/unity/Falco3DGenAssetPostprocessor.cs`, e registrati in `11-LIMITI-NOTI-E-DEBITO.md` il fallimento noto `real_dense_203k` (Regola 7), i criteri `G2b` per il Difetto 2A (`UpperArm.head -178 mm`) e il backlog Fase H (`proc_bird`, quadrupede compatto).
+### Verificato
+- `test_defect_2b_bind_pose.py` (`OK`), `test_phase_g2a1_orientation_and_router.py` + `test_branch_classification.py` + `test_phase4_skeleton_editor.py` (`11/11 OK`), `test_phase2a2_unified.py` + `test_phase2_humanoid_quality.py` (`OK`), Chrome Web UI (`BronzeKnight_2B_Verify`, `BronzeKnight_2B_Humanoid`, `0` errori console app), Unity 6 `6000.5.4f1` (`Animator.enabled=false` + `test_phase_g0_unity_metrics.ps1` su 7 modelli).
+
+---
+
 ## [Unreleased] - Fase G2a-1: Orientamento Esplicito `up_axis`, Fronte Caviglia, Fallback `legacy_bbox` Visibile & Ricalibrazione Router - 2026-11-26
 ### Aggiunto & Corretto
 - **Orientamento Esplicito & Guardia Stretta Anti-Z-Up (`app.py`, `pixal3d/rigging/curve_skeleton.py`, `pixal3d/rigging/engine.py`)**:

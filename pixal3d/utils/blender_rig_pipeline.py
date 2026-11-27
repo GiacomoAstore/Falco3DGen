@@ -2960,7 +2960,7 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
             trk.mute = False
 
     # 1. Animated or static GLB (playable in browser <model-viewer>)
-    bpy.ops.export_scene.gltf(
+    gltf_kwargs = dict(
         filepath=glb_out,
         export_format="GLB",
         export_animations=has_anim,
@@ -2971,6 +2971,9 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         export_tangents=True,
         export_yup=True,
     )
+    if "export_rest_position_armature" in bpy.ops.export_scene.gltf.get_rna_type().properties:
+        gltf_kwargs["export_rest_position_armature"] = True
+    bpy.ops.export_scene.gltf(**gltf_kwargs)
 
     # 2. Unity 3D FBX (-Z forward, Y up, no extra leaf bones, embedded PNG textures, MikkTSpace tangents)
     has_shape_keys = bool(
@@ -2979,28 +2982,144 @@ def export_outputs(arm_obj, mesh_obj, output_dir: str, prefix: str, manifest_inf
         and len(mesh_obj.data.shape_keys.key_blocks) > 1
     )
     fbx_object_types = {"ARMATURE", "MESH"} if arm_obj is not None else {"MESH"}
-    bpy.ops.export_scene.fbx(
-        filepath=fbx_out,
-        use_selection=False,
-        global_scale=1.0,
-        apply_scale_options="FBX_SCALE_UNITS",
-        axis_forward="-Z",
-        axis_up="Y",
-        object_types=fbx_object_types,
-        use_mesh_modifiers=not has_shape_keys,
-        mesh_smooth_type="FACE",
-        use_tspace=True,
-        use_armature_deform_only=(arm_obj is not None),
-        add_leaf_bones=False,
-        bake_anim=has_anim,
-        bake_anim_use_all_bones=has_anim,
-        bake_anim_use_nla_strips=multi_clip,
-        bake_anim_use_all_actions=False,
-        bake_anim_step=1.0,
-        bake_anim_simplify_factor=0.05 if multi_clip else 0.0,
-        path_mode="COPY",
-        embed_textures=True,
-    )
+    fbx_bake_nla = multi_clip
+    bind_act = None
+    saved_nla_state = None
+    saved_fbx_action = None
+    orig_fbx_elem = None
+    orig_fbx_tx = None
+    _fbx_bin = None
+    _fbx_utils = None
+
+    try:
+        if has_anim and arm_obj is not None:
+            if arm_obj.animation_data is None:
+                arm_obj.animation_data_create()
+            saved_fbx_action = arm_obj.animation_data.action
+            saved_nla_state = [
+                (
+                    trk.name,
+                    trk.mute,
+                    [
+                        (st.name, st.action, st.frame_start, st.frame_end, st.scale, st.extrapolation)
+                        for st in trk.strips
+                    ],
+                )
+                for trk in arm_obj.animation_data.nla_tracks
+            ]
+
+            bind_act = bpy.data.actions.new(name="__Falco_BindPose__")
+            arm_obj.animation_data.action = bind_act
+            for fr in (0, 1):
+                bpy.context.scene.frame_set(fr)
+                for pb in arm_obj.pose.bones:
+                    pb.location = (0.0, 0.0, 0.0)
+                    pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+                    pb.rotation_euler = (0.0, 0.0, 0.0)
+                    pb.scale = (1.0, 1.0, 1.0)
+                    pb.keyframe_insert(data_path="location", frame=fr)
+                    if pb.rotation_mode == "QUATERNION":
+                        pb.keyframe_insert(data_path="rotation_quaternion", frame=fr)
+                    else:
+                        pb.keyframe_insert(data_path="rotation_euler", frame=fr)
+                    pb.keyframe_insert(data_path="scale", frame=fr)
+            arm_obj.animation_data.action = None
+
+            for trk in list(arm_obj.animation_data.nla_tracks):
+                arm_obj.animation_data.nla_tracks.remove(trk)
+
+            bind_trk = arm_obj.animation_data.nla_tracks.new()
+            bind_trk.name = "__Falco_BindPose__"
+            bind_trk.mute = False
+            bind_trk.strips.new("__Falco_BindPose__", 0, bind_act)
+
+            if multi_clip:
+                for tname, tmute, strips in saved_nla_state:
+                    nt = arm_obj.animation_data.nla_tracks.new()
+                    nt.name = tname
+                    nt.mute = False
+                    for sname, sact, sstart, _send, sscale, sextrap in strips:
+                        if sact is not None:
+                            st = nt.strips.new(sname, int(round(sstart)), sact)
+                            st.scale = sscale
+                            st.extrapolation = sextrap
+            elif saved_fbx_action is not None:
+                nt = arm_obj.animation_data.nla_tracks.new()
+                nt.name = saved_fbx_action.name
+                nt.mute = False
+                f0 = int(round(saved_fbx_action.frame_range[0]))
+                nt.strips.new(saved_fbx_action.name, f0, saved_fbx_action)
+
+            fbx_bake_nla = True
+
+            try:
+                from io_scene_fbx import export_fbx_bin as _fbx_bin, fbx_utils as _fbx_utils
+                orig_fbx_elem = _fbx_bin.fbx_data_object_elements
+                orig_fbx_tx = _fbx_utils.ObjectWrapper.fbx_object_tx
+                _in_elem = [False]
+
+                def _patched_elem(root, ob_obj, scene_data):
+                    _in_elem[0] = True
+                    try:
+                        return orig_fbx_elem(root, ob_obj, scene_data)
+                    finally:
+                        _in_elem[0] = False
+
+                def _patched_tx(self, scene_data, rest=False, rot_euler_compat=None):
+                    if _in_elem[0] and getattr(self, "is_bone", False):
+                        rest = True
+                    return orig_fbx_tx(self, scene_data, rest=rest, rot_euler_compat=rot_euler_compat)
+
+                _fbx_bin.fbx_data_object_elements = _patched_elem
+                _fbx_utils.ObjectWrapper.fbx_object_tx = _patched_tx
+            except Exception:
+                pass
+
+        bpy.ops.export_scene.fbx(
+            filepath=fbx_out,
+            use_selection=False,
+            global_scale=1.0,
+            apply_scale_options="FBX_SCALE_UNITS",
+            axis_forward="-Z",
+            axis_up="Y",
+            object_types=fbx_object_types,
+            use_mesh_modifiers=not has_shape_keys,
+            mesh_smooth_type="FACE",
+            use_tspace=True,
+            use_armature_deform_only=(arm_obj is not None),
+            add_leaf_bones=False,
+            bake_anim=has_anim,
+            bake_anim_use_all_bones=has_anim,
+            bake_anim_use_nla_strips=fbx_bake_nla,
+            bake_anim_use_all_actions=False,
+            bake_anim_step=1.0,
+            bake_anim_simplify_factor=0.05 if multi_clip else 0.0,
+            path_mode="COPY",
+            embed_textures=True,
+        )
+    finally:
+        if _fbx_bin is not None and orig_fbx_elem is not None:
+            _fbx_bin.fbx_data_object_elements = orig_fbx_elem
+        if _fbx_utils is not None and orig_fbx_tx is not None:
+            _fbx_utils.ObjectWrapper.fbx_object_tx = orig_fbx_tx
+        if saved_nla_state is not None and arm_obj is not None and arm_obj.animation_data is not None:
+            for trk in list(arm_obj.animation_data.nla_tracks):
+                arm_obj.animation_data.nla_tracks.remove(trk)
+            for tname, tmute, strips in saved_nla_state:
+                nt = arm_obj.animation_data.nla_tracks.new()
+                nt.name = tname
+                nt.mute = tmute
+                for sname, sact, sstart, _send, sscale, sextrap in strips:
+                    if sact is not None:
+                        st = nt.strips.new(sname, int(round(sstart)), sact)
+                        st.scale = sscale
+                        st.extrapolation = sextrap
+            arm_obj.animation_data.action = saved_fbx_action
+        if bind_act is not None:
+            try:
+                bpy.data.actions.remove(bind_act)
+            except Exception:
+                pass
 
     # 3. Studio lights, HDRI World & AgX view transform + packed PNGs for native Blender .blend
     if multi_clip and arm_obj is not None and arm_obj.animation_data:
