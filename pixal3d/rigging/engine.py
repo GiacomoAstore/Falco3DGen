@@ -51,7 +51,10 @@ class RiggingEngineV2:
                         pass
             loaded = trimesh.load(mesh_or_path)
             if isinstance(loaded, trimesh.Scene):
-                mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
+                try:
+                    mesh = loaded.to_mesh()
+                except Exception:
+                    mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
             else:
                 mesh = loaded
         else:

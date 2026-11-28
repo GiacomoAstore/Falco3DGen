@@ -5,6 +5,20 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - R0 Fix-3: Sincronizzazione Coordinate Editor Scheletro & Blocco REST Studio - 2026-11-28
+### Aggiunto & Corretto
+- **Contratto Trasformazione `transform_meta` & Scene Graph glTF (`pixal3d/utils/blender_rig_pipeline.py`, `rig_and_animate.py`, `app.py`, `engine.py`, `skeleton_templates.py`, `skeleton_graph.py`)**:
+  - Propagato `transform_meta` (`center_x`, `center_y`, `min_z`, `scale`, `target_height`, `facing_flipped_180`) nei manifest `{unity,blender}` e nelle risposte `/api/rig_animate_export` e `/api/rebake_animation`.
+  - Adottato `loaded.to_mesh()` per preservare le trasformazioni dei nodi nel scene-graph glTF e vincolati `Head.tail`/`Foot.tail` entro `[z_min + 0.005*H, z_max]`.
+- **Sincronia Overlay & Pausa Automatica Studio (`index.html`)**:
+  - Introdotte `applyTransformMetaToSkeletonGraph()` (`coordinate_space="blender_normalized"`), `getViewerMeshGlbPath()` e `_pauseViewerToRestPose()` (rimozione `autoplay`, pausa e reset su REST pose `animationName=""`, `currentTime=0` all'ingresso in Studio).
+- **Test & Verifiche (`tests/test_r0_fix3_editor_coords.py`, `tests/test_r0_fixes_chrome_e2e.js`)**:
+  - Regressione Python post-clamp in Docker: **`10/10 OK` (`106.854s`)** (`test_r0_fix3_editor_coords` `2/2`, `test_r0_fix2_graph_provenance` `3/3`, `test_phase4_skeleton_editor` `4/4`, `test_defect_2b_bind_pose` `1/1`).
+  - Chrome Web UI E2E (`fix3_editor_coords` su `CanonTPose`, `BronzeKnight_AnimGLB`, `RobotMV_AnimGLB` e post-export `Fix3_TransformSync`): scarto overlay **`0.049–0.056 px`** (`<= 1 px`), `maxOutsideMm = 0.0 mm`, `paused = true`, `autoplay = false`, `0` errori console.
+  - Unity 6 `6000.5.4f1` URP su asset reale riesportato da Chrome con codice Fix-3 (`BronzeKnight_Fix2_Humanoid`, `transform_meta` presente): **`OK` (`mapped=52, clips=8, ForearmTwist=5.25°, HandDownUp=0.05°, legacy90x=0.06°`)**.
+
+---
+
 ## [Unreleased] - R0 Fix-2: Provenance Grafo Scheletro, Invalidazione Stato Stale & Guardia Conflitti `400` - 2026-11-28
 ### Aggiunto & Corretto
 - **Provenance in `SkeletonGraph` (`pixal3d/rigging/skeleton_graph.py`, `engine.py`, `skeleton_templates.py`)**: Aggiunto il campo `provenance` (`origin: "auto" | "edited"`, `template`, `rig_mode_at_propose`, `source_glb`) con passaggio automatico a `"edited"` in `_mark_modified()` e ripristino negli snapshot Undo/Redo.

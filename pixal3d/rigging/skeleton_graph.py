@@ -705,7 +705,7 @@ def from_humanoid_joints_dict(
     chest = j("Chest", [0.0, 0.0, z_min + 0.67 * height])
     neck = j("Neck", [0.0, 0.0, z_min + 0.79 * height])
     head = j("Head", [0.0, 0.0, z_min + 0.85 * height])
-    head_tail = [head[0], head[1], max(z_max, head[2] + 0.10 * height)]
+    head_tail = [head[0], head[1], min(z_max, max(head[2] + 0.06 * height, z_min + 0.98 * height))]
 
     bones: List[BoneNode] = [
         BoneNode("bone_hips", "Hips", None, hips, spine, False, True, "template", "root", "center"),
@@ -739,7 +739,7 @@ def from_humanoid_joints_dict(
         ll = j(f"{side}LowerLeg", [sign * 0.085 * height, 0.0, z_min + 0.27 * height])
         ft = j(f"{side}Foot", [sign * 0.085 * height, 0.0, z_min + 0.06 * height])
         ft_forward_sign = 1.0 if facing_axis == "+Y" else -1.0
-        ft_tail = [ft[0], ft[1] + ft_forward_sign * 0.09 * height, ft[2] - 0.05 * height]
+        ft_tail = [ft[0], ft[1] + ft_forward_sign * 0.09 * height, max(z_min + 0.005 * height, ft[2] - 0.035 * height)]
 
         bones.extend([
             BoneNode(f"bone_{side_low}_upper_leg", f"{side}UpperLeg", "Hips", ul, ll, False, True, "template", "upper_leg", side_low),

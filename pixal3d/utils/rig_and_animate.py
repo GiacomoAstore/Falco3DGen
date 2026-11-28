@@ -815,6 +815,7 @@ def run_rig_and_animate(
 
     result_paths["manifest_data"] = manifest_data
     result_paths["rig_integrity"] = manifest_data.get("rig_integrity")
+    result_paths["transform_meta"] = manifest_data.get("transform_meta")
     result_paths["requires_skeleton_editor"] = False
     result_paths["joints_graph"] = graph_obj.to_dict() if graph_obj is not None else None
     return result_paths

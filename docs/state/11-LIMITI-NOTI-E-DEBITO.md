@@ -86,7 +86,7 @@
 - **Backlog Fase H (Router & Creature — Fuori Perimetro `G2`)**:
   - **`proc_bird`**: etichetta attesa **`branch="c"`, `suggested_template="bird"`, `resolved_rig_type="generic"`** (oggi esce `b/humanoid` perché le ali piatte `±X` soddisfano `has_opposing_arms`).
   - **Regola quadrupede compatto (`ground_tips >= 4`, `extents[2] < 1.05 * extents[1]`)**: attualmente calibrata su **1 solo campione** (`real_fixture_animal`); da validare su campioni candidati multipli (tartaruga, armadillo, bulldog, maiale, ippopotamo).
-  - **Nota Web UI Cavaliere T-pose largo**: **RISOLTO (28 Novembre 2026 — `R0 Fix-1` + `Fix-2`)**; `cavaliere_bronzo_fronte.png` in modalità `auto` senza `force_humanoid` ora instrada a `humanoid` (`19` ossa, `8` clip), e il cambio di modalità `auto -> humanoid` nella stessa sessione invalida `activeSkeletonGraph` (`provenance`) con errore HTTP `400` su conflitti stale o `graph_override` esplicito se editato. Resta aperto **R0 Fix-3** (allineamento coordinate overlay Editor Scheletro), oltre a `G2a-2` (yaw) e `G2b` (`Difetto 2A` spalla/gomito).
+  - **Nota Web UI Cavaliere T-pose largo**: **RISOLTO (28 Novembre 2026 — `R0 Fix-1` + `Fix-2` + `Fix-3`)**; `cavaliere_bronzo_fronte.png` in modalità `auto` senza `force_humanoid` ora instrada a `humanoid` (`19` ossa, `8` clip), `activeSkeletonGraph` (`provenance`) invalida stati stale con errore HTTP `400` o `graph_override`, e l'Editor Scheletro sincronizza lo spazio `blender_normalized` via `transform_meta` (`<= 0.056 px`, `<= 2 mm`) disattivando `autoplay` sulla posa REST. Restano aperti **`G2a-2`** (yaw) e **`G2b`** (`Difetto 2A` spalla/gomito).
 
 ---
 

@@ -3310,6 +3310,7 @@
         }
 
         let activeSkeletonGraph = null;
+        window.getActiveSkeletonGraph = () => activeSkeletonGraph;
         let activeSkeletonHistory = { undo: [], redo: [] };
         let selectedBoneName = null;
         let studioEditorOpen = false;
@@ -3402,6 +3403,85 @@
             setStep(1);
         }
 
+        function _pauseViewerToRestPose(targetMv = null) {
+            const mv = targetMv || document.getElementById('main-3d-viewer');
+            if (!mv) return;
+            mv.removeAttribute('autoplay');
+            mv.autoplay = false;
+            if (typeof mv.pause === 'function') {
+                try { mv.pause(); } catch (_) { }
+            }
+            try { mv.animationName = ''; } catch (_) { }
+            try { mv.currentTime = 0; } catch (_) { }
+            document.querySelectorAll('#viewer-anim-switcher button').forEach((b) => {
+                const isRest = b.dataset.restPose === '1';
+                b.style.background = isRest ? 'rgba(99,102,241,0.35)' : 'rgba(30,41,59,0.85)';
+                b.style.borderColor = isRest ? '#818cf8' : 'rgba(148,163,184,0.35)';
+            });
+        }
+        window._pauseViewerToRestPose = _pauseViewerToRestPose;
+
+        function _flipLRNameFor180(name) {
+            if (!name || typeof name !== 'string') return name;
+            const swaps = [
+                ['FrontLeft', 'FrontRight'], ['FrontRight', 'FrontLeft'],
+                ['BackLeft', 'BackRight'], ['BackRight', 'BackLeft'],
+                ['Left', 'Right'], ['Right', 'Left'],
+                ['_L_', '_R_'], ['_R_', '_L_'],
+            ];
+            for (const [src, dst] of swaps) {
+                if (name.includes(src)) return name.replace(src, dst);
+            }
+            if (name.endsWith('_L')) return name.slice(0, -2) + '_R';
+            if (name.endsWith('_R')) return name.slice(0, -2) + '_L';
+            return name;
+        }
+
+        function applyTransformMetaToSkeletonGraph(graph, tmeta) {
+            if (!graph || !Array.isArray(graph.bones) || !tmeta) return graph;
+            if (graph.coordinate_space === 'blender_normalized') return graph;
+            const cx = Number(tmeta.center_x ?? 0.0);
+            const cy = Number(tmeta.center_y ?? 0.0);
+            const minZ = Number(tmeta.min_z ?? 0.0);
+            const sc = Number(tmeta.scale ?? 1.0);
+            const flip180 = Boolean(tmeta.facing_flipped_180);
+            const xformPt = (pt) => {
+                let vx = (Number(pt[0]) - cx) * sc;
+                let vy = (Number(pt[1]) - cy) * sc;
+                const vz = (Number(pt[2]) - minZ) * sc;
+                if (flip180) {
+                    vx = -vx;
+                    vy = -vy;
+                }
+                return [Number(vx.toFixed(6)), Number(vy.toFixed(6)), Number(vz.toFixed(6))];
+            };
+            graph.bones.forEach((b) => {
+                if (Array.isArray(b.head) && b.head.length >= 3) b.head = xformPt(b.head);
+                if (Array.isArray(b.tail) && b.tail.length >= 3) b.tail = xformPt(b.tail);
+                if (flip180) {
+                    b.name = _flipLRNameFor180(b.name);
+                    if (b.parent) b.parent = _flipLRNameFor180(b.parent);
+                    if (b.side === 'left') b.side = 'right';
+                    else if (b.side === 'right') b.side = 'left';
+                    b.id = `bone_${String(b.name || '').toLowerCase()}`;
+                }
+            });
+            graph.coordinate_space = 'blender_normalized';
+            graph.facing_axis = '-Y';
+            return graph;
+        }
+        window.applyTransformMetaToSkeletonGraph = applyTransformMetaToSkeletonGraph;
+
+        function getViewerMeshGlbPath() {
+            const mv = document.getElementById('main-3d-viewer');
+            const mvSrc = mv?.getAttribute('src') || mv?.src || '';
+            if (rigExports?.animated_glb_path && mvSrc.includes('_animated.glb')) {
+                return rigExports.animated_glb_path;
+            }
+            return extractedGlbPath;
+        }
+        window.getViewerMeshGlbPath = getViewerMeshGlbPath;
+
         function enterSkeletonStudioMode(autoProposeIfReady = true) {
             studioEditorOpen = true;
             setTopModeTab('studio');
@@ -3416,6 +3496,7 @@
             const autoChk = document.getElementById('skel-autorotate-check');
             if (autoChk) autoChk.checked = false;
             syncViewerAutoRotate();
+            _pauseViewerToRestPose();
             const ref3 = document.getElementById('ref-thumb-3');
             if (ref3) ref3.style.display = 'none';
             const hud = document.getElementById('skeleton-editor-hud');
@@ -3424,7 +3505,7 @@
             if (hud) hud.style.display = 'flex';
             if (bar) bar.style.display = 'flex';
             if (rigCtrl) rigCtrl.style.display = 'block';
-            if (autoProposeIfReady && extractedGlbPath && !activeSkeletonGraph) {
+            if (autoProposeIfReady && (getViewerMeshGlbPath() || extractedGlbPath) && !activeSkeletonGraph) {
                 const tpl = document.getElementById('skeleton-template-select')?.value || 'auto';
                 proposeSkeleton(tpl);
             } else {
@@ -3722,7 +3803,9 @@
             mv.setAttribute('alt', 'Modello 3D interattivo');
             mv.setAttribute('camera-controls', '');
             mv.setAttribute('interaction-prompt', 'none');
-            mv.setAttribute('autoplay', '');
+            if (!studioEditorOpen) {
+                mv.setAttribute('autoplay', '');
+            }
             mv.setAttribute('camera-orbit', '-180deg 90deg auto');
             mv.setAttribute('shadow-intensity', '1.5');
             mv.setAttribute('environment-image', 'neutral');
@@ -3744,7 +3827,12 @@
 
             syncViewerAutoRotate(mv);
             mv.addEventListener('camera-change', () => requestAnimationFrame(renderSkeletonOverlay));
-            mv.addEventListener('load', () => setTimeout(renderSkeletonOverlay, 80));
+            mv.addEventListener('load', () => {
+                if (studioEditorOpen) {
+                    _pauseViewerToRestPose(mv);
+                }
+                setTimeout(renderSkeletonOverlay, 80);
+            });
             mv.addEventListener('click', (ev) => handleViewerSurfaceClick(mv, ev));
             return mv;
         }
@@ -4026,7 +4114,7 @@
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        glb_path: extractedGlbPath,
+                        glb_path: getViewerMeshGlbPath() || extractedGlbPath,
                         point: [hit.position.x, hit.position.y, hit.position.z],
                         normal: hit.normal ? [hit.normal.x, hit.normal.y, hit.normal.z] : null,
                         coordinate_space: 'gltf_yup',
@@ -4049,12 +4137,13 @@
         }
 
         async function proposeSkeleton(templateType = 'auto') {
-            if (!extractedGlbPath) {
+            const targetGlb = getViewerMeshGlbPath() || extractedGlbPath;
+            if (!targetGlb) {
                 showToast("Carica o genera prima un modello .GLB.");
                 return;
             }
             const mySeq = ++proposeSeq;
-            const reqGlb = extractedGlbPath;
+            const reqGlb = targetGlb;
             showLoading();
             try {
                 const resp = await fetch('/api/skeleton/propose', {
@@ -4064,7 +4153,7 @@
                 });
                 const data = await resp.json();
                 if (!resp.ok || data.error) throw new Error(data.error || 'Proposta scheletro fallita');
-                if (mySeq !== proposeSeq || reqGlb !== extractedGlbPath) return;
+                if (mySeq !== proposeSeq || reqGlb !== (getViewerMeshGlbPath() || extractedGlbPath)) return;
                 activeSkeletonGraph = data.joints_graph;
                 activeSkeletonHistory = data.history || { undo: [], redo: [] };
                 selectedBoneName = activeSkeletonGraph?.bones?.[0]?.name || null;
@@ -4108,7 +4197,7 @@
                         action,
                         params,
                         history: activeSkeletonHistory,
-                        glb_path: extractedGlbPath,
+                        glb_path: getViewerMeshGlbPath() || extractedGlbPath,
                     }),
                 });
                 const data = await resp.json();
@@ -4544,13 +4633,20 @@
                 }
 
                 rigExports = data;
+                const exportTmeta = data.transform_meta || data.manifest?.transform_meta || null;
                 if (data.joints_graph && !activeSkeletonGraph && skelEnabled) {
                     activeSkeletonGraph = data.joints_graph;
+                }
+                if (activeSkeletonGraph && exportTmeta && data.animated_glb_url) {
+                    applyTransformMetaToSkeletonGraph(activeSkeletonGraph, exportTmeta);
+                    refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, data.fallback_reason);
+                } else if (activeSkeletonGraph && skelEnabled) {
                     refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, data.fallback_reason);
                 }
                 const ovChkPlay = document.getElementById('skel-overlay-toggle-check');
                 if (ovChkPlay && (!skelEnabled || animation !== 'none')) ovChkPlay.checked = false;
                 setViewerAnimatedGlb(data.animated_glb_url, animation);
+                if (studioEditorOpen) _pauseViewerToRestPose();
                 renderSkeletonOverlay();
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
@@ -4652,7 +4748,13 @@
                     throw new Error(data.error || 'Re-bake animazione fallito.');
                 }
                 rigExports = data;
+                const rebakeTmeta = data.transform_meta || data.manifest?.transform_meta || null;
+                if (activeSkeletonGraph && rebakeTmeta && data.animated_glb_url) {
+                    applyTransformMetaToSkeletonGraph(activeSkeletonGraph, rebakeTmeta);
+                    refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, data.fallback_reason);
+                }
                 setViewerAnimatedGlb(data.animated_glb_url, animation);
+                if (studioEditorOpen) _pauseViewerToRestPose();
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
                 const dt = ((performance.now() - t0) / 1000).toFixed(1);

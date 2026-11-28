@@ -190,7 +190,10 @@ def blender_zup_to_gltf_yup(pt) -> List[float]:
 def _load_mesh_in_blender_zup(glb_path: str) -> Tuple[trimesh.Trimesh, str, Dict]:
     loaded = trimesh.load(glb_path)
     if isinstance(loaded, trimesh.Scene):
-        mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
+        try:
+            mesh = loaded.to_mesh()
+        except Exception:
+            mesh = trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
     else:
         mesh = loaded.copy()
 

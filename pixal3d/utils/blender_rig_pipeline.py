@@ -3266,6 +3266,7 @@ def main():
                     "bones": bone_names_list,
                     "extra_bones": extra_bones_list,
                     "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
+                    "transform_meta": bounds.get("transform_meta"),
                     "rig_integrity": rig_integrity,
                 }
                 glb_out, fbx_out, blend_out, manifest_out = export_outputs(
@@ -3428,6 +3429,7 @@ def main():
         "bones": bone_names_list,
         "extra_bones": extra_bones_list,
         "bounds_meters": {k: round(v, 4) for k, v in bounds.items() if isinstance(v, (int, float))},
+        "transform_meta": bounds.get("transform_meta"),
         "rig_integrity": rig_integrity,
     }
     glb_out, fbx_out, blend_out, manifest_out = export_outputs(

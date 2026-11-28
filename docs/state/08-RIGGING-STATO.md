@@ -238,3 +238,19 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
    - `test_r0_fix2_graph_provenance.py` + `test_phase4_skeleton_editor.py`: **`7/7 OK`** (provenance `auto -> edited -> undo`, HTTP `400` su `TestClient`, `graph_override` su manifest).
    - **Chrome Web UI E2E (`fix2_auto_to_humanoid` → `BronzeKnight_Fix2_Humanoid`)**: proposta `quadruped` 21 ossa -> cambio a `humanoid` (invalidazione `"Scheletro non caricato"`) -> export `humanoid`, **`52` ossa**, **`8` clip**, `rig_integrity.passed=true`, `0` errori console.
    - **Unity 6 (`6000.5.4f1` URP)**: `BronzeKnight_Fix2_Humanoid_unity.fbx` **`OK` (`mapped=52, clips=8, ForearmTwist=5.25°, HandDownUp=0.05°, avatarHuman=true`)**.
+
+---
+
+## 15. R0 Fix-3 — Sincronizzazione Coordinate Editor Scheletro & Blocco Posa REST (28 Novembre 2026)
+
+1. **Causa radice risolta**:
+   - Quando `<model-viewer>` caricava `*_animated.glb` normalizzato da `import_and_prepare_mesh()` (`[0, 1.80 m]`, `tgt.y = +0.90 m`), `activeSkeletonGraph` (o le successive `proposeSkeleton` su `extractedGlbPath` centrato in `[-0.41, +0.41]`) rimaneva nello spazio grezzo pre-normalizzazione facendo disegnare l'intero scheletro sotto il bacino.
+   - Inoltre `loaded.geometry.values()` in `engine.py`/`skeleton_templates.py` scartava eventuali trasformazioni dei nodi nel scene-graph glTF, `Foot.tail` in `from_humanoid_joints_dict` scendeva `0.01 * H` (`-18 mm`) sotto `z_min`, e `resetModelViewer()` lasciava `autoplay` attivo in Studio.
+2. **Interventi ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py), [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/engine.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py), [skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_graph.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+   - Propagato `transform_meta` nei manifest `{unity,blender}` e nelle risposte JSON di `/api/rig_animate_export` / `/api/rebake_animation`; introdotta `applyTransformMetaToSkeletonGraph()` (`coordinate_space="blender_normalized"`) e `getViewerMeshGlbPath()` affinché overlay, proposta e `clamp_point` usino sempre lo stesso spazio della mesh visualizzata.
+   - Sostituita la concatenazione dei nodi glTF con `loaded.to_mesh()` e vincolati `Head.tail`/`Foot.tail` entro `[z_min + 0.005*H, z_max]`.
+   - Introdotta `_pauseViewerToRestPose()` per rimuovere `autoplay` e azzerare `animationName=''`, `currentTime=0` all'ingresso/caricamento in Studio.
+3. **Verifiche (`main`)**:
+   - `test_r0_fix3_editor_coords.py` (`2/2 OK`) + regressione post-clamp (`test_r0_fix2_graph_provenance` `3/3`, `test_phase4_skeleton_editor` `4/4`, `test_defect_2b_bind_pose` `1/1`): **`10/10 OK` (`106.854s`)**.
+   - **Chrome Web UI E2E (`fix3_editor_coords`)**: verificati `CanonTPose`, `BronzeKnight_AnimGLB`, `RobotMV_AnimGLB` e flusso post-export (`Fix3_TransformSync`) — scarto proiezione SVG vs `<model-viewer>` **`0.049–0.056 px`** (`<= 1 px`), fuoriuscita 3D **`0.0 mm`** (`<= 2 mm`), `paused=true`, `autoplay=false`, `0` errori console. (`Fix3_TransformSync` su fixture geometrica sintetica attiva onestamente `peripheral_bone_detached_from_mesh=8.19%`, quindi Unity 6 Regola 7 importa correttamente come `Generic`).
+   - **Chrome Web UI + Unity 6 (`6000.5.4f1` URP) su asset reale con codice Fix-3 (`BronzeKnight_Fix2_Humanoid`)**: **`OK` (`mapped=52, clips=8, ForearmTwist=5.25°, HandDownUp=0.05°, legacy90x=0.06°, transform_meta presente, rig_integrity.passed=true`)**.

@@ -464,6 +464,199 @@ async function runFix2AutoToHumanoid(client) {
     }, null, 2));
 }
 
+async function measureStudioBoundsAlignment(client, label) {
+    return await client.eval(`(() => {
+        const mv = document.getElementById('main-3d-viewer');
+        const ctr = mv.getBoundingBoxCenter();
+        const dim = mv.getDimensions();
+        const orb = mv.getCameraOrbit();
+        const tgt = mv.getCameraTarget();
+        const fov = mv.getFieldOfView();
+        const rect = mv.getBoundingClientRect();
+        const fovRad = fov * Math.PI / 180.0;
+        const r = Math.max(orb.radius || 2.0, 0.05);
+        const C = [
+            tgt.x + r * Math.sin(orb.phi) * Math.sin(orb.theta),
+            tgt.y + r * Math.cos(orb.phi),
+            tgt.z + r * Math.sin(orb.phi) * Math.cos(orb.theta),
+        ];
+        let F = [tgt.x - C[0], tgt.y - C[1], tgt.z - C[2]];
+        const flen = Math.hypot(...F) || 1.0;
+        F = F.map(v => v / flen);
+        const upW = Math.abs(F[1]) > 0.99 ? [0, 0, 1] : [0, 1, 0];
+        let R = [F[1]*upW[2] - F[2]*upW[1], F[2]*upW[0] - F[0]*upW[2], F[0]*upW[1] - F[1]*upW[0]];
+        const rlen = Math.hypot(...R) || 1.0;
+        R = R.map(v => v / rlen);
+        const U = [R[1]*F[2] - R[2]*F[1], R[2]*F[0] - R[0]*F[2], R[0]*F[1] - R[1]*F[0]];
+        const fyScale = (rect.height * 0.5) / Math.tan(fovRad * 0.5);
+
+        const proj = (g) => {
+            const dx = g[0] - C[0], dy = g[1] - C[1], dz = g[2] - C[2];
+            const zCam = dx*F[0] + dy*F[1] + dz*F[2];
+            const xCam = dx*R[0] + dy*R[1] + dz*R[2];
+            const yCam = dx*U[0] + dy*U[1] + dz*U[2];
+            return { sx: rect.width * 0.5 + (xCam / zCam) * fyScale, sy: rect.height * 0.5 - (yCam / zCam) * fyScale };
+        };
+
+        // Mesh vertical bounds in glTF Y-up
+        const meshMinY = ctr.y - 0.5 * dim.y;
+        const meshMaxY = ctr.y + 0.5 * dim.y;
+        const meshMinX = ctr.x - 0.5 * dim.x;
+        const meshMaxX = ctr.x + 0.5 * dim.x;
+        const meshTopPx = proj([ctr.x, meshMaxY, ctr.z]).sy;
+        const meshBotPx = proj([ctr.x, meshMinY, ctr.z]).sy;
+
+        // Compare independent 3D glTF projection of activeSkeletonGraph directly against rendered SVG DOM <circle> coordinates!
+        const zupToGltf = (p) => [p[0], p[2], -p[1]];
+        const skel = window.getActiveSkeletonGraph();
+        let skelMinZ = Infinity, skelMaxZ = -Infinity, skelMinX = Infinity, skelMaxX = -Infinity;
+        let maxSvgDomDiffPx = 0;
+        const renderedDots = [...document.querySelectorAll('#skeleton-canvas-overlay circle')];
+        skel.bones.forEach((b) => {
+            for (const p of [b.head, b.tail]) {
+                skelMinX = Math.min(skelMinX, p[0]); skelMaxX = Math.max(skelMaxX, p[0]);
+                skelMinZ = Math.min(skelMinZ, p[2]); skelMaxZ = Math.max(skelMaxZ, p[2]);
+            }
+            const dot = renderedDots.find(d => d.getAttribute('data-bone') === b.name);
+            if (dot) {
+                const pExp = proj(zupToGltf(b.head));
+                const diff = Math.hypot(parseFloat(dot.getAttribute('cx')) - pExp.sx, parseFloat(dot.getAttribute('cy')) - pExp.sy);
+                if (diff > maxSvgDomDiffPx) maxSvgDomDiffPx = diff;
+            }
+        });
+        const projDeltaPx = maxSvgDomDiffPx;
+
+        // 3D margin outside mesh bbox in mm (must be <= 2.0 mm!)
+        const overMinXmm = Math.max(0, (meshMinX - skelMinX) * 1000.0);
+        const overMaxXmm = Math.max(0, (skelMaxX - meshMaxX) * 1000.0);
+        const overMinZmm = Math.max(0, (meshMinY - skelMinZ) * 1000.0);
+        const overMaxZmm = Math.max(0, (skelMaxZ - meshMaxY) * 1000.0);
+        const maxOutsideMm = Math.max(overMinXmm, overMaxXmm, overMinZmm, overMaxZmm);
+
+        // Highest bone SVG Y must sit above pelvis (< ctrPy) and inside [meshTopPx - 1, meshBotPx + 1]
+        const ys = renderedDots.map(d => parseFloat(d.getAttribute('cy')));
+        const skelTopPx = Math.min(...ys);
+        const skelBotPx = Math.max(...ys);
+
+        return {
+            label: ${JSON.stringify(label)},
+            paused: mv.paused,
+            hasAutoplay: mv.hasAttribute('autoplay'),
+            animationName: mv.animationName || '',
+            dotsCount: renderedDots.length,
+            projDeltaPx,
+            maxSvgDomDiffPx,
+            maxOutsideMm,
+            meshTopPx, meshBotPx, meshCtrPx: proj([ctr.x, ctr.y, ctr.z]).sy,
+            skelTopPx, skelBotPx,
+            meshHeightMm: dim.y * 1000.0,
+            skelSpanMm: (skelMaxZ - skelMinZ) * 1000.0,
+        };
+    })()`);
+}
+
+async function runFix3EditorCoords(client) {
+    // Verify 3 distinct models in Skeleton Studio + test post-export transform_meta sync (raw -> animated GLB):
+    // 1) fixture_canonical_tpose.glb
+    // 2) BronzeKnight_Fix1_Auto_animated.glb (multi-clip animated GLB: must pause autoplay & reset to REST)
+    // 3) RobotTurnaround_MV_290096_animated.glb
+    // 4) PLUS extract/export transform_meta transition on fixture_canonical_apose.glb (export -> Studio overlay)
+    const models = [
+        ["CanonTPose", "/assets/../tests/fixtures/fixture_canonical_tpose.glb", path.join(REPO_ROOT, "tests", "fixtures", "fixture_canonical_tpose.glb")],
+        ["BronzeKnight_AnimGLB", "/exports/BronzeKnight_Fix1_Auto/blender/BronzeKnight_Fix1_Auto_animated.glb", path.join(REPO_ROOT, "exports", "BronzeKnight_Fix1_Auto", "blender", "BronzeKnight_Fix1_Auto_animated.glb")],
+        ["RobotMV_AnimGLB", "/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb", path.join(REPO_ROOT, "exports", "RobotTurnaround_MV_290096", "blender", "RobotTurnaround_MV_290096_animated.glb")],
+    ];
+    const results = [];
+    for (let idx = 0; idx < models.length; idx++) {
+        const [label, webUrl, localPath] = models[idx];
+        assert(fs.existsSync(localPath), `Missing model for Fix-3: ${localPath}`);
+        const appPath = localPath.replace(REPO_ROOT, "/app").replace(/\\/g, "/");
+        await client.eval(`window.prepareMissingSidecarStudio(${JSON.stringify(appPath)}, ${JSON.stringify(webUrl.includes('/../') ? '' : webUrl)})`);
+        if (webUrl.includes('/../')) {
+            // Upload directly via file input for fixtures outside /exports URL prefix
+            await client.uploadFile("#studio-upload-glb-input", localPath);
+        }
+        let ok = false;
+        for (let i = 0; i < 40; i++) {
+            const st = await client.eval(`(() => ({
+                dots: document.querySelectorAll('#skeleton-canvas-overlay circle').length,
+                dimY: document.getElementById('main-3d-viewer')?.getDimensions?.().y || 0,
+            }))()`);
+            if (st.dots >= 15 && st.dimY > 0.1) {
+                ok = true;
+                break;
+            }
+            await delay(400);
+        }
+        assert(ok, `Studio did not render skeleton + mesh for ${label}`);
+        await delay(900);
+        const m = await measureStudioBoundsAlignment(client, label);
+        assert(m.hasAutoplay === false && m.paused === true && m.animationName === '',
+            `Autoplay/animation active in Studio on ${label}: ${JSON.stringify(m)}`);
+        assert(m.projDeltaPx <= 1.0, `Projection delta > 1px on ${label}: ${m.projDeltaPx}`);
+        assert(m.maxSvgDomDiffPx <= 1.0, `SVG DOM diff > 1px on ${label}: ${m.maxSvgDomDiffPx}`);
+        assert(m.maxOutsideMm <= 2.0, `Skeleton outside mesh bounds > 2mm on ${label}: ${m.maxOutsideMm}`);
+        assert(m.skelTopPx < m.meshCtrPx, `Skeleton top (${m.skelTopPx}) below pelvis center (${m.meshCtrPx}) on ${label}!`);
+        assert(m.skelTopPx >= m.meshTopPx - 1.0 && m.skelBotPx <= m.meshBotPx + 1.0,
+            `Skeleton screen span outside mesh span on ${label}: ${JSON.stringify(m)}`);
+        results.push(m);
+    }
+    await client.screenshot(path.join(REPO_ROOT, "tmp", "r0_fix3_studio_aligned.png"));
+
+    // Part 2: Upload raw un-normalized A-pose, run export, re-enter Studio -> verify transform_meta keeps overlay aligned!
+    const rawApose = path.join(REPO_ROOT, "tests", "fixtures", "fixture_canonical_apose.glb");
+    await client.uploadFile("#studio-upload-glb-input", rawApose);
+    for (let i = 0; i < 40; i++) {
+        const dots = await client.eval(`document.querySelectorAll('#skeleton-canvas-overlay circle').length`);
+        if (dots >= 15) break;
+        await delay(300);
+    }
+    const exportName = "Fix3_TransformSync";
+    const expDir = path.join(REPO_ROOT, "exports", exportName);
+    if (fs.existsSync(expDir)) fs.rmSync(expDir, { recursive: true, force: true });
+    await client.eval(`(() => {
+        const setCheck = (id, v) => { const e = document.getElementById(id); if (e && e.checked !== v) e.click(); };
+        setCheck('enable-skeleton-check', true);
+        setCheck('enable-animation-check', true);
+        const rigSel = document.getElementById('rig-type');
+        rigSel.value = 'humanoid'; rigSel.dispatchEvent(new Event('change'));
+        const ap = document.getElementById('studio-anim-preset');
+        if (ap) { ap.value = 'walk'; ap.dispatchEvent(new Event('change')); }
+        document.getElementById('rig-btn').click();
+    })()`);
+    await delay(400);
+    await client.eval(`(() => {
+        const inp = document.getElementById('export-model-name-input');
+        inp.value = ${JSON.stringify(exportName)};
+        inp.dispatchEvent(new Event('input'));
+        document.getElementById('export-name-confirm-btn').click();
+    })()`);
+    for (let i = 0; i < 180; i++) {
+        const st = await client.eval(`(() => ({
+            disabled: Boolean(document.getElementById('rig-btn')?.disabled),
+            mvSrc: document.getElementById('main-3d-viewer')?.src || '',
+        }))()`);
+        if (!st.disabled && st.mvSrc.includes('_animated.glb')) break;
+        await delay(800);
+    }
+    await delay(1000);
+    // Re-enter Skeleton Studio on the exported animated GLB -> must pause autoplay & preserve aligned bounds!
+    await client.eval(`(() => {
+        const chk = document.getElementById('skel-overlay-toggle-check');
+        if (chk && !chk.checked) chk.click();
+        document.getElementById('mode-tab-skeleton-studio').click();
+    })()`);
+    await delay(900);
+    const mPost = await measureStudioBoundsAlignment(client, "PostExport_Animated_Studio");
+    assert(mPost.hasAutoplay === false && mPost.paused === true && mPost.animationName === '',
+        `Post-export Studio did not pause autoplay/REST: ${JSON.stringify(mPost)}`);
+    assert(mPost.maxOutsideMm <= 2.0 && mPost.projDeltaPx <= 1.0 && mPost.skelTopPx < mPost.meshCtrPx,
+        `Post-export overlay misaligned: ${JSON.stringify(mPost)}`);
+    results.push(mPost);
+
+    console.log("FIX3_CHROME_E2E_OK", JSON.stringify(results, null, 2));
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const profile = path.join(os.tmpdir(), `falco3d_r0_${args.scenario}_${Date.now()}`);
@@ -512,6 +705,8 @@ async function main() {
             await runFix1KnightAuto(client);
         } else if (args.scenario === "fix2_auto_to_humanoid") {
             await runFix2AutoToHumanoid(client);
+        } else if (args.scenario === "fix3_editor_coords") {
+            await runFix3EditorCoords(client);
         } else {
             throw new Error(`Unknown scenario: ${args.scenario}`);
         }
