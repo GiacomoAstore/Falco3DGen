@@ -110,6 +110,180 @@ def detect_facing_direction_vertices(verts: np.ndarray) -> str:
     return detect_facing_direction_with_meta(verts)["facing_axis"]
 
 
+def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80) -> Dict[str, Any]:
+    """
+    Estimates horizontal yaw angle (rotation around Z) and builds the 4x4 affine matrix
+    mesh_raw_to_canonical for RigSpec / Studio / Blender / Unity (Phase G2a-2).
+
+    1. Slices trunk/pelvis height (0.28*H to 0.68*H) and cylindrical core (r <= 0.22*H)
+       which is strictly rotationally invariant under yaw around Z.
+    2. Computes 2D covariance on (X, Y) relative to trunk centroid.
+    3. Evaluates anisotropy ratio = lambda_1 / (lambda_2 + 1e-7).
+       If ratio < 1.15 -> radial symmetry guard (cylinder/prop/vase) -> no-op.
+    4. Evaluates principal coronal axis angle phi; wraps to [-pi/2, pi/2].
+       If |yaw| < 2.0 deg -> no-op.
+    5. Re-runs facing detection on yaw-normalized vertices to decide if 180 deg flip is needed.
+    6. Builds 4x4 matrix M = Scale(s) @ RotZ(total_rot) @ Translation(-center_x, -center_y, -min_z).
+    """
+    if verts is None or len(verts) < 12:
+        eye = np.eye(4, dtype=np.float64).tolist()
+        return {
+            "yaw_deg": 0.0,
+            "yaw_correction_deg": 0.0,
+            "yaw_confidence": 0.0,
+            "is_radial_symmetry": True,
+            "yaw_noop": True,
+            "facing_axis": "-Y",
+            "facing_flipped_180": False,
+            "facing_meta": {
+                "facing_axis": "-Y",
+                "facing_confidence": 0.0,
+                "facing_source": "default_fallback",
+                "facing_low_confidence": True,
+                "facing_warning": "Pochi vertici: default -Y."
+            },
+            "mesh_raw_to_canonical": eye,
+            "canonical_to_mesh_raw": eye,
+            "transform_meta": {
+                "center_x": 0.0,
+                "center_y": 0.0,
+                "min_z": 0.0,
+                "scale": 1.0,
+                "target_height": float(target_height),
+                "facing_flipped_180": False,
+                "yaw_deg": 0.0,
+                "yaw_correction_deg": 0.0,
+                "mesh_raw_to_canonical": eye,
+            }
+        }
+
+    verts = np.asarray(verts, dtype=np.float64)
+    z_min = float(verts[:, 2].min())
+    z_max = float(verts[:, 2].max())
+    h = max(z_max - z_min, 1e-4)
+    z_rel = verts[:, 2] - z_min
+
+    # Height slice of trunk/pelvis (0.28*H to 0.68*H) - Z is unaffected by yaw around Z
+    core_z_mask = (z_rel >= 0.28 * h) & (z_rel <= 0.68 * h)
+    if np.sum(core_z_mask) < 20:
+        core_z_mask = (z_rel >= 0.20 * h) & (z_rel <= 0.75 * h)
+    
+    pts_z = verts[core_z_mask]
+    if len(pts_z) < 12:
+        pts_z = verts
+    centroid_xy = np.mean(pts_z[:, :2], axis=0)
+
+    # Rotationally invariant cylindrical radius (r <= 0.22*H) to exclude outstretched arms
+    r_xy = np.sqrt((pts_z[:, 0] - centroid_xy[0])**2 + (pts_z[:, 1] - centroid_xy[1])**2)
+    core_mask = r_xy <= 0.22 * h
+    if np.sum(core_mask) < 20:
+        core_pts = pts_z[:, :2]
+    else:
+        core_pts = pts_z[core_mask, :2]
+
+    center_2d = np.mean(core_pts, axis=0)
+    centered = core_pts - center_2d
+    cov = (centered.T @ centered) / max(len(centered), 1)
+
+    evals, evecs = np.linalg.eigh(cov)
+    idx = np.argsort(evals)[::-1]
+    evals = evals[idx]
+    evecs = evecs[:, idx]
+
+    lambda1, lambda2 = float(evals[0]), float(evals[1])
+    ratio = lambda1 / max(lambda2, 1e-7)
+
+    # Radial symmetry guard (cylinder, sphere, radial prop)
+    if ratio < 1.15:
+        is_radial = True
+        yaw_deg = 0.0
+        yaw_conf = 0.0
+        yaw_noop = True
+    else:
+        is_radial = False
+        v_major = evecs[:, 0]
+        # In humanoid bipeds, coronal axis (shoulder-to-shoulder / hip-to-hip) is major axis
+        phi = float(np.arctan2(v_major[1], v_major[0]))
+
+        ang = phi
+        while ang > 0.5 * np.pi:
+            ang -= np.pi
+        while ang <= -0.5 * np.pi:
+            ang += np.pi
+
+        yaw_deg_candidate = float(np.degrees(ang))
+        if abs(yaw_deg_candidate) < 2.0:
+            yaw_deg = 0.0
+            yaw_noop = True
+            yaw_conf = 1.0
+        else:
+            yaw_deg = round(yaw_deg_candidate, 2)
+            yaw_noop = False
+            yaw_conf = min(round((ratio - 1.0) / 0.5, 3), 1.0)
+
+    # Rotate vertices around centroid_xy by -yaw_deg to inspect facing direction
+    yaw_rot_rad = np.radians(-yaw_deg)
+    cos_y, sin_y = np.cos(yaw_rot_rad), np.sin(yaw_rot_rad)
+    v_yaw = verts.copy()
+    dx = v_yaw[:, 0] - centroid_xy[0]
+    dy = v_yaw[:, 1] - centroid_xy[1]
+    v_yaw[:, 0] = centroid_xy[0] + cos_y * dx - sin_y * dy
+    v_yaw[:, 1] = centroid_xy[1] + sin_y * dx + cos_y * dy
+
+    # Facing detection post-yaw (Phase G2a-2: re-evaluated AFTER yaw normalization)
+    facing_meta = detect_facing_direction_with_meta(v_yaw)
+    facing_axis = facing_meta.get("facing_axis", "-Y")
+    facing_flipped_180 = (facing_axis == "+Y")
+
+    total_rot_deg = -yaw_deg + (180.0 if facing_flipped_180 else 0.0)
+    total_rot_rad = np.radians(total_rot_deg)
+
+    # Build 4x4 mesh_raw_to_canonical transformation matrix
+    T1 = np.eye(4, dtype=np.float64)
+    T1[0, 3] = -centroid_xy[0]
+    T1[1, 3] = -centroid_xy[1]
+    T1[2, 3] = -z_min
+
+    R = np.eye(4, dtype=np.float64)
+    c_tot, s_tot = np.cos(total_rot_rad), np.sin(total_rot_rad)
+    R[0, 0] = c_tot; R[0, 1] = -s_tot
+    R[1, 0] = s_tot; R[1, 1] = c_tot
+
+    scale_fac = target_height / h
+    S = np.eye(4, dtype=np.float64)
+    S[0, 0] = scale_fac; S[1, 1] = scale_fac; S[2, 2] = scale_fac
+
+    M = S @ R @ T1
+    M_inv = np.linalg.inv(M)
+
+    matrix_list = M.tolist()
+    matrix_inv_list = M_inv.tolist()
+
+    return {
+        "yaw_deg": float(yaw_deg),
+        "yaw_correction_deg": float(-yaw_deg),
+        "yaw_confidence": float(yaw_conf),
+        "is_radial_symmetry": bool(is_radial),
+        "yaw_noop": bool(yaw_noop),
+        "facing_axis": facing_axis,
+        "facing_flipped_180": bool(facing_flipped_180),
+        "facing_meta": facing_meta,
+        "mesh_raw_to_canonical": matrix_list,
+        "canonical_to_mesh_raw": matrix_inv_list,
+        "transform_meta": {
+            "center_x": float(centroid_xy[0]),
+            "center_y": float(centroid_xy[1]),
+            "min_z": float(z_min),
+            "scale": float(scale_fac),
+            "target_height": float(target_height),
+            "facing_flipped_180": bool(facing_flipped_180),
+            "yaw_deg": float(yaw_deg),
+            "yaw_correction_deg": float(-yaw_deg),
+            "mesh_raw_to_canonical": matrix_list,
+        }
+    }
+
+
 def resolve_up_axis_rotation(
     mesh: trimesh.Trimesh,
     assume_gltf_yup: Optional[bool] = None,
@@ -204,7 +378,12 @@ class CurveSkeletonExtractor:
                 -verts_for_facing[:, 2],
                 verts_for_facing[:, 1],
             ])
-        facing_meta = detect_facing_direction_with_meta(verts_for_facing)
+
+        # Phase G2a-2: estimate yaw and build mesh_raw_to_canonical matrix.
+        # This re-runs facing detection AFTER yaw normalization for accuracy on rotated meshes.
+        yaw_result = estimate_mesh_yaw_and_matrix(verts_for_facing)
+        # Use the post-yaw facing meta (more accurate than pre-yaw detection)
+        facing_meta = yaw_result["facing_meta"]
         facing_axis = facing_meta["facing_axis"]
 
         bounds = mesh_work.bounds
@@ -379,4 +558,12 @@ class CurveSkeletonExtractor:
             "facing_source": facing_meta["facing_source"],
             "facing_low_confidence": facing_meta["facing_low_confidence"],
             "facing_warning": facing_meta["facing_warning"],
+            # Phase G2a-2: yaw normalization fields
+            "yaw_deg": yaw_result["yaw_deg"],
+            "yaw_correction_deg": yaw_result["yaw_correction_deg"],
+            "yaw_confidence": yaw_result["yaw_confidence"],
+            "is_radial_symmetry": yaw_result["is_radial_symmetry"],
+            "yaw_noop": yaw_result["yaw_noop"],
+            "mesh_raw_to_canonical": yaw_result["mesh_raw_to_canonical"],
+            "canonical_to_mesh_raw": yaw_result["canonical_to_mesh_raw"],
         }

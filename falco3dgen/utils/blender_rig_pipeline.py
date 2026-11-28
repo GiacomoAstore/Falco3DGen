@@ -76,6 +76,7 @@ def parse_args():
     parser.add_argument("--include_fingers", action="store_true", default=False, help="Add non-destructive 30-bone Mecanim finger rig for humanoid models")
     parser.add_argument("--include_face_rig", action="store_true", default=False, help="Add Jaw, LeftEye, RightEye bones and facial blendshapes for humanoid models")
     parser.add_argument("--flip_facing", action="store_true", default=False, help="Manually flip automatic 180-deg Z facing detection")
+    parser.add_argument("--yaw_correction_deg", type=float, default=None, help="Yaw correction angle in degrees (Phase G2a-2). Applied as Z rotation before facing detection.")
     return parser.parse_args(argv)
 
 
@@ -468,7 +469,7 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
             nt.links.new(res_out, bsdf.inputs["Base Color"])
 
 
-def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False):
+def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None):
     if not os.path.isfile(input_glb):
         raise FileNotFoundError(f"Input GLB not found: {input_glb}")
 
@@ -524,7 +525,17 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     mesh_obj.data.transform(Matrix.Scale(scale, 4) @ Matrix.Translation(offset))
     mesh_obj.data.update()
 
-    # Detect facing direction (+Y vs -Y) in normalized Z-up Blender space.
+    # Phase G2a-2: apply yaw correction BEFORE facing detection.
+    # yaw_correction_deg comes from estimate_mesh_yaw_and_matrix() in curve_skeleton.py,
+    # passed through engine.py -> rig_and_animate.py -> Blender CLI --yaw_correction_deg.
+    yaw_applied_deg = 0.0
+    if yaw_correction_deg is not None and abs(yaw_correction_deg) >= 2.0:
+        yaw_applied_deg = float(yaw_correction_deg)
+        mesh_obj.data.transform(Matrix.Rotation(math.radians(yaw_applied_deg), 4, "Z"))
+        mesh_obj.data.update()
+        print(f"[Blender Rig] Applied yaw correction {yaw_applied_deg:.2f} deg around Z (Phase G2a-2).")
+
+    # Detect facing direction (+Y vs -Y) in normalized Z-up Blender space (post-yaw).
     # Canonical Falco3DGen Blender space requires facing -Y (so Unity FBX axis_forward=-Z -> +Z forward).
     raw_coords = np.empty(len(verts) * 3, dtype=np.float64)
     verts.foreach_get("co", raw_coords)
@@ -568,6 +579,8 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
             "scale": scale,
             "target_height": target_height,
             "facing_flipped_180": facing_flipped_180,
+            "yaw_deg": -yaw_applied_deg if abs(yaw_applied_deg) >= 2.0 else 0.0,
+            "yaw_correction_deg": yaw_applied_deg,
         },
     }
     return mesh_obj, bounds
@@ -3286,6 +3299,7 @@ def main():
         args.input_glb,
         target_height=target_height,
         flip_facing=bool(getattr(args, "flip_facing", False)),
+        yaw_correction_deg=getattr(args, "yaw_correction_deg", None),
     )
 
     joints_dict = None

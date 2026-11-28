@@ -181,7 +181,14 @@ class RiggingEngineV2:
             "memory_mb": round(max(0.0, mem_end - mem_start), 2),
             "bounds": skeleton_data["bounds"],
             "height": skeleton_data["height"],
-            "rotated_y_to_z": skeleton_data.get("rotated_y_to_z", False)
+            "rotated_y_to_z": skeleton_data.get("rotated_y_to_z", False),
+            # Phase G2a-2: yaw normalization fields
+            "yaw_deg": skeleton_data.get("yaw_deg", 0.0),
+            "yaw_correction_deg": skeleton_data.get("yaw_correction_deg", 0.0),
+            "yaw_confidence": skeleton_data.get("yaw_confidence", 0.0),
+            "yaw_noop": skeleton_data.get("yaw_noop", True),
+            "is_radial_symmetry": skeleton_data.get("is_radial_symmetry", False),
+            "mesh_raw_to_canonical": skeleton_data.get("mesh_raw_to_canonical"),
         }
 
 def estimate_humanoid_joints(mesh_or_path: Union[str, trimesh.Trimesh], config: RiggingV2Config = None) -> Dict[str, Any]:

@@ -5,6 +5,28 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - G2a-2: Normalizzazione Yaw e Matrice mesh_raw_to_canonical - 2026-11-28
+### Aggiunto
+- **Normalizzazione Yaw (`estimate_mesh_yaw_and_matrix()` in `falco3dgen/rigging/curve_skeleton.py`)**:
+  - Stima angolo yaw orizzontale (rotazione attorno a Z) tramite PCA 2D sul core cilindrico del tronco (0.28–0.68 H, raggio ≤ 0.22 H centroide-relativo, rotationally invariant).
+  - Guardia simmetria radiale: se rapporto anisotropia < 1.15, nessuna correzione yaw (cilindri, sfere, prop radiali).
+  - Dead zone 2°: se |yaw| < 2.0°, nessuna correzione (evita rumore su mesh già allineate).
+  - Ri-esecuzione del rilevamento fronte (`detect_facing_direction_with_meta`) DOPO la normalizzazione yaw per accuratezza su mesh ruotate.
+  - Costruzione matrice 4×4 `mesh_raw_to_canonical` = Scale(s) @ RotZ(total_rot) @ Translate(-cx, -cy, -zmin) con inversa `canonical_to_mesh_raw`.
+- **Propagazione nella pipeline**:
+  - `CurveSkeletonExtractor.extract()` include `yaw_deg`, `yaw_correction_deg`, `yaw_confidence`, `is_radial_symmetry`, `yaw_noop`, `mesh_raw_to_canonical`, `canonical_to_mesh_raw` nel dizionario di ritorno.
+  - `RiggingEngineV2.process_mesh()` propaga tutti i campi yaw nel risultato.
+  - `rig_and_animate.py` estrae `yaw_correction_deg` dal risultato engine e lo passa come argomento CLI `--yaw_correction_deg` a Blender.
+  - `blender_rig_pipeline.py` applica la correzione yaw come rotazione Z PRIMA del rilevamento fronte, registra `yaw_deg` e `yaw_correction_deg` in `transform_meta`.
+- **Test unitari (`tests/test_phase_g2a2_yaw_normalization.py`)**: 12 test (3 classi): recupero yaw su T-pose sintetica a 0°/±15°/±35°/±45°/±60° (errore < 2.5°), guardia radiale su cilindro, invertibilità matrice (< 1e-10), stabilità facing post-yaw, fallback su pochi vertici, completezza chiavi output, propagazione in `extract()`.
+### Modificato
+- `falco3dgen/rigging/curve_skeleton.py`: aggiunta funzione `estimate_mesh_yaw_and_matrix()` (~170 righe); `extract()` ora chiama yaw estimation e include i campi nel risultato.
+- `falco3dgen/rigging/engine.py`: propagati 6 campi yaw nel dizionario di ritorno di `process_mesh()`.
+- `falco3dgen/utils/rig_and_animate.py`: estratto `yaw_correction_deg` da `engine_res`, passato via CLI `--yaw_correction_deg`, registrato in manifest.
+- `falco3dgen/utils/blender_rig_pipeline.py`: aggiunto argomento `--yaw_correction_deg`, applicazione rotazione yaw in `import_and_prepare_mesh()` prima del facing detection, campi yaw in `transform_meta`.
+
+---
+
 ## [Unreleased] - Migrazione Namespace pixal3d → falco3dgen - 2026-11-28
 ### Modificato
 - **Migrazione Namespace (`pixal3d/` → `falco3dgen/`)**: Rinominato il package principale da `pixal3d/` a `falco3dgen/`. I commit `c3eaed9` e `b34c226` accorpano la rinomina del package e l'aggiornamento di import su pipeline, data_toolkit e suite di test, assieme all'aggiunta delle specifiche standard in `docs/standard_animation/`. Nessuna modifica algoritmica a rigging, stima giunti o template è stata introdotta in questi commit.
