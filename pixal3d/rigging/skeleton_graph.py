@@ -144,8 +144,18 @@ class SkeletonGraph:
     coordinate_space: str = "blender_z_up"
     warnings: List[str] = field(default_factory=list)
     schema_version: str = SCHEMA_VERSION
+    provenance: Dict[str, Any] = field(default_factory=dict)
     _undo_stack: List[str] = field(default_factory=list, repr=False, compare=False)
     _redo_stack: List[str] = field(default_factory=list, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        inferred_origin = "edited" if self.joints_origin in ("manuale", "auto+corretto") else "auto"
+        prov = dict(self.provenance or {})
+        prov.setdefault("origin", inferred_origin)
+        prov.setdefault("template", self.template_type)
+        prov.setdefault("rig_mode_at_propose", self.rig_type)
+        prov.setdefault("source_glb", None)
+        self.provenance = prov
 
     def _snapshot(self) -> str:
         import json
@@ -155,6 +165,7 @@ class SkeletonGraph:
             "joints_origin": self.joints_origin,
             "fallback_reason": self.fallback_reason,
             "warnings": list(self.warnings),
+            "provenance": dict(self.provenance),
             "bones": [b.to_dict() for b in self.bones],
         })
 
@@ -166,6 +177,8 @@ class SkeletonGraph:
         self.joints_origin = state["joints_origin"]
         self.fallback_reason = state["fallback_reason"]
         self.warnings = list(state.get("warnings", []))
+        if isinstance(state.get("provenance"), dict):
+            self.provenance = dict(state["provenance"])
         self.bones = [BoneNode.from_dict(b) for b in state["bones"]]
 
     def push_undo(self) -> None:
@@ -205,6 +218,9 @@ class SkeletonGraph:
     def _mark_modified(self) -> None:
         if self.joints_origin == "auto":
             self.joints_origin = "auto+corretto"
+        prov = dict(self.provenance or {})
+        prov["origin"] = "edited"
+        self.provenance = prov
 
     def _check_mecanim_integrity_or_downgrade(self, removed_or_renamed: str) -> None:
         if self.rig_type == "humanoid" and removed_or_renamed in MECANIM_REQUIRED_SET:
@@ -601,6 +617,11 @@ class SkeletonGraph:
         return {b.name: list(b.head) for b in self.bones}
 
     def to_dict(self) -> Dict[str, Any]:
+        prov = dict(self.provenance or {})
+        prov.setdefault("origin", "edited" if self.joints_origin in ("manuale", "auto+corretto") else "auto")
+        prov.setdefault("template", self.template_type)
+        prov.setdefault("rig_mode_at_propose", self.rig_type)
+        prov.setdefault("source_glb", None)
         return {
             "schema_version": self.schema_version,
             "rig_type": self.rig_type,
@@ -612,6 +633,7 @@ class SkeletonGraph:
             "facing_axis": self.facing_axis,
             "coordinate_space": self.coordinate_space,
             "warnings": list(self.warnings),
+            "provenance": prov,
             "bones": [b.to_dict() for b in self.bones],
         }
 
@@ -631,6 +653,7 @@ class SkeletonGraph:
                 coordinate_space=str(data.get("coordinate_space", "blender_z_up")),
                 warnings=list(data.get("warnings", [])),
                 schema_version=str(data.get("schema_version", SCHEMA_VERSION)),
+                provenance=dict(data.get("provenance") or {}),
             )
         # Legacy v1 {"joints": {name: [x,y,z]}} fallback
         joints_map = data.get("joints", data)

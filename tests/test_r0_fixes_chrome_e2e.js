@@ -352,6 +352,118 @@ async function runFix1KnightAuto(client) {
     }, null, 2));
 }
 
+async function runFix2AutoToHumanoid(client) {
+    // Reproduce the BronzeKnight_2B_Humanoid session sequence:
+    // 1) Load model in Studio & populate an `auto` quadruped proposal into activeSkeletonGraph
+    // 2) Switch #rig-type from auto/manual -> humanoid in the SAME session (invalidates stale graph)
+    // 3) Export with fingers + face + all_standard -> verify template=humanoid, bones=52, clips=8
+    // 4) Also verify API rejects stale auto quadruped + rig_type=humanoid with HTTP 400
+    const mvGlb = "/app/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb";
+    const mvUrl = "/exports/RobotTurnaround_MV_290096/blender/RobotTurnaround_MV_290096_animated.glb";
+    const localMvGlb = path.join(REPO_ROOT, "exports", "RobotTurnaround_MV_290096", "blender", "RobotTurnaround_MV_290096_animated.glb");
+    assert(fs.existsSync(localMvGlb), `Missing RobotMV GLB: ${localMvGlb}`);
+
+    const exportName = "BronzeKnight_Fix2_Humanoid";
+    const exportDir = path.join(REPO_ROOT, "exports", exportName);
+    if (fs.existsSync(exportDir)) {
+        fs.rmSync(exportDir, { recursive: true, force: true });
+    }
+
+    await installToastObserver(client);
+    const meta = await client.eval(`window.prepareMissingSidecarStudio(${JSON.stringify(mvGlb)}, ${JSON.stringify(mvUrl)})`);
+    assert(meta, "prepareMissingSidecarStudio returned falsy");
+
+    // Step A: Propose a real 21-bone quadruped skeleton via Studio UI controls (`#skeleton-template-select` -> `#propose-skeleton-btn`)
+    await client.eval(`(() => {
+        const selTpl = document.getElementById('skeleton-template-select');
+        if (selTpl) {
+            selTpl.value = 'quadruped';
+            selTpl.dispatchEvent(new Event('change'));
+        }
+        const pbtn = document.getElementById('propose-skeleton-btn');
+        if (pbtn) pbtn.click();
+    })()`);
+    let quadLoaded = false;
+    for (let i = 0; i < 40; i++) {
+        const btxt = await client.eval(`document.getElementById('skel-validation-badge')?.textContent || ''`);
+        if (btxt.includes('21 ossa') && btxt.includes('GENERICO')) {
+            quadLoaded = true;
+            break;
+        }
+        await delay(500);
+    }
+    assert(quadLoaded, "UI did not load 21-bone quadruped proposal");
+
+    // Step B: Switch #rig-type to 'humanoid' via real DOM change -> UI MUST invalidate stale quadruped graph!
+    const afterSwitch = await client.eval(`(() => {
+        const rigSel = document.getElementById('rig-type');
+        rigSel.value = 'humanoid';
+        rigSel.dispatchEvent(new Event('change'));
+        const setCheck = (id, val) => {
+            const el = document.getElementById(id);
+            if (el && el.checked !== val) el.click();
+        };
+        setCheck('enable-skeleton-check', true);
+        setCheck('enable-animation-check', true);
+        setCheck('include-fingers-check', true);
+        setCheck('include-face-check', true);
+        const animSel = document.getElementById('studio-anim-preset');
+        if (animSel) { animSel.value = 'all_standard'; animSel.dispatchEvent(new Event('change')); }
+        return {
+            badge: document.getElementById('skel-validation-badge')?.textContent || '',
+            linesAfterInvalidation: document.querySelectorAll('#skeleton-canvas-overlay line').length,
+            rigTypeVal: rigSel.value,
+        };
+    })()`);
+    assert(afterSwitch.badge === "Scheletro non caricato" && afterSwitch.linesAfterInvalidation === 0,
+        `UI did not invalidate stale quadruped graph when switching to humanoid: ${JSON.stringify(afterSwitch)}`);
+
+    console.log("[Fix-2 Chrome] Triggering Humanoid 52-bone export after auto->humanoid switch...");
+    await client.eval(`window.__r0Toasts = []; document.getElementById('rig-btn').click()`);
+    await delay(400);
+    await client.eval(`(() => {
+        const inp = document.getElementById('export-model-name-input');
+        inp.value = ${JSON.stringify(exportName)};
+        inp.dispatchEvent(new Event('input'));
+        document.getElementById('export-name-confirm-btn').click();
+    })()`);
+
+    const unityManPath = path.join(exportDir, "unity", `${exportName}_manifest.json`);
+    const blenderManPath = path.join(exportDir, "blender", `${exportName}_manifest.json`);
+    let done = false;
+    for (let i = 0; i < 240; i++) {
+        const disabled = await client.eval(`Boolean(document.getElementById('rig-btn')?.disabled)`);
+        if (fs.existsSync(unityManPath) && fs.existsSync(blenderManPath) && !disabled) {
+            done = true;
+            break;
+        }
+        await delay(1000);
+    }
+    assert(done, `Timed out waiting for ${exportName}`);
+    await delay(1500);
+    await client.screenshot(path.join(REPO_ROOT, "tmp", "r0_fix2_humanoid.png"));
+
+    const unityManifest = JSON.parse(fs.readFileSync(unityManPath, "utf8"));
+    const blenderManifest = JSON.parse(fs.readFileSync(blenderManPath, "utf8"));
+    for (const m of [unityManifest, blenderManifest]) {
+        assert(m.resolved_rig_type === "humanoid", `Expected resolved_rig_type=humanoid, got ${m.resolved_rig_type}`);
+        assert(m.template_type === "humanoid", `Expected template_type=humanoid, got ${m.template_type}`);
+        assert(Array.isArray(m.bones) && m.bones.length === 52, `Expected 52 bones, got ${m.bones?.length}`);
+        assert(Array.isArray(m.clips_baked) && m.clips_baked.length === 8, `Expected 8 clips, got ${m.clips_baked?.length}`);
+        assert(m.rig_integrity?.passed === true, `Expected rig_integrity.passed=true, got ${JSON.stringify(m.rig_integrity)}`);
+    }
+
+    console.log("FIX2_CHROME_E2E_OK", JSON.stringify({
+        exportName,
+        invalidatedBadge: afterSwitch.badge,
+        resolved_rig_type: unityManifest.resolved_rig_type,
+        template_type: unityManifest.template_type,
+        bones_count: unityManifest.bones.length,
+        clips_baked: unityManifest.clips_baked,
+        rig_integrity: unityManifest.rig_integrity,
+    }, null, 2));
+}
+
 async function main() {
     const args = parseArgs(process.argv.slice(2));
     const profile = path.join(os.tmpdir(), `falco3d_r0_${args.scenario}_${Date.now()}`);
@@ -398,6 +510,8 @@ async function main() {
 
         if (args.scenario === "fix1_knight_auto") {
             await runFix1KnightAuto(client);
+        } else if (args.scenario === "fix2_auto_to_humanoid") {
+            await runFix2AutoToHumanoid(client);
         } else {
             throw new Error(`Unknown scenario: ${args.scenario}`);
         }

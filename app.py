@@ -1328,6 +1328,7 @@ async def api_rig_animate_export(request: Request):
         "quality_gate_passed": manifest_data.get("quality_gate_passed", True),
         "rig_integrity": manifest_data.get("rig_integrity"),
         "fallback_reason": manifest_data.get("fallback_reason"),
+        "graph_override": manifest_data.get("graph_override"),
         "joints_graph": res.get("joints_graph"),
     })
 

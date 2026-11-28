@@ -111,6 +111,12 @@ class RiggingEngineV2:
                 joints_origin="auto",
                 confidence=confidence_score,
             )
+            graph.provenance = {
+                "origin": "auto",
+                "template": "prop",
+                "rig_mode_at_propose": "auto",
+                "source_glb": skeleton_data.get("filename"),
+            }
         else:
             graph = from_humanoid_joints_dict(
                 clamped_data["joints"],
@@ -125,6 +131,12 @@ class RiggingEngineV2:
             )
             graph.template_type = suggested_template
             graph.coordinate_space = "blender_z_up" if skeleton_data.get("rotated_y_to_z") else "trimesh_unrotated"
+            graph.provenance = {
+                "origin": "auto",
+                "template": suggested_template,
+                "rig_mode_at_propose": "auto",
+                "source_glb": skeleton_data.get("filename"),
+            }
 
         t1 = time.perf_counter()
         mem_end = process.memory_info().rss / (1024 * 1024)

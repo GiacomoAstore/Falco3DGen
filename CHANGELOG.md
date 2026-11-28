@@ -5,6 +5,19 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - R0 Fix-2: Provenance Grafo Scheletro, Invalidazione Stato Stale & Guardia Conflitti `400` - 2026-11-28
+### Aggiunto & Corretto
+- **Provenance in `SkeletonGraph` (`pixal3d/rigging/skeleton_graph.py`, `engine.py`, `skeleton_templates.py`)**: Aggiunto il campo `provenance` (`origin: "auto" | "edited"`, `template`, `rig_mode_at_propose`, `source_glb`) con passaggio automatico a `"edited"` in `_mark_modified()` e ripristino negli snapshot Undo/Redo.
+- **Invalidazione Frontend & Guardia Conflitti Backend (`index.html`, `pixal3d/utils/rig_and_animate.py`, `app.py`)**:
+  - `syncRigModeUI()` invalida `activeSkeletonGraph` su cambio verso modalità incompatibile (`auto -> humanoid` nella stessa sessione riproduce correttamente il percorso Mecanim a 52 ossa senza trascinare grafi `quadruped` stale).
+  - `/api/rig_animate_export` restituisce HTTP `400` esplicito su conflitto tra `rig_type` esplicito e grafo `origin="auto"`, mentre per grafi `origin="edited"` dall'utente registra `graph_override` esplicito nei manifest `{unity,blender}`, nei warning e nei toast UI (Regola 8).
+- **Test & Verifiche (`tests/test_r0_fix2_graph_provenance.py`, `tests/test_r0_fixes_chrome_e2e.js`)**:
+  - `7/7 OK` in Docker (`test_r0_fix2_graph_provenance` `3/3` + `test_phase4_skeleton_editor` `4/4`).
+  - Chrome Web UI E2E (`BronzeKnight_Fix2_Humanoid`, `0` errori console) -> `template_type="humanoid"`, `52` ossa, `8` clip, `rig_integrity.passed=true`.
+  - Unity 6 `6000.5.4f1` URP: **`OK` (`mapped=52, clips=8, ForearmTwist=5.25°, HandDownUp=0.05°, avatarHuman=true`)**.
+
+---
+
 ## [Unreleased] - R0 Fix-1: Router Sagittale, Fusione Suole & Criterio Strutturale Fusti - 2026-11-28
 ### Aggiunto & Corretto
 - **Piano Approvato Fase R (`docs/plans/phase-r-rig-animation-studio.md`)**: Documentati architettura RigSpec/worker Blender/viewport Three.js (`R1a/R1b/R1c` + fetta verticale sottile), controlli di parità FK/IK, analisi capacità clip sintetiche `R3a`, sicurezza endpoint e piano a fette con cancelli visivi.

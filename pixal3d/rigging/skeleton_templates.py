@@ -6,6 +6,7 @@ using CurveSkeletonExtractor + SDFClamper for non-humanoids and fallback cases.
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import trimesh
@@ -449,6 +450,12 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
                     b.tail = gltf_yup_to_blender_zup(b.tail)
                 graph.coordinate_space = "blender_z_up"
             graph.template_type = "humanoid"
+            graph.provenance = {
+                "origin": "auto",
+                "template": "humanoid",
+                "rig_mode_at_propose": str(template_type or "auto"),
+                "source_glb": os.path.basename(glb_path),
+            }
             validation = graph.validate(mesh=mesh_zup)
             return {
                 "rig_type": graph.rig_type,
@@ -473,6 +480,12 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
             facing_axis=facing_axis,
         )
         graph.coordinate_space = "blender_z_up"
+        graph.provenance = {
+            "origin": "auto",
+            "template": "prop",
+            "rig_mode_at_propose": str(template_type or "auto"),
+            "source_glb": os.path.basename(glb_path),
+        }
         return {
             "rig_type": "prop",
             "template_type": "prop",
@@ -512,6 +525,12 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
         )
         graph.coordinate_space = "blender_z_up"
         graph.template_type = "humanoid"
+        graph.provenance = {
+            "origin": "auto",
+            "template": "humanoid",
+            "rig_mode_at_propose": str(template_type or "humanoid"),
+            "source_glb": os.path.basename(glb_path),
+        }
         validation = graph.validate(mesh=mesh_zup)
         return {
             "rig_type": "humanoid",
@@ -563,6 +582,12 @@ def propose_skeleton_for_mesh(glb_path: str, template_type: str = "auto") -> Dic
         fallback_reason=fallback_reason or default_fb,
         facing_axis=facing_axis,
         coordinate_space="blender_z_up",
+        provenance={
+            "origin": "auto",
+            "template": resolved_template,
+            "rig_mode_at_propose": str(template_type or "auto"),
+            "source_glb": os.path.basename(glb_path),
+        },
     )
     validation = graph.validate(mesh=mesh_zup)
     return {

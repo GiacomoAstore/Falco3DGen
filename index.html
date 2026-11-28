@@ -2874,11 +2874,26 @@
                 };
             }
 
-            window.syncRigModeUI = (mode) => {
+            window.syncRigModeUI = (mode, opts = {}) => {
                 const validMode = ['auto', 'humanoid', 'manual', 'prop', 'prop_mechanical'].includes(mode) ? mode : 'auto';
                 if (rigTypeEl) rigTypeEl.value = validMode;
                 if (sidebarRigModeEl) sidebarRigModeEl.value = validMode;
                 if (forceHumEl) forceHumEl.checked = (validMode === 'humanoid');
+
+                if (!opts?.preserveGraph && activeSkeletonGraph) {
+                    const gRig = (activeSkeletonGraph.rig_type || '').toLowerCase();
+                    const gTpl = (activeSkeletonGraph.template_type || '').toLowerCase();
+                    const gProposeMode = (activeSkeletonGraph.provenance?.rig_mode_at_propose || '').toLowerCase();
+                    const compatible =
+                        (validMode === 'humanoid' && gRig === 'humanoid' && gTpl === 'humanoid') ||
+                        (validMode === 'prop' && gRig === 'prop') ||
+                        (validMode === 'prop_mechanical' && gTpl === 'mechanical_prop') ||
+                        (validMode === 'manual' && gRig === 'generic' && gTpl !== 'mechanical_prop') ||
+                        (validMode === 'auto' && gProposeMode === 'auto');
+                    if (!compatible && typeof invalidateActiveSkeletonGraph === 'function') {
+                        invalidateActiveSkeletonGraph(`Modalità cambiata a '${validMode}'`);
+                    }
+                }
                 if (validMode === 'prop') {
                     if (humHintEl) {
                         humHintEl.innerHTML = "○ <strong>Prop / Oggetto Rigido</strong>: Nessuno scheletro deformante, pivot calibrato alla base per Unity e Blender.";
@@ -3300,6 +3315,33 @@
         let studioEditorOpen = false;
         let draggingBoneJoint = null;
         let proposeSeq = 0;
+
+        function invalidateActiveSkeletonGraph(reasonText = '') {
+            const hadGraph = Boolean(activeSkeletonGraph);
+            activeSkeletonGraph = null;
+            activeSkeletonHistory = { undo: [], redo: [] };
+            selectedBoneName = null;
+            const skelSvg = document.getElementById('skeleton-canvas-overlay');
+            if (skelSvg) skelSvg.innerHTML = '';
+            const badgeEl = document.getElementById('skel-validation-badge');
+            if (badgeEl) {
+                badgeEl.className = 'skel-badge';
+                badgeEl.textContent = 'Scheletro non caricato';
+            }
+            const bannerEl = document.getElementById('skel-fallback-banner');
+            if (bannerEl) {
+                bannerEl.style.display = 'none';
+                bannerEl.textContent = '';
+            }
+            const undoBtn = document.getElementById('skel-undo-btn');
+            const redoBtn = document.getElementById('skel-redo-btn');
+            if (undoBtn) undoBtn.disabled = true;
+            if (redoBtn) redoBtn.disabled = true;
+            if (hadGraph && reasonText) {
+                console.info('[SkeletonGraph] Invalidated:', reasonText);
+            }
+        }
+        window.invalidateActiveSkeletonGraph = invalidateActiveSkeletonGraph;
 
         function setTopModeTab(tab) {
             const genTab = document.getElementById('mode-tab-generate');
@@ -4029,9 +4071,9 @@
                 const ovChk = document.getElementById('skel-overlay-toggle-check');
                 if (ovChk) ovChk.checked = true;
                 if (data.rig_type === 'generic') {
-                    window.syncRigModeUI(data.template_type === 'mechanical_prop' ? 'prop_mechanical' : 'manual');
+                    window.syncRigModeUI(data.template_type === 'mechanical_prop' ? 'prop_mechanical' : 'manual', { preserveGraph: true });
                 } else if (data.rig_type === 'humanoid') {
-                    window.syncRigModeUI('humanoid');
+                    window.syncRigModeUI('humanoid', { preserveGraph: true });
                 }
                 const tplSel = document.getElementById('skeleton-template-select');
                 if (tplSel && data.template_type && [...tplSel.options].some(o => o.value === data.template_type)) {
@@ -4076,9 +4118,9 @@
                 const newRigType = activeSkeletonGraph?.rig_type;
                 if (data.downgraded_to_generic || (prevRigType !== newRigType) || ['undo', 'redo', 'reset'].includes(action)) {
                     if (newRigType === 'humanoid') {
-                        window.syncRigModeUI('humanoid');
+                        window.syncRigModeUI('humanoid', { preserveGraph: true });
                     } else if (newRigType === 'generic') {
-                        window.syncRigModeUI(activeSkeletonGraph?.template_type === 'mechanical_prop' ? 'prop_mechanical' : 'manual');
+                        window.syncRigModeUI(activeSkeletonGraph?.template_type === 'mechanical_prop' ? 'prop_mechanical' : 'manual', { preserveGraph: true });
                     }
                 }
                 refreshSkeletonUI(data.validation, data.fallback_reason);
@@ -4462,6 +4504,13 @@
                 };
                 if (skelEnabled) {
                     if (activeSkeletonGraph) {
+                        const normPath = (p) => String(p || '').split(/[\\/]/).pop();
+                        const srcGlb = activeSkeletonGraph.provenance?.source_glb;
+                        if (srcGlb && extractedGlbPath && normPath(srcGlb) !== normPath(extractedGlbPath)) {
+                            invalidateActiveSkeletonGraph('Modello cambiato rispetto a provenance.source_glb');
+                        }
+                    }
+                    if (activeSkeletonGraph) {
                         bodyPayload.joints_graph = activeSkeletonGraph;
                         bodyPayload.joints_origin = activeSkeletonGraph.joints_origin || 'auto+corretto';
                         bodyPayload.template_type = activeSkeletonGraph.template_type || selectedTpl;
@@ -4523,6 +4572,9 @@
                 const rigInt = data.rig_integrity || data.manifest?.rig_integrity;
                 const manMeta = data.manifest || {};
                 const extraNotices = [];
+                if (manMeta.graph_override && manMeta.graph_override.applied) {
+                    extraNotices.push(manMeta.graph_override.reason || 'override grafo modificato applicato');
+                }
                 if (manMeta.rig_engine === 'legacy_bbox') {
                     extraNotices.push(manMeta.rig_engine_fallback_reason || 'riego su rigger legacy_bbox');
                 }

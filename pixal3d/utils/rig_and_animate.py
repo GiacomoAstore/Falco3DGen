@@ -178,6 +178,7 @@ def run_rig_and_animate(
     requires_skeleton_editor = False
     suggested_template = resolved_template
     graph_obj: Optional[SkeletonGraph] = None
+    graph_override_info: Optional[Dict[str, Any]] = None
     up_axis_val = "Y"
     orientation_source_val = None
     orientation_warning_val = None
@@ -192,17 +193,72 @@ def run_rig_and_animate(
         val_res = graph_obj.validate()
         if not val_res["valid"]:
             raise ValueError(f"Invalid skeleton graph: {'; '.join(val_res['errors'])}")
+
+        prov = dict(graph_obj.provenance or {})
+        eff_origin = str(prov.get("origin") or "").strip().lower()
+        if eff_origin not in ("auto", "edited"):
+            cand_orig = (joints_origin or graph_obj.joints_origin or "auto").strip().lower()
+            eff_origin = "edited" if cand_orig in ("manuale", "auto+corretto", "edited") else "auto"
+
+        graph_rig = (graph_obj.rig_type or "").strip().lower()
+        graph_tpl = (prov.get("template") or graph_obj.template_type or graph_rig or "").strip().lower()
+        bone_names = {b.name for b in graph_obj.bones}
+        has_mecanim = MECANIM_REQUIRED_SET.issubset(bone_names)
+
+        conflict_reason = None
+        if rig_type == "humanoid":
+            if graph_rig != "humanoid" or (graph_tpl and graph_tpl != "humanoid") or not has_mecanim:
+                conflict_reason = (
+                    f"Conflitto tra rig_type esplicito 'humanoid' e grafo scheletro "
+                    f"(rig_type='{graph_rig}', template='{graph_tpl or graph_rig}', ossa={len(graph_obj.bones)})."
+                )
+        elif rig_type == "prop":
+            if graph_rig != "prop" or (graph_tpl and graph_tpl != "prop"):
+                conflict_reason = (
+                    f"Conflitto tra rig_type esplicito 'prop' e grafo scheletro "
+                    f"(rig_type='{graph_rig}', template='{graph_tpl or graph_rig}')."
+                )
+        elif rig_type == "prop_mechanical":
+            if graph_tpl != "mechanical_prop":
+                conflict_reason = (
+                    f"Conflitto tra rig_type esplicito 'prop_mechanical' e grafo scheletro "
+                    f"(template='{graph_tpl or graph_rig}')."
+                )
+        elif rig_type in ("generic", "manual"):
+            req_tpl = (template_type or "").strip().lower()
+            if graph_rig == "prop" or (req_tpl and req_tpl != "auto" and graph_tpl and req_tpl != graph_tpl):
+                conflict_reason = (
+                    f"Conflitto tra rig_type='{rig_type}' (template='{req_tpl or 'generic'}') e grafo scheletro "
+                    f"(rig_type='{graph_rig}', template='{graph_tpl}')."
+                )
+
+        if conflict_reason:
+            if eff_origin != "edited":
+                raise ValueError(
+                    f"{conflict_reason} Il grafo ha provenance.origin='{eff_origin}': rigenerare/progettare uno scheletro compatibile invece di applicare uno stato stale."
+                )
+            graph_override_info = {
+                "applied": True,
+                "origin": eff_origin,
+                "requested_rig_type": rig_type,
+                "requested_template_type": template_type,
+                "effective_rig_type": graph_rig,
+                "effective_template": graph_obj.template_type,
+                "reason": f"{conflict_reason} Prevale il grafo modificato manualmente dall'utente.",
+            }
+
         resolved_rig_type = graph_obj.rig_type
         if resolved_rig_type == "humanoid":
-            bone_names = {b.name for b in graph_obj.bones}
-            if not MECANIM_REQUIRED_SET.issubset(bone_names):
+            if not has_mecanim:
                 resolved_rig_type = "generic"
                 graph_obj.rig_type = "generic"
                 fallback_reason = "Ossa Mecanim mancanti: esportato come scheletro Generic."
                 quality_gate_passed = False
         resolved_origin = joints_origin or graph_obj.joints_origin or "manuale"
-        resolved_template = template_type or graph_obj.template_type
-        if resolved_template == "mechanical_prop" or rig_type == "prop_mechanical":
+        resolved_template = graph_obj.template_type or template_type
+        if not conflict_reason and template_type and template_type not in ("auto", ""):
+            resolved_template = template_type
+        if resolved_template == "mechanical_prop" or (not conflict_reason and rig_type == "prop_mechanical"):
             asset_track = "prop_mechanical"
         elif resolved_rig_type == "prop":
             asset_track = "prop_static"
@@ -213,6 +269,10 @@ def run_rig_and_animate(
         confidence = float(graph_obj.confidence)
         if graph_obj.fallback_reason:
             fallback_reason = graph_obj.fallback_reason
+        if graph_override_info:
+            quality_gate_passed = bool(graph_obj.quality_gate_passed and resolved_rig_type == "humanoid")
+            ov_msg = graph_override_info["reason"]
+            fallback_reason = f"{fallback_reason}; {ov_msg}" if fallback_reason else ov_msg
         morphology_info = {
             "branch": "manual_graph",
             "policy": f"user_graph_{resolved_rig_type}",
@@ -223,6 +283,9 @@ def run_rig_and_animate(
             "quality_gate_passed": quality_gate_passed,
             "requires_skeleton_editor": False,
         }
+        if graph_override_info:
+            morphology_info["graph_override"] = graph_override_info
+            morphology_info["forced_override"] = True
     elif rig_type in ("none", "prop_static"):
         resolved_rig_type = "none"
         resolved_template = "none"
@@ -615,6 +678,8 @@ def run_rig_and_animate(
     manifest_data["fallback_reason"] = fallback_reason
     manifest_data["requires_skeleton_editor"] = bool(requires_skeleton_editor)
     manifest_data["alternatives"] = alternatives_val
+    if graph_override_info:
+        manifest_data["graph_override"] = graph_override_info
     manifest_data.setdefault("rig_engine", "none" if resolved_rig_type == "none" else ("prop" if resolved_rig_type == "prop" else "v2"))
     manifest_data.setdefault("rig_engine_fallback_reason", None)
     if facing_confidence_val is not None and "facing_confidence" not in manifest_data:
@@ -647,6 +712,8 @@ def run_rig_and_animate(
         visible_warnings.append(orientation_warning_val)
     if manifest_data.get("facing_warning") and manifest_data["facing_warning"] not in visible_warnings:
         visible_warnings.append(manifest_data["facing_warning"])
+    if graph_override_info and graph_override_info.get("reason") not in visible_warnings:
+        visible_warnings.append(graph_override_info["reason"])
     manifest_data["warnings"] = visible_warnings
     if visible_warnings and isinstance(manifest_data.get("morphology_detection"), dict):
         aw_list = list(manifest_data["morphology_detection"].get("auto_warnings") or [])
