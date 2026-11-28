@@ -5,6 +5,13 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Migrazione Namespace pixal3d → falco3dgen - 2026-11-28
+### Modificato
+- **Migrazione Namespace (`pixal3d/` → `falco3dgen/`)**: Rinominato il package principale da `pixal3d/` a `falco3dgen/`. I commit `c3eaed9` e `b34c226` accorpano la rinomina del package e l'aggiornamento di import su pipeline, data_toolkit e suite di test, assieme all'aggiunta delle specifiche standard in `docs/standard_animation/`. Nessuna modifica algoritmica a rigging, stima giunti o template è stata introdotta in questi commit.
+- **Baseline Test Unitari Post-Rinomina**: Eseguita suite completa (73 test) su container `falco3d-pipeline`: 69 test superati, 2 falliti per debito preesistente confermato identico sul tag `pre-rename` (`test_multiview_coherence_and_all_clips` e `test_phase_f1_topology_sanitization`), 2 test d'ambiente non eseguibili nel container backend (`test_e2e_browser` legacy e `test_rigging_metrics`). La suite mirata richiesta (`test_phase_g0b_*`, `test_phase3_*`, `test_r0_*`) registra 12/12 PASS (100%).
+
+---
+
 ## [Unreleased] - R0 Fix-3: Sincronizzazione Coordinate Editor Scheletro & Blocco REST Studio - 2026-11-28
 ### Aggiunto & Corretto
 - **Contratto Trasformazione `transform_meta` & Scene Graph glTF (`pixal3d/utils/blender_rig_pipeline.py`, `rig_and_animate.py`, `app.py`, `engine.py`, `skeleton_templates.py`, `skeleton_graph.py`)**:
