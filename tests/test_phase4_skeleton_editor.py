@@ -9,7 +9,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.rigging import (
+from falco3dgen.rigging import (
     MECANIM_REQUIRED_BONES,
     NON_HUMANOID_TEMPLATE_SPECS,
     SkeletonGraph,
@@ -133,7 +133,7 @@ class TestPhase4SkeletonEditor(unittest.TestCase):
         self.assertLessEqual(res["sdf_value"], 0.0, f"Clamped point outside mesh: {res}")
 
     def test_modified_quadruped_rigging_and_skinning_in_blender(self):
-        from pixal3d.utils.rig_and_animate import run_rig_and_animate
+        from falco3dgen.utils.rig_and_animate import run_rig_and_animate
         dog = os.path.join(FIXTURES, "fixture_quadruped_dog.glb")
         prop = propose_skeleton_for_mesh(dog, template_type="quadruped")
         g = SkeletonGraph.from_dict(prop["joints_graph"])

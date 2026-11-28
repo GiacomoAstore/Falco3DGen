@@ -9,7 +9,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.utils.mocap_retargeter import ensure_mocap_library, load_mocap_index, map_source_bone_to_mecanim
+from falco3dgen.utils.mocap_retargeter import ensure_mocap_library, load_mocap_index, map_source_bone_to_mecanim
 
 
 BLENDER_PHASE3_WORKER = r'''
@@ -22,9 +22,9 @@ import bpy
 REPO_ROOT = "/app"
 sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.rigging.engine import estimate_humanoid_joints
-from pixal3d.rigging.skeleton_graph import SkeletonGraph
-import pixal3d.utils.blender_rig_pipeline as brp
+from falco3dgen.rigging.engine import estimate_humanoid_joints
+from falco3dgen.rigging.skeleton_graph import SkeletonGraph
+import falco3dgen.utils.blender_rig_pipeline as brp
 
 FIXTURES = os.path.join(REPO_ROOT, "tests", "fixtures")
 results = {"humanoid_mocap": [], "generic_animations": []}
@@ -182,7 +182,7 @@ class TestPhase3MocapAnimations(unittest.TestCase):
         self.assertEqual(map_source_bone_to_mecanim("lfoot", mecanim), "LeftFoot")
 
     def test_retargeting_and_generic_in_blender(self):
-        from pixal3d.utils.rig_and_animate import find_blender_executable
+        from falco3dgen.utils.rig_and_animate import find_blender_executable
         blender_bin = find_blender_executable()
         self.assertIsNotNone(blender_bin, "Blender binary required")
         with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as tf:

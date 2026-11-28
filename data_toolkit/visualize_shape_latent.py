@@ -21,9 +21,9 @@ from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-import pixal3d.models as models
-import pixal3d.modules.sparse as sp
-from pixal3d.utils import render_utils
+import falco3dgen.models as models
+import falco3dgen.modules.sparse as sp
+from falco3dgen.utils import render_utils
 
 
 def main():
@@ -117,7 +117,7 @@ def main():
         near = max(0.01, distance - 2.0)
         far = distance + 10.0
         # Scale mesh vertices by 1/total_scale to match blender normalized space
-        from pixal3d.representations import Mesh
+        from falco3dgen.representations import Mesh
         scaled_mesh = Mesh(mesh.vertices / total_scale, mesh.faces)
         print(f"  total_scale={total_scale:.4f}, distance={distance:.4f}, fov={camera_angle_x:.4f}")
         renders = render_utils.render_proj_aligned_video(

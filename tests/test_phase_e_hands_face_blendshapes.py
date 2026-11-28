@@ -8,8 +8,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from pixal3d.rigging.skeleton_graph import MECANIM_REQUIRED_BONES, from_humanoid_joints_dict
-from pixal3d.rigging.hand_face_rig import (
+from falco3dgen.rigging.skeleton_graph import MECANIM_REQUIRED_BONES, from_humanoid_joints_dict
+from falco3dgen.rigging.hand_face_rig import (
     FACIAL_BLENDSHAPE_NAMES,
     MECANIM_FACE_BONES,
     MECANIM_FINGER_NAMES,
@@ -109,7 +109,7 @@ class TestPhaseEHandsFaceBlendshapes(unittest.TestCase):
             self.assertGreater(float(np.max(np.linalg.norm(d[:5], axis=1))), 1e-4)
 
     def test_blender_pipeline_non_destructive_fingers_face_fbx(self):
-        from pixal3d.utils.rig_and_animate import find_blender_executable
+        from falco3dgen.utils.rig_and_animate import find_blender_executable
 
         blender_bin = find_blender_executable()
         if not blender_bin:
@@ -141,7 +141,7 @@ class TestPhaseEHandsFaceBlendshapes(unittest.TestCase):
 
             out_dir = os.path.join(tmpdir, "out")
             pipeline_script = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), "..", "pixal3d", "utils", "blender_rig_pipeline.py")
+                os.path.join(os.path.dirname(__file__), "..", "falco3dgen", "utils", "blender_rig_pipeline.py")
             )
             cmd = [
                 blender_bin,

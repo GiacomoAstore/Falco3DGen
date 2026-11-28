@@ -1,7 +1,7 @@
 from typing import *
 import torch
 import torch.nn as nn
-from .pixal3d_image_to_3d import Pixal3DImageTo3DPipeline
+from .falco3dgen_image_to_3d import Pixal3DImageTo3DPipeline
 from ..modules.sparse import SparseTensor
 
 

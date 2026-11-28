@@ -21,7 +21,7 @@ def _dummy_mesh_and_pipe():
 
 class TestPhaseF2BakerResilience(unittest.TestCase):
     def test_fault_injection_requires_explicit_allow_flag(self):
-        from pixal3d.utils.aaa_pbr_baker import get_active_fault_injection
+        from falco3dgen.utils.aaa_pbr_baker import get_active_fault_injection
 
         with patch.dict(os.environ, {"FALCO_ALLOW_TEST_FAULT_INJECT": "0", "FALCO_BAKER_FAULT_INJECT": "oom_4096"}, clear=False):
             self.assertIsNone(get_active_fault_injection())
@@ -41,12 +41,12 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
 
     def test_resilience_tiers_error_to_action_matrix(self):
         import app
-        from pixal3d.utils.aaa_pbr_baker import BakerRemeshError, BakerUVError
+        from falco3dgen.utils.aaa_pbr_baker import BakerRemeshError, BakerUVError
 
         mesh, pipe = _dummy_mesh_and_pipe()
 
         # 1. Tier 1 normal 4K
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", return_value="GLB_T1") as m_aaa:
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", return_value="GLB_T1") as m_aaa:
             glb, meta = app._extract_mesh_with_resilience(mesh, 1536, 250000, 4096, pipe, fault_inject=None)
         self.assertEqual(glb, "GLB_T1")
         self.assertEqual(meta["baker_tier"], "tier1_aaa_full")
@@ -64,7 +64,7 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
                 raise torch.cuda.OutOfMemoryError("transient 4k oom")
             return "GLB_RETRY_4K"
 
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", side_effect=_transient_oom), \
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", side_effect=_transient_oom), \
              patch.object(app, "_release_host_ram") as m_flush:
             glb, meta = app._extract_mesh_with_resilience(mesh, 1536, 250000, 4096, pipe)
         self.assertEqual(glb, "GLB_RETRY_4K")
@@ -83,7 +83,7 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
                 raise torch.cuda.OutOfMemoryError("persistent 4k oom")
             return "GLB_2048"
 
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", side_effect=_persistent_oom), \
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", side_effect=_persistent_oom), \
              patch.object(app, "_release_host_ram"):
             glb, meta = app._extract_mesh_with_resilience(mesh, 1536, 250000, 4096, pipe)
         self.assertEqual(glb, "GLB_2048")
@@ -95,7 +95,7 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
         self.assertEqual(meta["normal_source"], "aaa_high_to_low_rnm")
 
         # 4. Injected oom_4096 deterministically goes through retry to Tier 2a 2048
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", return_value="GLB_FI_2048") as m_aaa, \
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", return_value="GLB_FI_2048") as m_aaa, \
              patch.object(app, "_release_host_ram"):
             glb, meta = app._extract_mesh_with_resilience(mesh, 1536, 250000, 4096, pipe, fault_inject="oom_4096")
         self.assertEqual(glb, "GLB_FI_2048")
@@ -111,7 +111,7 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
                 raise BakerRemeshError("DC failed")
             return "GLB_NOREMESH_4K"
 
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", side_effect=_remesh_fail), \
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", side_effect=_remesh_fail), \
              patch.object(app, "_release_host_ram"):
             glb, meta = app._extract_mesh_with_resilience(mesh, 1536, 250000, 4096, pipe)
         self.assertEqual(glb, "GLB_NOREMESH_4K")
@@ -122,7 +122,7 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
         self.assertEqual(meta["texture_size_used"], 4096)
 
         # 6. BakerUVError -> Tier 2b fails -> Tier 3 o_voxel with explicit approx normal/ao marker
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", side_effect=BakerUVError("UV failed")), \
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", side_effect=BakerUVError("UV failed")), \
              patch.object(app.o_voxel.postprocess, "to_glb", return_value="GLB_T3") as m_ov, \
              patch.object(app, "_release_host_ram"):
             glb, meta = app._extract_mesh_with_resilience(mesh, 1536, 250000, 4096, pipe)
@@ -135,7 +135,7 @@ class TestPhaseF2BakerResilience(unittest.TestCase):
         self.assertEqual(m_ov.call_args.kwargs["texture_size"], 2048)
 
         # 7. Tier 3 failure propagates exception (no silent swallow)
-        with patch("pixal3d.utils.aaa_pbr_baker.to_glb_aaa", side_effect=RuntimeError("boom")), \
+        with patch("falco3dgen.utils.aaa_pbr_baker.to_glb_aaa", side_effect=RuntimeError("boom")), \
              patch.object(app.o_voxel.postprocess, "to_glb", side_effect=RuntimeError("t3_boom")), \
              patch.object(app, "_release_host_ram"):
             with self.assertRaises(RuntimeError):

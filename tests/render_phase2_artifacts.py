@@ -130,7 +130,7 @@ def render_fixture_skeleton(glb_path, joints, out_png):
 
 def main():
     sys.path.insert(0, "/app")
-    from pixal3d.rigging import estimate_humanoid_joints
+    from falco3dgen.rigging import estimate_humanoid_joints
 
     # Render a curated set of key fixtures (real paperino, real animal, real object, tpose, arm forward, hand on hip)
     key_fixtures = [

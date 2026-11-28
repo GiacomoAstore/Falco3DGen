@@ -15,7 +15,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 def _remesh_and_sanitize_fixture(glb_path: str, resolution: int = 512, decimation: int = 100000):
     import cumesh
-    from pixal3d.utils.aaa_pbr_baker import _sanitize_cumesh_topology
+    from falco3dgen.utils.aaa_pbr_baker import _sanitize_cumesh_topology
 
     tm_in = trimesh.load(glb_path, force="mesh")
     v = torch.tensor(tm_in.vertices, dtype=torch.float32, device="cuda")
@@ -89,7 +89,7 @@ def _remesh_and_sanitize_fixture(glb_path: str, resolution: int = 512, decimatio
 
 class TestPhaseF1TopologySanitization(unittest.TestCase):
     def test_sanitize_empty_mesh_guard_raises(self):
-        from pixal3d.utils.aaa_pbr_baker import _sanitize_cumesh_topology
+        from falco3dgen.utils.aaa_pbr_baker import _sanitize_cumesh_topology
 
         class _DummyEmptyMesh:
             num_faces = 0
@@ -101,7 +101,7 @@ class TestPhaseF1TopologySanitization(unittest.TestCase):
         if not torch.cuda.is_available():
             self.skipTest("CUDA GPU required for CuMesh remeshing test")
 
-        from pixal3d.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
+        from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
 
         blender_exe = find_blender_executable()
         if not blender_exe:

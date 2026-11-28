@@ -9,7 +9,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 class TestTmpStorageGC(unittest.TestCase):
     def test_ttl_removes_expired_files_and_nested_empty_dirs_preserving_keep_dirs(self):
-        from pixal3d.utils.tmp_storage_gc import enforce_tmp_retention
+        from falco3dgen.utils.tmp_storage_gc import enforce_tmp_retention
 
         with tempfile.TemporaryDirectory() as root:
             tmp_dir = os.path.join(root, "tmp")
@@ -52,7 +52,7 @@ class TestTmpStorageGC(unittest.TestCase):
             self.assertTrue(os.path.isfile(export_file))
 
     def test_lru_disk_quota_evicts_oldest_first_and_respects_active_and_recent_guards(self):
-        from pixal3d.utils.tmp_storage_gc import ActivePathRegistry, enforce_tmp_retention
+        from falco3dgen.utils.tmp_storage_gc import ActivePathRegistry, enforce_tmp_retention
 
         with tempfile.TemporaryDirectory() as root:
             tmp_dir = os.path.join(root, "tmp")
@@ -97,7 +97,7 @@ class TestTmpStorageGC(unittest.TestCase):
             self.assertEqual(reg.snapshot(), set())
 
     def test_extra_dirs_swept_by_ttl(self):
-        from pixal3d.utils.tmp_storage_gc import enforce_tmp_retention
+        from falco3dgen.utils.tmp_storage_gc import enforce_tmp_retention
 
         with tempfile.TemporaryDirectory() as root:
             tmp_dir = os.path.join(root, "tmp")

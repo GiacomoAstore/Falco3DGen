@@ -18,7 +18,7 @@ I valori seguenti riflettono l'ambiente verificato su host Windows e nel contain
 | **PyTorch** | Container | 2.11.0+cu130 | `python -c "import torch..."` | Wheel cu130 compilato per Blackwell `sm_120` |
 | **TorchVision** | Container | 0.26.0+cu130 | `python -c "import torchvision..."` | Allineato a PyTorch 2.11 |
 | **CUDA Runtime** | Container | 13.0 | `torch.version.cuda` | Runtime PyTorch interno |
-| **Blender (Pipeline)** | Container | **4.0.2** | `blender --version` | Headless da apt (`/usr/bin/blender`), esegue `pixal3d/utils/blender_rig_pipeline.py` |
+| **Blender (Pipeline)** | Container | **4.0.2** | `blender --version` | Headless da apt (`/usr/bin/blender`), esegue `falco3dgen/utils/blender_rig_pipeline.py` |
 | **Blender (Verifica Host)** | Host (Windows) | **5.2.3 LTS** | Verifica esterna PBR/render | Usato su host per ispezione qualitativa `.blend`/`.glb`/`.fbx` |
 | **Unity Engine (Verifica Host)** | Host (Windows) | **Unity 6 (`6000.5.4f1` URP)** | Import & checklist C# | Target di verifica per FBX, Avatar Humanoid 52 ossa, blendshapes e PBR 4K |
 | **FastAPI** | Container | 0.163.1 | `pip list` | Routing REST per generazione, rigging, Skeleton Studio e export |
@@ -38,12 +38,12 @@ Nel container sono installati wheel binari precompilati per `sm_120` + Python 3.
 - `o_voxel`: `0.0.1+torch2.11.0.cu130` (Operazioni sparse su voxel Octree / Dual Contouring)
 - `utils3d`: `0.0.2`
 
-### Moduli Runtime Chiave di Falco3DGen (`pixal3d/`)
-- **Concorrenza GPU**: [gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/gpu_semaphore.py) (`GpuExecutionGate(max_concurrent=1)`) impedisce sovrapposizioni OOM tra job GPU con telemetria coda non bloccante.
-- **Gestione Storage Temporaneo**: [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py) applica TTL 30 minuti (`1800s`), quota LRU `1024 MB` su `/app/tmp`, rimozione immediata delle `work_dir` `rig_*`/`rebake_*` e sweep `/tmp/gradio`.
+### Moduli Runtime Chiave di Falco3DGen (`falco3dgen/`)
+- **Concorrenza GPU**: [gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/gpu_semaphore.py) (`GpuExecutionGate(max_concurrent=1)`) impedisce sovrapposizioni OOM tra job GPU con telemetria coda non bloccante.
+- **Gestione Storage Temporaneo**: [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/tmp_storage_gc.py) applica TTL 30 minuti (`1800s`), quota LRU `1024 MB` su `/app/tmp`, rimozione immediata delle `work_dir` `rig_*`/`rebake_*` e sweep `/tmp/gradio`.
 - **Fast Checkpoint Cache**: Volume Docker `falco3d_fastcache` montato su `/var/cache/falco3dgen_fast` (`FALCO_FAST_CKPT_CACHE`) per accelerare il caricamento dei modelli offloaded (`DiskOffloadedModel`) in `LOW_VRAM=1`.
-- **Profilo Generazione AAA Default**: Risoluzione `1536`, solver `euler_aaa` (18 step), upsampler `NAF 1024 bf16` abilitato automaticamente su GPU $\ge 12\text{ GB}$ VRAM ([app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L158-L160)) e baking PBR 4K PNG lossless con High$\to$Low Tangent Normal e Cavity AO ([aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/aaa_pbr_baker.py)).
-- **Auto-Rigging Universale & Mocap**: [skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_graph.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py) (6 archetipi + `prop` / `mechanical_prop`), [hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py) (Fase E: 30 ossa dita + Jaw/Occhi + 5 blendshapes) e [mocap_retargeter.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/mocap_retargeter.py) (Fase D: 8 clip BVH).
+- **Profilo Generazione AAA Default**: Risoluzione `1536`, solver `euler_aaa` (18 step), upsampler `NAF 1024 bf16` abilitato automaticamente su GPU $\ge 12\text{ GB}$ VRAM ([app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py#L158-L160)) e baking PBR 4K PNG lossless con High$\to$Low Tangent Normal e Cavity AO ([aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/aaa_pbr_baker.py)).
+- **Auto-Rigging Universale & Mocap**: [skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_graph.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_templates.py) (6 archetipi + `prop` / `mechanical_prop`), [hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/hand_face_rig.py) (Fase E: 30 ossa dita + Jaw/Occhi + 5 blendshapes) e [mocap_retargeter.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/mocap_retargeter.py) (Fase D: 8 clip BVH).
 
 ---
 

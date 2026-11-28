@@ -11,7 +11,7 @@ import shutil
 import subprocess
 from typing import Dict, Optional, Tuple
 
-from pixal3d.rigging.skeleton_graph import (
+from falco3dgen.rigging.skeleton_graph import (
     MECANIM_REQUIRED_SET,
     SkeletonGraph,
     from_humanoid_joints_dict,
@@ -313,7 +313,7 @@ def run_rig_and_animate(
         auto_pinned = []
         auto_recommended = "humanoid"
         try:
-            from pixal3d.rigging import estimate_humanoid_joints
+            from falco3dgen.rigging import estimate_humanoid_joints
             engine_res = estimate_humanoid_joints(input_glb)
             if joints_data is None:
                 joints_data = engine_res.get("joints")
@@ -412,7 +412,7 @@ def run_rig_and_animate(
         else:
             # Auto-propose appropriate morphological template graph from mesh before launching Blender
             try:
-                from pixal3d.rigging import propose_skeleton_for_mesh
+                from falco3dgen.rigging import propose_skeleton_for_mesh
                 prop_res = propose_skeleton_for_mesh(input_glb, template_type=resolved_template)
                 confidence = float(prop_res.get("confidence", 0.75))
                 suggested_template = prop_res.get("suggested_template", "generic_tree")
@@ -437,7 +437,7 @@ def run_rig_and_animate(
         }
     elif rig_type == "auto":
         try:
-            from pixal3d.rigging import estimate_humanoid_joints, propose_skeleton_for_mesh
+            from falco3dgen.rigging import estimate_humanoid_joints, propose_skeleton_for_mesh
             engine_res = estimate_humanoid_joints(input_glb)
             riggability = engine_res.get("riggability", {})
             up_axis_val = engine_res.get("up_axis") or up_axis_val

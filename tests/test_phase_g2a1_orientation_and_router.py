@@ -24,9 +24,9 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.rigging import RiggingEngineV2, estimate_humanoid_joints
-from pixal3d.rigging.curve_skeleton import detect_facing_direction_with_meta
-from pixal3d.rigging.skeleton_graph import from_humanoid_joints_dict
+from falco3dgen.rigging import RiggingEngineV2, estimate_humanoid_joints
+from falco3dgen.rigging.curve_skeleton import detect_facing_direction_with_meta
+from falco3dgen.rigging.skeleton_graph import from_humanoid_joints_dict
 
 FIXTURES_DIR = os.path.join(REPO_ROOT, "tests", "fixtures")
 HELD_OUT_DIR = os.path.join(FIXTURES_DIR, "held_out")
@@ -411,7 +411,7 @@ class TestPhaseG2a1OrientationAndRouter(unittest.TestCase):
         os.makedirs(out_auto, exist_ok=True)
         cmd = [
             "blender", "--background", "--factory-startup", "--python-exit-code", "1",
-            "--python", "/app/pixal3d/utils/blender_rig_pipeline.py", "--",
+            "--python", "/app/falco3dgen/utils/blender_rig_pipeline.py", "--",
             "--input_glb", inv_glb, "--output_dir", out_auto, "--prefix", "ManInv",
             "--rig_type", "humanoid", "--animation", "walk", "--joints_json", jpath,
         ]
@@ -439,7 +439,7 @@ class TestPhaseG2a1OrientationAndRouter(unittest.TestCase):
             pf.write(f"""
 import sys, bpy, numpy as np
 sys.path.insert(0, "{REPO_ROOT}")
-from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices
+from falco3dgen.rigging.curve_skeleton import detect_facing_direction_vertices
 for o in bpy.data.objects:
     if o.type == "MESH":
         verts = np.array([o.matrix_world @ v.co for v in o.data.vertices])
@@ -464,7 +464,7 @@ for o in bpy.data.objects:
         os.makedirs(out_flip, exist_ok=True)
         subprocess.run([
             "blender", "--background", "--factory-startup", "--python-exit-code", "1",
-            "--python", "/app/pixal3d/utils/blender_rig_pipeline.py", "--",
+            "--python", "/app/falco3dgen/utils/blender_rig_pipeline.py", "--",
             "--input_glb", inv_glb, "--output_dir", out_flip, "--prefix", "ManFlip",
             "--rig_type", "humanoid", "--animation", "walk", "--joints_json", jpath, "--flip_facing",
         ], check=True, capture_output=True, text=True, timeout=120)
@@ -483,7 +483,7 @@ for o in bpy.data.objects:
         os.makedirs(out_leg, exist_ok=True)
         subprocess.run([
             "blender", "--background", "--factory-startup", "--python-exit-code", "1",
-            "--python", "/app/pixal3d/utils/blender_rig_pipeline.py", "--",
+            "--python", "/app/falco3dgen/utils/blender_rig_pipeline.py", "--",
             "--input_glb", inv_glb, "--output_dir", out_leg, "--prefix", "ManLegacy",
             "--rig_type", "humanoid", "--animation", "walk", "--joints_json", jpath_unrot,
         ], check=True, capture_output=True, text=True, timeout=120)

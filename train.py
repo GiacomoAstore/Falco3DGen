@@ -17,8 +17,8 @@ except ImportError:
     WANDB_AVAILABLE = False
     print("Warning: wandb not installed. Install with 'pip install wandb' to enable wandb logging.")
 
-from pixal3d import models, datasets, trainers
-from pixal3d.utils.dist_utils import setup_dist
+from falco3dgen import models, datasets, trainers
+from falco3dgen.utils.dist_utils import setup_dist
 
 
 def find_ckpt(cfg):

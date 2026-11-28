@@ -6,8 +6,8 @@ import trimesh
 import numpy as np
 
 sys.path.insert(0, "/app")
-from pixal3d.rigging import estimate_humanoid_joints, RiggingV2Config
-from pixal3d.rigging.engine import RiggingEngineV2
+from falco3dgen.rigging import estimate_humanoid_joints, RiggingV2Config
+from falco3dgen.rigging.engine import RiggingEngineV2
 
 # Fixtures list
 SYNTHETIC_FIXTURES = [

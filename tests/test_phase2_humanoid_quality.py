@@ -16,8 +16,8 @@ import json, math, os, sys, tempfile
 import bpy
 from mathutils import Euler, Matrix, Vector
 sys.path.insert(0, "/app")
-import pixal3d.utils.blender_rig_pipeline as brp
-from pixal3d.rigging import SkeletonGraph, estimate_humanoid_joints
+import falco3dgen.utils.blender_rig_pipeline as brp
+from falco3dgen.rigging import SkeletonGraph, estimate_humanoid_joints
 
 FIXTURES_DIR = "/app/tests/fixtures"
 HELD_OUT_DIR = "/app/tests/fixtures/held_out"
@@ -218,7 +218,7 @@ print("PHASE2_RESULTS_JSON:" + json.dumps(results))
 
 class TestPhase2HumanoidQuality(unittest.TestCase):
     def test_phase2_in_blender_headless(self):
-        from pixal3d.utils.rig_and_animate import find_blender_executable
+        from falco3dgen.utils.rig_and_animate import find_blender_executable
         blender_bin = find_blender_executable()
         self.assertIsNotNone(blender_bin, "Blender executable not found in environment")
         with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as tf:

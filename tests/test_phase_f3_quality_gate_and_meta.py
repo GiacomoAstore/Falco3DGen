@@ -34,7 +34,7 @@ def _make_pbr_glb_trimesh(size: int = 512, with_occl: bool = True, with_albedo: 
 
 class TestPhaseF3QualityGateAndMeta(unittest.TestCase):
     def test_validate_extracted_glb_two_tier_gate(self):
-        from pixal3d.utils.aaa_pbr_baker import QualityGateError, validate_extracted_glb
+        from falco3dgen.utils.aaa_pbr_baker import QualityGateError, validate_extracted_glb
 
         # Valid 512px complete PBR -> OK
         ok_mesh = _make_pbr_glb_trimesh(size=512, with_occl=True, with_albedo=True)
@@ -182,7 +182,7 @@ class TestPhaseF3QualityGateAndMeta(unittest.TestCase):
             shutil.rmtree(outside_dir, ignore_errors=True)
 
     def test_validate_extracted_glb_clean_status_ok(self):
-        from pixal3d.utils.aaa_pbr_baker import validate_extracted_glb
+        from falco3dgen.utils.aaa_pbr_baker import validate_extracted_glb
 
         clean_mesh = _make_pbr_glb_trimesh(size=256)
         rep = validate_extracted_glb(clean_mesh, texture_size_requested=256)
@@ -192,7 +192,7 @@ class TestPhaseF3QualityGateAndMeta(unittest.TestCase):
         self.assertEqual(rep["warnings"], [])
 
     def test_manifest_propagates_sidecar_or_explicit_unavailable(self):
-        from pixal3d.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
+        from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
 
         if not find_blender_executable():
             self.skipTest("Blender executable not installed")

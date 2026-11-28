@@ -11,8 +11,8 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.rigging import SkeletonGraph, propose_skeleton_for_mesh
-from pixal3d.utils.rig_and_animate import run_rig_and_animate
+from falco3dgen.rigging import SkeletonGraph, propose_skeleton_for_mesh
+from falco3dgen.utils.rig_and_animate import run_rig_and_animate
 
 FIXTURES = os.path.join(REPO_ROOT, "tests", "fixtures")
 

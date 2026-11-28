@@ -25,7 +25,7 @@
   - Gli oggetti statici esportano con `AnimationType.None`.
 
 ### Q4. Livello di Dettaglio dello Scheletro (Dita e Volto) — `DECISA / IMPLEMENTATA`
-- **Decisione su `main`**: Implementato in **Fase E** ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py)) un sistema **non distruttivo** (zero modifiche ai vertici originali, dopo la rimozione definitiva del vecchio grafting `pixal3d/anatomy/`): **30 ossa dita Mecanim** (3 falangi × 5 dita × L/R) + **3 ossa facciali** (`Jaw`, `LeftEye`, `RightEye`) + **5 blendshapes** (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), attivabili tramite i toggle UI `#include-fingers-check` e `#include-face-check` e verificati in Unity 6 `6000.5.4f1` (`mappedHumanBones=52`, `blendShapeCount=5`).
+- **Decisione su `main`**: Implementato in **Fase E** ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/hand_face_rig.py)) un sistema **non distruttivo** (zero modifiche ai vertici originali, dopo la rimozione definitiva del vecchio grafting `falco3dgen/anatomy/`): **30 ossa dita Mecanim** (3 falangi × 5 dita × L/R) + **3 ossa facciali** (`Jaw`, `LeftEye`, `RightEye`) + **5 blendshapes** (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), attivabili tramite i toggle UI `#include-fingers-check` e `#include-face-check` e verificati in Unity 6 `6000.5.4f1` (`mappedHumanBones=52`, `blendShapeCount=5`).
 
 ### Q5. Motore Neurale per Animali e Creature (UniRig) — `DECISA / IMPLEMENTATA`
 - **Decisione su `main`**: **UniRig escluso dal perimetro operativo**. Il supporto a creature e animali è risolto dal motore geometrico multi-template v2 (`quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) combinato con l'**Editor Scheletro 3D interattivo** in Web UI (Fase 4).
@@ -52,7 +52,7 @@
 ## 4. Gestione Dati, Storage e Connettività
 
 ### Q9. Policy di Conservazione File e Spazio Disco — `DECISA / IMPLEMENTATA`
-- **Decisione su `main`**: Implementata gestione automatica completa in [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py):
+- **Decisione su `main`**: Implementata gestione automatica completa in [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/tmp_storage_gc.py) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py):
   - rimozione immediata in `finally:` delle cartelle di lavoro `tmp/rig_*` e `tmp/rebake_*`;
   - TTL automatico **`1800s` (30 minuti)** e quota disco LRU **`1024 MB`** (isteresi `85%`, protezione file attivi/recenti `180s` + `ActivePathRegistry`) su `/app/tmp` e sweep `/tmp/gradio`, eseguiti allo startup e ogni `300s` dal demone `falco3d-tmp-gc`;
   - destinazione esclusiva degli export permanenti in `exports/<nome>/{unity,blender}/` (Regola 5) + pulsanti UI manuali *Pulisci File* / *Pulisci Tutti i File*.
@@ -68,4 +68,4 @@
 | Tema | Contesto | Azione Opzionale |
 | :--- | :--- | :--- |
 | **Backup Locale Wheel Blackwell (`sm_120`)** | I 6 `.whl` CUDA 13.0 / `sm_120` in [Dockerfile:52-58](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile#L52-L58) dipendono da una release GitHub esterna (`LDYang694/Storages`). | Salvare una copia offline dei file `.whl` in un archivio locale (fuori Git) per garantire rebuild riproducibili nel tempo. |
-| **Ricalibrazione `tests/test_metamorphic.py`** | Dopo il fix import `pixal3d`, Scaling (`0.0% H`) e Yaw (`1.835% H`) passano, mentre Mirror (`40.489 mm`) e Noise (`5.371% H`) falliscono. | Indagare e ridurre l'asimmetria residua L/R e la sensibilità al rumore superficiale nello stimatore joint v2. |
+| **Ricalibrazione `tests/test_metamorphic.py`** | Dopo il fix import `falco3dgen`, Scaling (`0.0% H`) e Yaw (`1.835% H`) passano, mentre Mirror (`40.489 mm`) e Noise (`5.371% H`) falliscono. | Indagare e ridurre l'asimmetria residua L/R e la sensibilità al rumore superficiale nello stimatore joint v2. |

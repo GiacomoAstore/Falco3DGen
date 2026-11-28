@@ -23,11 +23,11 @@ os.environ['OPENCV_IO_ENABLE_OPENEXR'] = '1'
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-import pixal3d.models as models
-import pixal3d.modules.sparse as sp
-from pixal3d.representations import MeshWithVoxel
-from pixal3d.renderers import EnvMap
-from pixal3d.utils import render_utils
+import falco3dgen.models as models
+import falco3dgen.modules.sparse as sp
+from falco3dgen.representations import MeshWithVoxel
+from falco3dgen.renderers import EnvMap
+from falco3dgen.utils import render_utils
 import o_voxel
 
 PBR_ATTR_LAYOUT = {

@@ -7,7 +7,7 @@
 
 Il progetto Falco3DGen mantiene il percorso legacy solo come fallback quando manca `--joints_json`, mentre in produzione opera il **Rigger V2 Integrato (Pose-Aware + Fasi D & E)**:
 
-| Caratteristica | Rigger Legacy (Fallback in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L702)) | Rigger V2 Integrato (Pose-Aware Pipeline) |
+| Caratteristica | Rigger Legacy (Fallback in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L702)) | Rigger V2 Integrato (Pose-Aware Pipeline) |
 | :--- | :--- | :--- |
 | **Ambiente di Esecuzione** | Blender 4.0.2 headless con stime fisse su bbox | RiggingEngineV2 Python (Scipy/Trimesh) + Headless Blender 4.0.2 bridge |
 | **Tempo di Esecuzione** | 3.5s – 6.0s | 3.8s – 7.5s (inclusa stima sub-voxel V2 + Blender export) |
@@ -25,19 +25,19 @@ Il progetto Falco3DGen mantiene il percorso legacy solo come fallback quando man
 ## 2. Architettura del Rigger Pose-Aware Integrato
 
 Il motore di rigging unifica la precisione geometrica di `RiggingEngineV2` con l'infrastruttura di animazione ed export di Blender:
-1. **[riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/riggability_checker.py)**: Category router parametrico che analizza la topologia volumetrica (rapporto d'aspetto $H/W$, baricentro $Z$, rami geodetici, `pose_severity`) e instrada la mesh su `humanoid`, `creature_generic`, `prop_static` o `prop_mechanical`.
-2. **[curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/curve_skeleton.py)**: Discretizza la mesh su griglia volumetrica voxel, calcola la Euclidean Distance Transform (EDT) esatta 3D, rileva il facing frontale (`detect_facing_direction_vertices`) e ricava il grafo scheletrico minimo tramite Dijkstra con soppressione di rami spuri.
-3. **[extremity_classifier.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/extremity_classifier.py)**: Identifica e assegna le 5 estremità fisiologiche (testa a $+Z$, 2 mani, 2 piedi a $-Z$) ordinandole spazialmente su asse $X$ e $Y$.
-4. **[joint_estimator.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py)**: Calcola le 19 stazioni dei giunti Mecanim con scansione pelvica calibrata (`_find_crotch_z()` nella banda `0.36..0.58 * h`, clamp `[0.38, 0.56] * h`) e affetta la mesh poligonale con piani ortogonali (`mesh.section()`), ricavando il centroide sub-voxel.
-5. **[sdf_clamping.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/sdf_clamping.py)**: Verifica che ogni giunto sia interno al volume solido della mesh ($\text{SDF} < -\delta$) proiettando gli eventuali outlier lungo il gradiente inverso dell'EDT.
+1. **[riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/riggability_checker.py)**: Category router parametrico che analizza la topologia volumetrica (rapporto d'aspetto $H/W$, baricentro $Z$, rami geodetici, `pose_severity`) e instrada la mesh su `humanoid`, `creature_generic`, `prop_static` o `prop_mechanical`.
+2. **[curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/curve_skeleton.py)**: Discretizza la mesh su griglia volumetrica voxel, calcola la Euclidean Distance Transform (EDT) esatta 3D, rileva il facing frontale (`detect_facing_direction_vertices`) e ricava il grafo scheletrico minimo tramite Dijkstra con soppressione di rami spuri.
+3. **[extremity_classifier.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/extremity_classifier.py)**: Identifica e assegna le 5 estremità fisiologiche (testa a $+Z$, 2 mani, 2 piedi a $-Z$) ordinandole spazialmente su asse $X$ e $Y$.
+4. **[joint_estimator.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/joint_estimator.py)**: Calcola le 19 stazioni dei giunti Mecanim con scansione pelvica calibrata (`_find_crotch_z()` nella banda `0.36..0.58 * h`, clamp `[0.38, 0.56] * h`) e affetta la mesh poligonale con piani ortogonali (`mesh.section()`), ricavando il centroide sub-voxel.
+5. **[sdf_clamping.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/sdf_clamping.py)**: Verifica che ogni giunto sia interno al volume solido della mesh ($\text{SDF} < -\delta$) proiettando gli eventuali outlier lungo il gradiente inverso dell'EDT.
 6. **Bridge Blender (`--joints_json` / `--joints_graph`)**:
-   - [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py) serializza giunti/grafo e li passa a [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py).
+   - [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py) serializza giunti/grafo e li passa a [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py).
    - `import_and_prepare_mesh()` normalizza mesh e giunti ($Z \in [0, 1.80\text{m}]$, `normalized_facing_axis="-Y"`):
      $$J_{\text{norm}} = (J - [C_x, C_y, Z_{\min}]) \times \frac{1.80}{H}$$
    - `build_armature_from_graph()` costruisce l'armatura unendo le coordinate reali dei giunti e preservando tutte le eventuali ossa extra.
 7. **Skinning Difensivo Geodetico & Zero-Bleed**:
    - `assign_defensive_geodesic_weights()` applica saldatura spaziale preventiva (`weld_inv`), barriere mediali tronco-braccio e controlaterali L/R (max 4 influenze normalizzate), mentre `assign_mechanical_rigid_weights()` assegna pesi rigidi 100% ai prop meccanici.
-8. **Fase E — Rig Non-Distruttivo Mani 30 Ossa, Volto & Blendshapes ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py))**:
+8. **Fase E — Rig Non-Distruttivo Mani 30 Ossa, Volto & Blendshapes ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/hand_face_rig.py))**:
    - Sostituisce definitivamente ogni approccio distruttivo di taglio/grafting della mesh: `include_fingers` genera 30 ossa Mecanim per le dita (`{Left,Right}{Thumb,Index,Middle,Ring,Little}{Proximal,Intermediate,Distal}`) adattate al volume locale della mano; `include_face_rig` aggiunge `Jaw`, `LeftEye`, `RightEye` e 5 shape key/blendshape (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`) orientate secondo `normalized_facing_axis="-Y"`, lasciando inalterati vertici e UV originali.
 
 ---
@@ -72,7 +72,7 @@ Dati estratti dal file di report crittografico [tests/phase2a2_report.json](file
 
 Tutti gli ADR sono documentati formalmente in [docs/plans/rigging-v2.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/plans/rigging-v2.md):
 - **ADR-01: Router di Categoria & Riggability Check Parametrico**: Classificazione topologica a rami multipli per evitare l'applicazione forzata del rig Mecanim a mesh inidonee. *(Stato: Implementato e Convalidato)*
-- **ADR-02: Rig Non-Umanoide / Creature**: L'ipotesi neurale UniRig resta non integrata; sostituita in produzione dai template morfologici parametrici editabili in [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py) (Fase 4 + Fase D).
+- **ADR-02: Rig Non-Umanoide / Creature**: L'ipotesi neurale UniRig resta non integrata; sostituita in produzione dai template morfologici parametrici editabili in [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_templates.py) (Fase 4 + Fase D).
 - **ADR-03: Separazione degli Arti Umanoidi via Geodesic Curve Skeleton**: Tracciatura geodetica dal bacino per seguire arti protesi o ripiegati. *(Stato: Implementato e Congelato)*
 - **ADR-04: Garantire Joint Rigorosamente Interni (SDF Clamping)**: Proiezione dei giunti lungo $-\nabla \text{SDF}$. *(Stato: Implementato e Congelato)*
 - **ADR-05: Convenzione Assi, Orientamento e Fixture di Verifica**: Fronte verso `-Y`, sinistra verso `+X`, testa verso `+Z` in Blender. *(Stato: Risolto e Applicato in Fase 1 tramite `detect_facing_direction_vertices` + `normalized_facing_axis="-Y"`)*
@@ -95,10 +95,10 @@ Tutte le fasi core del Rigger V2 sono state completate e verificate su test head
    - Metriche verificate (`tests/test_phase2_humanoid_quality.py`): `0` vertici senza peso, `0.0%` strict/torso/contra bleed su 5 fixture sintetiche e custom 22 ossa; su `real_fixture_paperino` (203k vertici) `0.0%` torso/contra bleed, `dual_leg <= 0.659%` e `max_edge_stretch <= 5.366`.
    - `skin_mesh_to_armature()` forza il solver geodetico anche quando `ARMATURE_AUTO` lascia vertici scoperti.
 3. **Fase 3 — Mocap Retargeting Umanoidi & 8 Clip NLA**:
-   - Umanoidi animati tramite clip `.bvh` locali in `assets/mocap/` (`CC0-1.0 / CMU Public Domain`) con rest-pose compensation e trasferimento gerarchico gomito ([mocap_retargeter.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/mocap_retargeter.py)), incluse `crouch` e **`all_standard`** (**8 NLA tracks**: `idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`).
+   - Umanoidi animati tramite clip `.bvh` locali in `assets/mocap/` (`CC0-1.0 / CMU Public Domain`) con rest-pose compensation e trasferimento gerarchico gomito ([mocap_retargeter.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/mocap_retargeter.py)), incluse `crouch` e **`all_standard`** (**8 NLA tracks**: `idle`, `walk`, `run`, `jump`, `crouch`, `combat`, `wave`, `spin`).
    - Il motore procedurale (`_bake_procedural_humanoid_pack`, dietro `--use_procedural_fallback`) emette tutte e **8 le clip** anche in fallback e lascia attiva solo la traccia `walk` nel `.blend`.
 4. **Fase 4 — Template Non-Umanoidi, Editor Scheletro & Override Umanoide**:
-   - Template morfologici in [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py) (`quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) con fitting curve skeleton + clamping SDF, editing strutturale completo nell'UI, esportazione multi-clip (`4` NLA tracks in `all_standard`: `idle`, `walk`, `run`, `jump`) e modalità mesh statica `rig_type="none"` (`has_skeleton=false`, `has_animation=false`).
+   - Template morfologici in [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_templates.py) (`quadruped`, `bird`, `biped_nonhuman`, `serpent_fish`, `generic_tree`) con fitting curve skeleton + clamping SDF, editing strutturale completo nell'UI, esportazione multi-clip (`4` NLA tracks in `all_standard`: `idle`, `walk`, `run`, `jump`) e modalità mesh statica `rig_type="none"` (`has_skeleton=false`, `has_animation=false`).
    - Override esplicito `rig_type="humanoid"`: costruisce sempre lo scheletro canonico a **19 ossa Mecanim** (`quality_gate_passed=true`) anche in presenza di piedistalli o mantelli.
 
 ### Verifica End-to-End Blender 5.2.3 LTS & Unity 6 (`6000.5.4f1` URP)
@@ -109,7 +109,7 @@ Tutte le fasi core del Rigger V2 sono state completate e verificate su test head
 
 ## 6. Motore di Animazione Biomeccanico & Fast Re-Bake
 
-Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) elimina la rigidità di busto e testa:
+Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py) elimina la rigidità di busto e testa:
 1. **Cinematica del Torso & Contro-Torsione**: `Spine` e `Chest` eseguono contro-rotazione yaw ($\text{rot}_y = -s \cdot 0.13 \cdot \text{torso\_mult}$) opposta al bacino con pitch respiratorio coordinato.
 2. **Dinamica Pelvica ($2\omega$) e Sway Laterale**: rimbalzo verticale a frequenza doppia ($\text{loc}_z = \text{bounce\_amp} \cdot (\cos(2\cdot\text{phase}) - 0.5)$) e sway laterale lungo $X$.
 3. **Stabilizzazione Vestibolo-Oculare**: `Neck` assorbe le scosse del torace e `Head` mantiene lo sguardo stabile con ritardo di fase fisiologico ($\text{phase} - 0.45$).
@@ -120,7 +120,7 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 
 ## 7. Fase D — Multi-Track Routing, Ossa Extra Umanoidi & Pose Severity
 
-1. **Preservazione Ossa Extra Umanoidi ([blender_rig_pipeline.py:793](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L793))**:
+1. **Preservazione Ossa Extra Umanoidi ([blender_rig_pipeline.py:793](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L793))**:
    - Sia `humanoid` sia `generic` costruiscono l'armatura direttamente via `build_armature_from_graph()` preservando ossa extra (`Jaw`, `LeftEye`, `RightEye`, `ExtraTail`, ecc.) con roll per-osso e registrazione `extra_bones` nel manifest.
 2. **Routing Multi-Track Esplicito (`humanoid` / `creature_generic` / `prop_static` / `prop_mechanical`)**:
    - Aggiunto il template `mechanical_prop` (4 ossa rigide) in `skeleton_templates.py` e i rig type `prop_static`/`prop_mechanical` in `rig_and_animate.py`, con `assign_mechanical_rigid_weights()` (1 influenza/vertice = 100% rigido) e animazione delle sole ossa `role == "mechanical"`.
@@ -133,13 +133,13 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 
 ## 8. Fase E & Calibrazione Fisiologica Bacino/Volto
 
-1. **Mani 30 Ossa Non-Distruttive, Volto & 5 Blendshapes ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/hand_face_rig.py))**:
+1. **Mani 30 Ossa Non-Distruttive, Volto & 5 Blendshapes ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/hand_face_rig.py))**:
    - Flag opt-in `include_fingers` (`--include_fingers`) e `include_face_rig` (`--include_face_rig`) esposti nella Web UI (`#include-fingers-check`, `#include-face-check`) e su `POST /api/rig_animate_export`.
    - Aggiunge fino a 30 ossa Mecanim per le dita + 3 ossa facciali (`Jaw`, `LeftEye`, `RightEye`) + 5 shape key/blendshape (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`), esportate integralmente in FBX (`use_mesh_modifiers=False` in presenza di shape key) e GLB (`export_morph=True`).
    - Verificato con `test_phase_e_hands_face_blendshapes.py` (`3/3 OK`), Chrome E2E (`PHASE_E_CHROME_E2E_OK`, `52` ossa, `178,964` vertici invariati) e Unity 6 `6000.5.4f1` (`mappedHumanBones=52`, `blendShapeCount=5`, `allPassed=true`).
 2. **Fix `_find_crotch_z()` & `normalized_facing_axis="-Y"`**:
-   - `_find_crotch_z()` in [joint_estimator.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py) scansiona esclusivamente la banda pelvica fisiologica (`0.36..0.58 * h`, clamp `[0.38, 0.56] * h`), ignorando cavi o detriti alle caviglie (`Hips=0.779 m` verificato su turnaround robot `258k` vtx).
-   - `import_and_prepare_mesh()` ([blender_rig_pipeline.py:555](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L555)) propaga `normalized_facing_axis="-Y"` a `hand_face_rig.py` garantendo che ossa facciali e blendshape puntino sempre in avanti anche dopo rotazione automatica 180° `+Y→-Y`.
+   - `_find_crotch_z()` in [joint_estimator.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/joint_estimator.py) scansiona esclusivamente la banda pelvica fisiologica (`0.36..0.58 * h`, clamp `[0.38, 0.56] * h`), ignorando cavi o detriti alle caviglie (`Hips=0.779 m` verificato su turnaround robot `258k` vtx).
+   - `import_and_prepare_mesh()` ([blender_rig_pipeline.py:555](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L555)) propaga `normalized_facing_axis="-Y"` a `hand_face_rig.py` garantendo che ossa facciali e blendshape puntino sempre in avanti anche dopo rotazione automatica 180° `+Y→-Y`.
 3. **Export Multi-Clip Completo & Switcher Interattivo**:
    - `all_standard` emette tutte e **8 le clip** anche in fallback procedurale (`_bake_procedural_humanoid_pack`), lascia un'unica traccia attiva (`walk`) nel `.blend` e popola `#viewer-anim-switcher` (`Posa Base (T-Pose)` + 8 clip) nella Web UI (`MV_ROBOT_8CLIPS_CHROME_E2E_OK`).
 
@@ -147,14 +147,14 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 
 ## 9. Fase G0b — Gate Geometrico Post-Skinning & Override Trasparenti
 
-1. **`compute_rig_deformation_integrity()` ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py))**:
+1. **`compute_rig_deformation_integrity()` ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py))**:
    - Eseguito automaticamente in export normale e `--rebake_only` su clip diretta o strip NLA (`walk`/`run`/...), verificando 5 invarianti geometrici:
      - **Stretch animato**: `p99_stretch <= 1.80`, `edges_over_5x_pct <= 0.25%` e non-strappo (`!(max_stretch > 12.0 && edges_over_10x_count >= 10)`).
      - **Contaminazione testa↔arti distali (`head_arm_bleed_pct <= 3.0%`)**: percentuale di vertici nella colonna cranica centrale (`z >= 72% H`, `|x - Head.x| <= 14% H`) dominati da ossa `LowerArm`/`Hand`/dita (zero falsi positivi sui pauldron).
      - **Collasso caviglie bilaterali (`ankle_separation_pct >= 3.0%`)**: distanza orizzontale minima `LeftFoot`↔`RightFoot`.
      - **Split bilaterale singola gamba (`bilateral_leg_component_split`)**: vieta il taglio L/R `>= 15%` all'interno della medesima componente connessa sotto `z < 25% H` (in presenza di `>= 2` componenti gamba).
      - **Ossa periferiche staccate (`max_peripheral_surface_dist_pct <= 4.2%`)**: distanza euclidea massima dalla superficie mesh per `{UpperArm,LowerArm,Hand,Eye}`.
-2. **Trasparenza `force_humanoid` ([rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+2. **Trasparenza `force_humanoid` ([rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
    - `rig_type="humanoid"` preserva `pose_analysis`, `auto_warnings`, `auto_recommended_rig_type`, `requires_skeleton_editor` e `forced_override=true` nel manifest; un fallimento di `rig_integrity` imposta `quality_gate_passed=false` e mostra toast visivo di avviso in Web UI.
 3. **Verifiche Misurate (Unit Test `11/11 OK` & Chrome Web UI E2E `http://localhost:7860`)**:
    - **Homer (`PhaseG0b_Homer_Rig`, posa estrema forzata)**: `rig_integrity.passed=false` (`7` errori: `p99=8.08x`, `max=122.30x`, `3388` edge `>10x`, `head_arm_bleed=58%` pre-raffinamento / `15.89%` distale, `ankle_sep=2.54%`, `leg_split=42.93%`, `periph=6.5%`), `quality_gate_passed=false`, toast UI verificato.
@@ -182,14 +182,14 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 
 ## 11. Fase G2a-1 — Orientamento Esplicito (`up_axis`), Fronte Caviglia, Fallback Visibile & Ricalibrazione Router
 
-1. **Orientamento Esplicito & Guardia Stretta Anti-Z-Up ([curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/curve_skeleton.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/engine.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py))**:
+1. **Orientamento Esplicito & Guardia Stretta Anti-Z-Up ([curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/curve_skeleton.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/engine.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py))**:
    - `_write_extract_sidecar()` scrive `"up_axis": "Y"` in `<glb>.meta.json`; `RiggingEngineV2` legge il sidecar passando `orientation_source = "pipeline_meta"` senza euristiche.
    - Per GLB caricati via `/api/upload_glb`, `resolve_up_axis_rotation()` adotta la specifica glTF (`"gltf_spec"`, Y-up) salvo guardia stretta anti-Z-up (`ext_Z > 2.5*ext_Y and ext_X > 2.0*ext_Y and |min_y+max_y| < 0.05*ext_Z and min_z >= -0.05*ext_Z` -> `"heuristic_zup_guard"` + warning), sicura contro falsi flip su creature lunghe orizzontali Y-up (serpente, coccodrillo, drago centrati o poggiati a terra).
-2. **Rilevamento Fronte a Due Livelli, Confidenza & Override Manuale `--flip_facing` ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+2. **Rilevamento Fronte a Due Livelli, Confidenza & Override Manuale `--flip_facing` ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
    - `detect_facing_direction_with_meta()` usa la fascia caviglia stretta (`6.5..14% H` con `n >= 20`, fallback `7.5..30% H` per mannequin low-poly) fissando la statua `real_fixture_object` (`+0.0686 H -> +Y`) senza alterare alcuna fixture non-umanoide (`0/8` cambi).
    - Nota di validità: assume mesh allineata (`|yaw| <= 10°`); su mesh con yaw elevato (Homer `-35°`) va rieseguita dopo normalizzazione yaw (`G2a-2`).
    - Manifest estesi con `facing_confidence`, `facing_source`, `facing_low_confidence`, `facing_warning`, `facing_manual_override` e checkbox UI `#flip-facing-check`.
-3. **Visibilità Fallback `legacy_bbox` & Ricalibrazione Principiata Router ([riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/riggability_checker.py))**:
+3. **Visibilità Fallback `legacy_bbox` & Ricalibrazione Principiata Router ([riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/riggability_checker.py))**:
    - Ogni ripiego su `build_humanoid_armature()` senza giunti V2 espone `rig_engine: "legacy_bbox"` e `rig_engine_fallback_reason` nel manifest e toast UI `⚠️`.
    - `RiggabilityChecker` (criteri **B1** span laterale X per centauro vs quadrupede e **B3** anti-vicolo cieco con `alternatives=["static_export","rigid_prop","skeleton_studio"]` e `fused_base_humanoid_upper` per basi fuse con braccia/testa reali; **zero B2**, **4/4 held-out invariati**).
    - Nota: il punteggio storico `19/19` di `test_branch_classification.py` era misurato su `Trimesh` (non su path `.glb`); aggiornato ora al percorso `.glb` di produzione (`15/15` tuning + `4/4` held-out = `19/19`).
@@ -202,7 +202,7 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 ## 12. Fix Difetto 2B — Preservazione Bind Pose REST in FBX / Unity / GLB / `.blend` (27 Novembre 2026)
 
 1. **Causa radice verificata A/B**: l'importer FBX di Unity 6 popola i `Transform` iniziali del prefab (`Animator.enabled = false`) valutando `AnimStack[0]` a `t=0` (`idle`), sovrascrivendo le `Lcl` REST dei `LimbNode` (anche forzando `rest=True`).
-2. **Soluzione (Approccio A1)**: [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) esporta il `.glb` con `export_rest_position_armature=True`, poi per il solo `.fbx` antepone temporaneamente una traccia NLA 2-frame `__Falco_BindPose__` (tutti i `pose_bones` a identità) + `rest=True` sui `LimbNode` e ripristina tutto prima di salvare il `.blend`. [Falco3DGenAssetPostprocessor.cs](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/unity/Falco3DGenAssetPostprocessor.cs) filtra `__Falco_BindPose__` preservando esattamente le `8` clip.
+2. **Soluzione (Approccio A1)**: [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py) esporta il `.glb` con `export_rest_position_armature=True`, poi per il solo `.fbx` antepone temporaneamente una traccia NLA 2-frame `__Falco_BindPose__` (tutti i `pose_bones` a identità) + `rest=True` sui `LimbNode` e ripristina tutto prima di salvare il `.blend`. [Falco3DGenAssetPostprocessor.cs](file:///c:/Users/Utente/Downloads/Falco3DGen/tests/unity/Falco3DGenAssetPostprocessor.cs) filtra `__Falco_BindPose__` preservando esattamente le `8` clip.
 3. **Verifica & Rimisurazione Baseline**:
    - `test_defect_2b_bind_pose.py` (`OK`), `test_phase_g2a1_orientation_and_router.py` + `test_branch_classification.py` + `test_phase4_skeleton_editor.py` (`11/11 OK`), `test_phase2a2_unified.py` (`OK`), `test_phase2_humanoid_quality.py` (`OK`, con `real_dense_203k` registrato come fallimento noto in `11-LIMITI-NOTI-E-DEBITO.md`).
    - Unity 6 `Animator.enabled = false`: `BronzeKnight` `-0.53°`, `CanonTPose` `-1.98°`, `CanonAPose` `-43.06°` (A-pose preservata), `clips=8`, diff `idle`/`walk` `<= 0.002 mm`. Rimisurate le 7 baseline G0 in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
@@ -213,7 +213,7 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 
 1. **Causa radice verificata (su `5e007ac`, `ac635c5` e `9bef5eb`)**:
    - Sui T-pose larghi con apertura alare `W_x > H_z` (`cavaliere_bronzo_fronte.png`: `W_x = 1.6968 m > H_z = 1.4000 m`), `pitch = np.max(extents) / 44` usava l'apertura braccia `X`, riducendo `suppress_radius_vox` da `9` a `7` voxel (`0.1928 H`). Ciascuno stivale (`0.2204 H`) emetteva così 2 `ground_tips` distinti (`4` totali) e la soglia a rasoio `y_span > 0.22 * H` (`0.2204 H > 0.2200 H`, margine `0.56 mm`) innescava la Regola #2 (`ambiguous -> quadruped`, `4` clip). Inoltre la Regola #1b (`extents[2] < 1.05 * max(extents[0], extents[1])`) confondeva larghezza braccia `X` e profondità `Y`.
-2. **Correzione ([curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/curve_skeleton.py), [riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/riggability_checker.py)) — `5` nuove soglie dichiarate (zero ritaratura su `held_out`)**:
+2. **Correzione ([curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/curve_skeleton.py), [riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/riggability_checker.py)) — `5` nuove soglie dichiarate (zero ritaratura su `held_out`)**:
    - **Soglia #1 (`max_aspect_floor_ratio = 2.0`)**: `pitch = max(max(extents[1], extents[2]) / 44, max(extents) / 88)` con NMS continuo — tarata su `CanonTPose`, `BronzeKnight_Baseline` (`W/H=1.18`), `BronzeKnight_2B` (`1.21`), `QuadrupedDog`.
    - **Soglia #2 (`sole_fusion_max_dx_ratio = 0.16 * H`)**: `fuse_sole_ground_tips()` fonde punta+tallone nella stessa componente connessa plantare (`z_rel <= 0.18 H`) entro la larghezza laterale di una suola — tarata su `BronzeKnight_2B` (`|dx| 0.02..0.06 H`) e `Homer` (`|dx| ~ 0.20 H`).
    - **Soglia #3 (`shaft_band_z_min_ratio = 0.06 * H`)**: banda caviglia `[0.06 H, 0.18 H]` sopra basamenti e sotto il ventre di quadrupedi bassi (`AmbiguousCentaurRobot`, `real_fixture_animal`).
@@ -230,7 +230,7 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 ## 14. R0 Fix-2 — `provenance` Grafo Scheletro, Invalidazione Stato Stale & Guardia Conflitti `400` (28 Novembre 2026)
 
 1. **Causa radice risolta**: `index.html` tratteneva il grafo `quadruped` di una proposta/esportazione precedente in `activeSkeletonGraph` quando l'utente cambiava `#rig-type`/`#rig-mode-selector` verso `humanoid` nella stessa sessione, e `rig_and_animate.py` dava precedenza silenziosa a `if joints_graph is not None:` rispetto a `rig_type="humanoid"` (`BronzeKnight_2B_Humanoid` uscito come `quadruped` 21 ossa invece di `humanoid`).
-2. **Interventi ([skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_graph.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/engine.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py), [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+2. **Interventi ([skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_graph.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/engine.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_templates.py), [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
    - Introdotto `provenance: {"origin": "auto"|"edited", "template", "rig_mode_at_propose", "source_glb"}` in `SkeletonGraph` (aggiornato automaticamente a `"edited"` in `_mark_modified()`, preservato negli snapshot Undo/Redo).
    - `syncRigModeUI()` invalida `activeSkeletonGraph` su ogni cambio modalità verso una modalità incompatibile (`preserveGraph` solo per sync interni), più guardia `source_glb` prima del submit.
    - `run_rig_and_animate()` / `POST /api/rig_animate_export` restituisce **HTTP `400`** esplicito se `rig_type` esplicito (`humanoid`/`prop`/`prop_mechanical`/`manual`) confligge con un grafo `origin="auto"`; se invece `origin=="edited"`, il grafo utente prevale registrando `graph_override` esplicito nei manifest `{unity,blender}`, nei warning e nel toast UI (Regola 8).
@@ -246,7 +246,7 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 1. **Causa radice risolta**:
    - Quando `<model-viewer>` caricava `*_animated.glb` normalizzato da `import_and_prepare_mesh()` (`[0, 1.80 m]`, `tgt.y = +0.90 m`), `activeSkeletonGraph` (o le successive `proposeSkeleton` su `extractedGlbPath` centrato in `[-0.41, +0.41]`) rimaneva nello spazio grezzo pre-normalizzazione facendo disegnare l'intero scheletro sotto il bacino.
    - Inoltre `loaded.geometry.values()` in `engine.py`/`skeleton_templates.py` scartava eventuali trasformazioni dei nodi nel scene-graph glTF, `Foot.tail` in `from_humanoid_joints_dict` scendeva `0.01 * H` (`-18 mm`) sotto `z_min`, e `resetModelViewer()` lasciava `autoplay` attivo in Studio.
-2. **Interventi ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py), [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/engine.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_templates.py), [skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/skeleton_graph.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
+2. **Interventi ([blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py), [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py), [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py), [engine.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/engine.py), [skeleton_templates.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_templates.py), [skeleton_graph.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/skeleton_graph.py), [index.html](file:///c:/Users/Utente/Downloads/Falco3DGen/index.html))**:
    - Propagato `transform_meta` nei manifest `{unity,blender}` e nelle risposte JSON di `/api/rig_animate_export` / `/api/rebake_animation`; introdotta `applyTransformMetaToSkeletonGraph()` (`coordinate_space="blender_normalized"`) e `getViewerMeshGlbPath()` affinché overlay, proposta e `clamp_point` usino sempre lo stesso spazio della mesh visualizzata.
    - Sostituita la concatenazione dei nodi glTF con `loaded.to_mesh()` e vincolati `Head.tail`/`Foot.tail` entro `[z_min + 0.005*H, z_max]`.
    - Introdotta `_pauseViewerToRestPose()` per rimuovere `autoplay` e azzerare `animationName=''`, `currentTime=0` all'ingresso/caricamento in Studio.

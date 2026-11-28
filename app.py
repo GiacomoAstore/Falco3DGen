@@ -22,7 +22,7 @@ from PIL import Image
 
 import threading
 
-from pixal3d.utils.gpu_semaphore import GpuBusyError, GpuExecutionGate
+from falco3dgen.utils.gpu_semaphore import GpuBusyError, GpuExecutionGate
 
 # Lock for model initialization and bounded GPU execution semaphore (shared across Gradio & FastAPI)
 init_lock = threading.Lock()
@@ -265,7 +265,7 @@ def _get_or_create_mv_pipeline() -> Pixal3DMVImageTo3DPipeline:
             return mv_pipeline
         init_models()
         from huggingface_hub import hf_hub_download
-        import pixal3d.models as pixal_models
+        import falco3dgen.models as falco_models
 
         model_path = "TencentARC/Pixal3D"
         mv_models = dict(pipeline.models)
@@ -287,7 +287,7 @@ def _get_or_create_mv_pipeline() -> Pixal3DMVImageTo3DPipeline:
                 ckpt_rel = ckpt_map.get(k)
                 if ckpt_rel:
                     print(f"[Pipeline-MV] Loading official MV denoiser '{k}' -> {ckpt_rel}")
-                    mv_models[k] = pixal_models.from_pretrained(f"{model_path}/{ckpt_rel}")
+                    mv_models[k] = falco_models.from_pretrained(f"{model_path}/{ckpt_rel}")
         except Exception as exc:
             print(f"[Pipeline-MV] Warning: failed loading dedicated *_mv flow weights ({exc}); using single-view weights.")
 

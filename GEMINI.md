@@ -41,6 +41,10 @@
 - **Override Non Distruttivi**: Quando un override manuale (es. `force_humanoid=true`) forza il rigging su una posa o geometria rifiutata dall'analisi automatica, il manifest e l'interfaccia NON devono falsificare `quality_gate_passed=true` né scartare `pose_analysis`, `fallback_reason` o `riggability.warnings`.
 - **Niente Indici Anatomici Hardcoded**: Negli script di verifica Unity/Blender, indici di muscoli, ossa o canali vanno risolti dinamicamente per nome (es. `HumanTrait.MuscleName`), mai con numeri magici fissi (caso storico: indice `44`/`53` letto come Forearm Twist invece di `Hand Down-Up`).
 
-
+## 9. Standard Rig e Animazioni e Gate (`docs/standard_animation/`)
+- Prima di toccare scheletro, pesi o clip leggi `docs/standard_animation/layers.md`; non caricare altri file della cartella se non richiesto dallo strato corrente.
+- **Mai creare, validare o dichiarare PASS animazioni su un rig difettoso**: se scatta un gate di `layers.md` (ossa obbligatorie mancanti non riparabili, `rig_integrity` o `quality_gate_passed` falliti, `pose_severity=extreme_pose`, `requires_skeleton_editor=true`) fermati e riferisci in una riga.
+- Sorgente clip prima di R3a e Cancelli Visivi #1/#2 della Fase R spettano all'utente: l'agente non decide e non supera.
+- Nessun `git push`, nessun nuovo branch; i tag sono ammessi solo se previsti dal piano (es. `pre-rename`).
 
 

@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 from utils import parse_view_indices
 
-import pixal3d.models as models
+import falco3dgen.models as models
 
 torch.set_grad_enabled(False)
 

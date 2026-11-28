@@ -62,7 +62,7 @@ $$\text{Analisi} \longrightarrow \text{Piano} \longrightarrow \text{Esecuzione} 
 
 Il progetto segue un modello di governance guidato dal committente:
 1. **Pianificazione Esplicita per Fasi**: Gli interventi architetturali complessi sono preceduti da un documento di piano in `docs/plans/` (es. [docs/plans/rigging-v2.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/plans/rigging-v2.md)) e approvati dal committente prima dell'implementazione.
-2. **Evoluzione Controllata del Pipeline Blender**: [pixal3d/utils/blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py) (un tempo congelato come legacy) è oggi evoluto e protetto da una suite multi-livello (unit test Python/Blender, Chrome Web UI E2E e verificatori automatici Unity 6 `6000.5.4f1`).
+2. **Evoluzione Controllata del Pipeline Blender**: [falco3dgen/utils/blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py) (un tempo congelato come legacy) è oggi evoluto e protetto da una suite multi-livello (unit test Python/Blender, Chrome Web UI E2E e verificatori automatici Unity 6 `6000.5.4f1`).
 3. **Metriche Oggettive di Accettazione**: Ogni iterazione richiede evidenze misurabili (test unitari verdi, `0` errori JS su Chrome reale, metriche PBR/rigging in Unity 6 / Blender 5.2.3 LTS e tracciamento nel [CHANGELOG.md](file:///c:/Users/Utente/Downloads/Falco3DGen/CHANGELOG.md)).
 
 ---

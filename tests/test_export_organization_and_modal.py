@@ -4,7 +4,7 @@ import shutil
 import tempfile
 import unittest
 
-from pixal3d.utils.rig_and_animate import (
+from falco3dgen.utils.rig_and_animate import (
     find_blender_executable,
     resolve_unique_export_dir,
     run_rig_and_animate,

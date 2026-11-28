@@ -1,10 +1,12 @@
 import importlib
+import sys
 
 __attributes = {
-    "Pixal3DImageTo3DPipeline": "pixal3d_image_to_3d",
-    "Pixal3DMVImageTo3DPipeline": "pixal3d_mv_image_to_3d",
-    "Falco3DGenImageTo3DPipeline": "pixal3d_image_to_3d",
-    "Falco3DGenMVImageTo3DPipeline": "pixal3d_mv_image_to_3d",
+    "Pixal3DImageTo3DPipeline": "falco3dgen_image_to_3d",
+    "Pixal3DMVImageTo3DPipeline": "falco3dgen_mv_image_to_3d",
+    "Falco3DGenImageTo3DPipeline": "falco3dgen_image_to_3d",
+    "Falco3DGenMVImageTo3DPipeline": "falco3dgen_mv_image_to_3d",
+    "Trellis2ImageTo3DPipeline": "falco3dgen_image_to_3d",
 }
 
 
@@ -45,11 +47,13 @@ def from_pretrained(path: str):
 
     with open(config_file, 'r') as f:
         config = json.load(f)
-    return globals()[config['name']].from_pretrained(path)
+    cls_name = config['name']
+    pipe_cls = getattr(sys.modules[__name__], cls_name)
+    return pipe_cls.from_pretrained(path)
 
 
-# For PyLance
+# For Pylance
 if __name__ == '__main__':
     from . import samplers, rembg
-    from .pixal3d_image_to_3d import Pixal3DImageTo3DPipeline
-    from .pixal3d_mv_image_to_3d import Pixal3DMVImageTo3DPipeline
+    from .falco3dgen_image_to_3d import Falco3DGenImageTo3DPipeline, Pixal3DImageTo3DPipeline
+    from .falco3dgen_mv_image_to_3d import Falco3DGenMVImageTo3DPipeline, Pixal3DMVImageTo3DPipeline

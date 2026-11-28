@@ -11,7 +11,7 @@ from easydict import EasyDict as edict
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
 
-import pixal3d.models as models
+import falco3dgen.models as models
 
 torch.set_grad_enabled(False)
 

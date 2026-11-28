@@ -9,7 +9,7 @@ import json
 import trimesh
 
 sys.path.insert(0, "/app")
-from pixal3d.rigging import estimate_humanoid_joints
+from falco3dgen.rigging import estimate_humanoid_joints
 
 FIXTURES_DIR = "/app/tests/fixtures"
 HELD_OUT_DIR = "/app/tests/fixtures/held_out"

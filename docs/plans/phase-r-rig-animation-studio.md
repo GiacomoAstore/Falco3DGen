@@ -23,7 +23,7 @@
 4. **Add-on Blender Host (`R5`)**: confermato come fetta opzionale successiva a `R4`.
 5. **Nota metodologica sul Difetto 2A (`UpperArm` e gambe)**:
    - L'inclinazione visiva della colonna di ~30° **non** è una grandezza misurata (il bind tilt misurato `Hips -> Neck` è `6.08°`) e **non va usata come causa**.
-   - La **causa provata** del Difetto 2A è [joint_estimator.py:132,160](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py#L132) (`p_chest[1] = 0.0` forzato da `is_symmetric`, che blocca torace e `UpperArm.head` a `Y ≈ 0` anziché seguire il centroide della sezione reale della spalla/arto) unita alla discesa puramente verticale di ginocchia e caviglie ([joint_estimator.py:284-289](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/joint_estimator.py#L284-L289)). In `G2b` tutte le posizioni articolari deriveranno dalle sezioni reali della mesh.
+   - La **causa provata** del Difetto 2A è [joint_estimator.py:132,160](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/joint_estimator.py#L132) (`p_chest[1] = 0.0` forzato da `is_symmetric`, che blocca torace e `UpperArm.head` a `Y ≈ 0` anziché seguire il centroide della sezione reale della spalla/arto) unita alla discesa puramente verticale di ginocchia e caviglie ([joint_estimator.py:284-289](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/joint_estimator.py#L284-L289)). In `G2b` tutte le posizioni articolari deriveranno dalle sezioni reali della mesh.
 
 ---
 

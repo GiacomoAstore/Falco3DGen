@@ -16,7 +16,7 @@ import numpy as np
 import trimesh
 
 sys.path.insert(0, "/app")
-from pixal3d.rigging import estimate_humanoid_joints, RiggingV2Config
+from falco3dgen.rigging import estimate_humanoid_joints, RiggingV2Config
 
 def create_bone_cylinder(radius, p1, p2):
     p1 = np.array(p1, dtype=float)

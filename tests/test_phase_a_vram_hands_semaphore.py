@@ -11,7 +11,7 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
 class TestPhaseAVramHandsSemaphore(unittest.TestCase):
     def test_gpu_semaphore_mutual_exclusion_telemetry_and_busy_error(self):
-        from pixal3d.utils.gpu_semaphore import GpuBusyError, GpuExecutionGate
+        from falco3dgen.utils.gpu_semaphore import GpuBusyError, GpuExecutionGate
 
         with self.assertRaises(ValueError):
             GpuExecutionGate(max_concurrent=0)
@@ -119,14 +119,14 @@ class TestPhaseAVramHandsSemaphore(unittest.TestCase):
         self.assertIn('_purge_system_cache_impl(scope="tmp", max_age_sec=max_age_sec)', app_txt)
 
     def test_legacy_destructive_hand_grafting_removed(self):
-        from pixal3d.utils.rig_and_animate import run_rig_and_animate
+        from falco3dgen.utils.rig_and_animate import run_rig_and_animate
 
-        self.assertFalse(os.path.isdir(os.path.join(REPO_ROOT, "pixal3d", "anatomy")))
+        self.assertFalse(os.path.isdir(os.path.join(REPO_ROOT, "falco3dgen", "anatomy")))
 
         sig = inspect.signature(run_rig_and_animate)
         self.assertNotIn("refine_hands", sig.parameters)
 
-        blender_script = os.path.join(REPO_ROOT, "pixal3d", "utils", "blender_rig_pipeline.py")
+        blender_script = os.path.join(REPO_ROOT, "falco3dgen", "utils", "blender_rig_pipeline.py")
         with open(blender_script, "r", encoding="utf-8") as f:
             bs_txt = f.read()
         self.assertNotIn("--refine_hands", bs_txt)

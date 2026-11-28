@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
-from pixal3d.utils import rig_and_animate as rna
+from falco3dgen.utils import rig_and_animate as rna
 
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -58,7 +58,7 @@ class TestPhaseG1ClipIntegrity(unittest.TestCase):
         sig = inspect.signature(rna.run_rig_and_animate)
         self.assertEqual(sig.parameters["animation"].default, "all_standard")
 
-        with open(os.path.join(REPO_ROOT, "pixal3d", "utils", "blender_rig_pipeline.py"), "r", encoding="utf-8") as f:
+        with open(os.path.join(REPO_ROOT, "falco3dgen", "utils", "blender_rig_pipeline.py"), "r", encoding="utf-8") as f:
             brp_src = f.read()
         self.assertIn('--animation", choices=ANIMATION_PRESETS, default="all_standard"', brp_src)
 

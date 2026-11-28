@@ -14,7 +14,7 @@ os.environ.setdefault("ATTN_BACKEND", "flash_attn")
 os.environ["FLEX_GEMM_AUTOTUNE_CACHE_PATH"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autotune_cache.json')
 os.environ["FLEX_GEMM_AUTOTUNER_VERBOSE"] = '1'
 
-from pixal3d.pipelines import Pixal3DImageTo3DPipeline
+from falco3dgen.pipelines import Pixal3DImageTo3DPipeline
 import o_voxel
 
 # ============================================================================
@@ -58,7 +58,7 @@ IMAGE_COND_CONFIGS = {
 # ============================================================================
 
 def build_image_cond_model(config: dict):
-    from pixal3d.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjFeatureExtractor
+    from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjFeatureExtractor
     model = DinoV3ProjFeatureExtractor(**config)
     model.eval()
     return model

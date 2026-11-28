@@ -48,10 +48,10 @@ flowchart TD
 - **Porte Esportate**: `7860:7860` (esposta su `0.0.0.0` e `[::]`).
 - **Processo Principale**: `python app.py --low_vram --bg_init --host 0.0.0.0 --port 7860` ([Dockerfile](file:///c:/Users/Utente/Downloads/Falco3DGen/Dockerfile#L75), [docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L7)).
 - **Concorrenza GPU & Garbage Collection**:
-  - [gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/gpu_semaphore.py): `GpuExecutionGate(max_concurrent=1)` serializza tutti i job GPU (`generate`, `extract_glb`, `text_to_image`, `synthesize_multiview`) esponendo stato coda non bloccante.
-  - [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/tmp_storage_gc.py): daemon periodico e hook post-job per `/app/tmp` (TTL 30 minuti, quota LRU `1024 MB`, rimozione immediata delle `work_dir` `rig_*`/`rebake_*`, pruning directory vuote e sweep `/tmp/gradio`).
-- **Processi Secondari (on-demand)**: Invocazioni CLI di Blender 4.0.2 headless da [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py#L390-L465):
-  `blender --background --python pixal3d/utils/blender_rig_pipeline.py -- <args>`
+  - [gpu_semaphore.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/gpu_semaphore.py): `GpuExecutionGate(max_concurrent=1)` serializza tutti i job GPU (`generate`, `extract_glb`, `text_to_image`, `synthesize_multiview`) esponendo stato coda non bloccante.
+  - [tmp_storage_gc.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/tmp_storage_gc.py): daemon periodico e hook post-job per `/app/tmp` (TTL 30 minuti, quota LRU `1024 MB`, rimozione immediata delle `work_dir` `rig_*`/`rebake_*`, pruning directory vuote e sweep `/tmp/gradio`).
+- **Processi Secondari (on-demand)**: Invocazioni CLI di Blender 4.0.2 headless da [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py#L390-L465):
+  `blender --background --python falco3dgen/utils/blender_rig_pipeline.py -- <args>`
 - **Shared Memory**: `shm_size: "8gb"` ([docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L35)).
 - **Volumi Montati** ([docker-compose.yml](file:///c:/Users/Utente/Downloads/Falco3DGen/docker-compose.yml#L22-L27)):
   - `.` $\leftrightarrow$ `/app`: Live code mounting del repository (`main`).
@@ -69,7 +69,7 @@ flowchart TD
     UserIn["Input Utente: Prompt Testuale / Immagine Singola / Multi-Vista 4 Angoli"] --> RouterInput{Modalita Input?}
 
     subgraph Stage1["1. Preprocessing, Auto-MV & Conditioning"]
-        RouterInput -->|Prompt Testuale| T2I["/api/text_to_image\npixal3d/utils/text_to_image.py"]
+        RouterInput -->|Prompt Testuale| T2I["/api/text_to_image\nfalco3dgen/utils/text_to_image.py"]
         T2I --> RawImg["Immagine 2D RGB"]
         RouterInput -->|Immagine Singola| RawImg
         RawImg -->|Opzionale Auto-MV Beta| Zero123["Zero123++ v1.2\nmultiview_synthesizer.py\n(6 viste 320x320 -> 4 angoli)"]
@@ -84,15 +84,15 @@ flowchart TD
 
     subgraph Stage2["2. Generazione 3D Neurale (GpuExecutionGate max_concurrent=1)"]
         MoGe & DINO --> PipeChoice{Single-View o Multi-Vista?}
-        PipeChoice -->|Single-View| SVDiT["pixal3d_image_to_3d.py\n1536 default | euler_aaa 18 step"]
-        PipeChoice -->|Multi-Vista 4 Angoli| MVDiT["pixal3d_mv_image_to_3d.py\n4 denoiser ufficiali *_mv (pipeline_mv.json)"]
+        PipeChoice -->|Single-View| SVDiT["falco3dgen_image_to_3d.py\n1536 default | euler_aaa 18 step"]
+        PipeChoice -->|Multi-Vista 4 Angoli| MVDiT["falco3dgen_mv_image_to_3d.py\n4 denoiser ufficiali *_mv (pipeline_mv.json)"]
         SVDiT --> Latents["Sparse Coords + Shape SLAT + Texture SLAT"]
         MVDiT --> Latents
     end
 
     subgraph Stage3["3. Estrazione Mesh & Baking PBR AAA 4K"]
         Latents --> Decoders["Shape & Tex VAE Decoders\n(FlexiCubes / Dual Contouring)"]
-        Decoders --> Baker["pixal3d/utils/aaa_pbr_baker.py (to_glb_aaa)\n4K PNG Lossless + High->Low Normal + Cavity AO + UV Dilation"]
+        Decoders --> Baker["falco3dgen/utils/aaa_pbr_baker.py (to_glb_aaa)\n4K PNG Lossless + High->Low Normal + Cavity AO + UV Dilation"]
         Baker --> PreviewGLB["Asset 3D Estratto (.glb)\n/app/tmp/<session>.glb"]
     end
 
@@ -103,7 +103,7 @@ flowchart TD
         CatRouter -->|Prop Meccanico| MechRig["Template mechanical_prop\n(4 ossa rigide 100%)"]
         CatRouter -->|Non-Umanoide: Quadruped/Bird/Biped/Serpent/Tree| NonHumRig["SkeletonGraph + CurveSkeleton + SDFClamper\n(5 template Generic)"]
         CatRouter -->|Umanoide Mecanim| HumRig["JointEstimator Sub-Voxel (19 ossa)\n+ Fase E hand_face_rig.py\n(+30 dita, Jaw/Occhi = 52 ossa + 5 blendshapes)"]
-        MechRig & NonHumRig & HumRig --> BlenderEngine["pixal3d/utils/blender_rig_pipeline.py (Blender 4.0.2)\nSkinning Geodetico/Difensivo v2\n+ Fase D mocap_retargeter.py (8 clip BVH NLA)"]
+        MechRig & NonHumRig & HumRig --> BlenderEngine["falco3dgen/utils/blender_rig_pipeline.py (Blender 4.0.2)\nSkinning Geodetico/Difensivo v2\n+ Fase D mocap_retargeter.py (8 clip BVH NLA)"]
         PropExport & BlenderEngine --> OutUnity["exports/<nome>/unity/\nFBX + PBR PNG 4K + Manifest JSON"]
         PropExport & BlenderEngine --> OutBlender["exports/<nome>/blender/\nBLEND + GLB + Texture PBR 4K"]
     end
@@ -113,7 +113,7 @@ flowchart TD
 
 ## 3. Alberatura del Repository e Spiegazione dei Componenti
 
-La cartella fisica del package applicativo è `pixal3d/`; la cartella `falco3dgen/` contiene esclusivamente lo shim di alias minuscolo [falco3dgen/\_\_init\_\_.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/__init__.py) che registra `sys.modules['falco3dgen'] = pixal3d`.
+La cartella fisica del package applicativo è `falco3dgen/` ([falco3dgen/\_\_init\_\_.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/__init__.py)), mentre [falco3dgen/pipelines/\_\_init\_\_.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/pipelines/__init__.py) conserva gli alias `Pixal3DImageTo3DPipeline` e `Pixal3DMVImageTo3DPipeline` per i checkpoint `TencentARC/Pixal3D`.
 
 ```text
 Falco3DGen/
@@ -130,17 +130,15 @@ Falco3DGen/
 │   └── state/                       # Snapshot aggiornato dello stato reale (00..13 + UNITY-CHECKLIST.md)
 │       └── screenshots/             # Evidenze visuali Web UI, Skeleton Studio, Blender 5.2.3 & PBR 4K
 ├── exports/                         # Cartella esclusiva export: exports/<nome>/{unity,blender}/
-├── falco3dgen/                      # Shim di alias minuscolo verso il package fisico pixal3d/
-│   └── __init__.py
-├── hf_cache/                        # Cache montata su host per checkpoint HuggingFace
-├── pixal3d/                         # Package Python applicativo principale
+├── falco3dgen/                      # Package Python applicativo principale
+│   ├── __init__.py
 │   ├── datasets/                    # Loader per dataset 3D volumetrici e PBR
 │   ├── models/                      # Reti PyTorch (DiT, Sparse Conv, SC-VAE, Flow Matching)
 │   ├── modules/                     # Attention (SDPA/RoPE), Sparse Tensor, image_feature_extractor
 │   ├── pipelines/                   # Pipeline di inferenza attive:
 │   │   ├── base.py                  # Lifecycle GPU/CPU, DiskOffloadedModel & fastcache
-│   │   ├── pixal3d_image_to_3d.py   # Pipeline single-view (1536 default, euler_aaa, NAF 1024 bf16)
-│   │   ├── pixal3d_mv_image_to_3d.py # Pipeline multi-vista 4 angoli con i 4 denoiser ufficiali *_mv
+│   │   ├── falco3dgen_image_to_3d.py    # Pipeline single-view (1536 default, euler_aaa, NAF 1024 bf16)
+│   │   ├── falco3dgen_mv_image_to_3d.py # Pipeline multi-vista 4 angoli con i 4 denoiser ufficiali *_mv
 │   │   ├── rembg/                   # Wrapper BiRefNet / rimozione sfondo
 │   │   └── samplers/                # FlowEulerSampler (modalità euler / euler_aaa) + CFG mixins
 │   ├── renderers/                   # Renderer differenziabili (mesh, PBR, voxel via nvdiffrast)
@@ -153,6 +151,7 @@ Falco3DGen/
 │   │   ├── hand_face_rig.py         # Fase E: 30 ossa dita non-distruttive + Jaw/Occhi + 5 blendshapes
 │   │   ├── joint_estimator.py       # Stima sub-voxel 19 giunti Mecanim core
 │   │   ├── riggability_checker.py   # Category Router (umanoide, creatura, prop)
+├── hf_cache/                        # Cache montata su host per checkpoint HuggingFace
 │   │   ├── sdf_clamping.py          # Clamping difensivo dei giunti dentro l'EDT volume
 │   │   ├── skeleton_graph.py        # Contratto grafo ossa universale serializzabile (ADR-001)
 │   │   └── skeleton_templates.py    # 6 template morfologici + prop + mechanical_prop

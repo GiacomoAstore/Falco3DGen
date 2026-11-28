@@ -39,7 +39,7 @@ os.environ.setdefault("ATTN_BACKEND", "flash_attn")
 os.environ["FLEX_GEMM_AUTOTUNE_CACHE_PATH"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'autotune_cache.json')
 os.environ["FLEX_GEMM_AUTOTUNER_VERBOSE"] = '1'
 
-from pixal3d.pipelines import Pixal3DMVImageTo3DPipeline
+from falco3dgen.pipelines import Pixal3DMVImageTo3DPipeline
 import o_voxel
 
 # ============================================================================
@@ -93,7 +93,7 @@ IMAGE_COND_CONFIGS = {
 # ============================================================================
 
 def build_image_cond_model(config: dict):
-    from pixal3d.trainers.flow_matching.mixins.image_conditioned_proj import (
+    from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import (
         DinoV3ProjMultiViewFeatureExtractor,
     )
     model = DinoV3ProjMultiViewFeatureExtractor(**config)
@@ -252,7 +252,7 @@ def check_main_view(views: dict, atol: float = 1e-4):
     rig gets rotated relative to the object and the generated mesh comes out in a
     different frame than the models were trained for.
     """
-    from pixal3d.trainers.flow_matching.mixins.image_conditioned_proj import ProjGridMV
+    from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import ProjGridMV
     F = ProjGridMV(grid_resolution=2, image_resolution=64).front_view_transform_matrix.clone()
     F[1, 3] = -views['camera_distance'][0, 0]
     err = float((views['transform_matrix'][0, 0] - F).abs().max())

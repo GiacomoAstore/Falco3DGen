@@ -7,7 +7,7 @@ Headless Blender pipeline for Falco3DGen:
 5. Exports animated .glb (web preview), Unity .fbx (embedded textures), and .blend.
 
 Usage:
-    blender --background --python pixal3d/utils/blender_rig_pipeline.py -- \
+    blender --background --python falco3dgen/utils/blender_rig_pipeline.py -- \
         --input_glb input.glb --output_dir ./exports --prefix asset --rig_type humanoid --animation walk
 """
 
@@ -42,8 +42,8 @@ from scipy.spatial import cKDTree
 from mathutils import Euler, Matrix, Vector
 from mathutils.geometry import intersect_point_line
 
-from pixal3d.rigging.curve_skeleton import detect_facing_direction_vertices, detect_facing_direction_with_meta
-from pixal3d.rigging.skeleton_graph import MECANIM_REQUIRED_SET
+from falco3dgen.rigging.curve_skeleton import detect_facing_direction_vertices, detect_facing_direction_with_meta
+from falco3dgen.rigging.skeleton_graph import MECANIM_REQUIRED_SET
 
 
 ANIMATION_PRESETS = ("idle", "walk", "run", "jump", "crouch", "combat", "wave", "spin", "all_standard", "none")
@@ -2137,7 +2137,7 @@ def generate_animation(
                 )
         elif rig_type == "humanoid" and not use_procedural_fallback:
             try:
-                from pixal3d.utils.mocap_retargeter import retarget_mocap_to_armature
+                from falco3dgen.utils.mocap_retargeter import retarget_mocap_to_armature
                 bpy.ops.object.mode_set(mode="OBJECT")
                 anim_meta = retarget_mocap_to_armature(arm_obj, animation, bounds, anim_params=anim_params)
                 set_active_single(arm_obj)
@@ -2509,7 +2509,7 @@ def apply_facial_blendshapes_to_mesh(mesh_obj, arm_obj, bounds: dict) -> list:
     """
     if mesh_obj is None or mesh_obj.type != "MESH" or len(mesh_obj.data.vertices) == 0:
         return []
-    from pixal3d.rigging.hand_face_rig import compute_facial_blendshape_deltas
+    from falco3dgen.rigging.hand_face_rig import compute_facial_blendshape_deltas
 
     n_verts = len(mesh_obj.data.vertices)
     raw_co = np.empty(n_verts * 3, dtype=np.float64)
@@ -2564,8 +2564,8 @@ def augment_humanoid_armature_hands_face(
     if arm_obj is None or (not include_fingers and not include_face_rig):
         return {"finger_bones": [], "face_bones": []}
 
-    from pixal3d.rigging.skeleton_graph import BoneNode, SkeletonGraph
-    from pixal3d.rigging.hand_face_rig import (
+    from falco3dgen.rigging.skeleton_graph import BoneNode, SkeletonGraph
+    from falco3dgen.rigging.hand_face_rig import (
         append_humanoid_finger_bones,
         append_humanoid_face_bones,
         MECANIM_FACE_BONES,

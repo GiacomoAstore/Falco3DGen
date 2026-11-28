@@ -12,7 +12,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from pixal3d.trainers.flow_matching.mixins.image_conditioned_proj import (
+from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import (
     ProjGridMV,
     compute_relative_calc_mat,
     project_points_to_image_batch,
@@ -97,7 +97,7 @@ class TestMultiViewCoherenceAndAllClips(unittest.TestCase):
     def test_mv_default_fusion_and_pipeline_mv_config(self):
         import inspect
         from huggingface_hub import hf_hub_download
-        from pixal3d.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjMultiViewFeatureExtractor
+        from falco3dgen.trainers.flow_matching.mixins.image_conditioned_proj import DinoV3ProjMultiViewFeatureExtractor
 
         sig = inspect.signature(DinoV3ProjMultiViewFeatureExtractor.__init__)
         self.assertEqual(float(sig.parameters["visibility_beta"].default), 0.0)
@@ -116,8 +116,8 @@ class TestMultiViewCoherenceAndAllClips(unittest.TestCase):
 
     def test_crotch_estimator_ignores_ankle_debris_and_stays_physiological(self):
         import trimesh
-        from pixal3d.rigging.joint_estimator import JointEstimator
-        from pixal3d.rigging.config import RiggingV2Config
+        from falco3dgen.rigging.joint_estimator import JointEstimator
+        from falco3dgen.rigging.config import RiggingV2Config
 
         # Build humanoid with a stray thin bar connecting ankles at z=0.18*1.8=0.324
         parts = [
@@ -137,7 +137,7 @@ class TestMultiViewCoherenceAndAllClips(unittest.TestCase):
         self.assertLessEqual(rel_crotch, 0.56)
 
     def test_face_bones_always_point_anterior_after_180_flip(self):
-        from pixal3d.utils.rig_and_animate import find_blender_executable
+        from falco3dgen.utils.rig_and_animate import find_blender_executable
         import trimesh
 
         blender_bin = find_blender_executable()
@@ -165,7 +165,7 @@ class TestMultiViewCoherenceAndAllClips(unittest.TestCase):
             m.export(in_glb)
             out_dir = os.path.join(td, "out")
             pipeline_script = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), "..", "pixal3d", "utils", "blender_rig_pipeline.py")
+                os.path.join(os.path.dirname(__file__), "..", "falco3dgen", "utils", "blender_rig_pipeline.py")
             )
             p = subprocess.run(
                 [
@@ -237,7 +237,7 @@ print('FACE_Y:' + json.dumps(res))
         self.assertLess(abs(h_fracs[0] - h_fracs[1]), 0.02)
 
     def test_all_standard_exports_all_8_clips_even_with_procedural_fallback(self):
-        from pixal3d.utils.rig_and_animate import find_blender_executable
+        from falco3dgen.utils.rig_and_animate import find_blender_executable
         import trimesh
 
         blender_bin = find_blender_executable()
@@ -263,7 +263,7 @@ print('FACE_Y:' + json.dumps(res))
             m.export(in_glb)
             out_dir = os.path.join(td, "out")
             pipeline_script = os.path.abspath(
-                os.path.join(os.path.dirname(__file__), "..", "pixal3d", "utils", "blender_rig_pipeline.py")
+                os.path.join(os.path.dirname(__file__), "..", "falco3dgen", "utils", "blender_rig_pipeline.py")
             )
             p = subprocess.run(
                 [

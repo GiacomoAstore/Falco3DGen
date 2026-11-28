@@ -838,3 +838,4 @@ class Pixal3DImageTo3DPipeline(Pipeline):
 
 
 Falco3DGenImageTo3DPipeline = Pixal3DImageTo3DPipeline
+Trellis2ImageTo3DPipeline = Pixal3DImageTo3DPipeline

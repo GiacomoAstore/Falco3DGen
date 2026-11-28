@@ -58,7 +58,7 @@ OUT_DIR = os.environ["FALCO_2B_TEST_OUT"]
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from pixal3d.utils import blender_rig_pipeline as brp
+from falco3dgen.utils import blender_rig_pipeline as brp
 
 KEY_BONES = [
     "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",

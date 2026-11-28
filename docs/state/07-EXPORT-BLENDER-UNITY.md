@@ -5,8 +5,8 @@
 
 ## 1. Formati di File Esportati & Versioni Blender
 
-Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor e alle texture PNG 4K sibling) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py):
-1. **glTF 2.0 Binary (`.glb`)**: Anteprima Web PBR, visualizzatore `<model-viewer>` e motori glTF nativi; l'estrazione base via `to_glb_aaa()` ([aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/aaa_pbr_baker.py)) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) utilizza di default **`250k` triangoli (`AAA High`)**, `remesh_project=0.9`, `micro_normal_strength=0.20` e `extension_webp=False` per garantire 4 texture PNG 4096×4096 lossless.
+Il sistema Falco3DGen esporta tre formati coordinati (oltre al JSON manifest per Unity Editor e alle texture PNG 4K sibling) per ciascun asset processato da [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py):
+1. **glTF 2.0 Binary (`.glb`)**: Anteprima Web PBR, visualizzatore `<model-viewer>` e motori glTF nativi; l'estrazione base via `to_glb_aaa()` ([aaa_pbr_baker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/aaa_pbr_baker.py)) e [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) utilizza di default **`250k` triangoli (`AAA High`)**, `remesh_project=0.9`, `micro_normal_strength=0.20` e `extension_webp=False` per garantire 4 texture PNG 4096×4096 lossless.
 2. **Autodesk FBX (`.fbx`)**: Formato di interscambio primario per **Unity 6 (`6000.5.4f1` URP / Standard)** e motori game.
 3. **Blender Project (`.blend`)**: File nativo con mesh, materiali PBR PNG 4096×4096, eventuale armatura/NLA e **scena studio HDRI completa**.
 
@@ -21,7 +21,7 @@ Tutte le esportazioni supportano sia l'export **statico senza scheletro/animazio
 ## 2. Dettaglio Tecnico per Formato
 
 ### A. Pipeline Materiali PBR Lossless (`prepare_pbr_materials_for_export`)
-- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L201) converte gli shader importati dal `.glb`:
+- Prima di salvare FBX e `.blend`, [`prepare_pbr_materials_for_export`](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L201) converte gli shader importati dal `.glb`:
   - Sostituisce il nodo glTF `Separate Color` e le immagini WEBP embedded con file PNG reali **4096×4096 bit-exact**: `_export_bpy_image_as_png()` salva direttamente `bpy.types.Image` via `img.save()` evitando il drift sRGB lineare (`max_diff = 0.0`).
   - Esporta ed impacchetta separatamente (4096×4096 lossless PNG):
     - `Material_0_albedo.png` (`sRGB`, collegato a `Principled BSDF -> Base Color` senza scurimento)
@@ -31,10 +31,10 @@ Tutte le esportazioni supportano sia l'export **statico senza scheletro/animazio
     - `Material_0_ao.png` (`Non-Color`, estratta da `glTF Material Output -> Occlusion` di `to_glb_aaa`, ricollegata al node group `glTF Material Output` per preservare `occlusionTexture` in `_animated.glb`, copiata in `*_textures/` per Unity `_OcclusionMap`, e collegata con `ShaderNodeMix` (`MULTIPLY`, Factor=`0.50`, nodo `Falco3DGen_AO_Multiply`) SOLO in `setup_studio_scene_for_blend()` dopo gli export GLB/FBX).
 
 ### B. Formato Autodesk FBX (`.fbx`) & GLB Animato (`.glb`)
-- **Generatore**: `bpy.ops.export_scene.fbx()` e `bpy.ops.export_scene.gltf()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py).
+- **Generatore**: `bpy.ops.export_scene.fbx()` e `bpy.ops.export_scene.gltf()` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py).
 - **Parametri Reali di Export**:
-  - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`, **`mesh_smooth_type="FACE"`**, **`use_tspace=True`** (tangenti MikkTSpace preservate insieme alle normali custom su rotazioni `+Y→-Y` via `mesh.transform(Matrix...)`; su `.glb` attivi `export_normals=True`, `export_tangents=True` e **`export_morph=True`** a [blender_rig_pipeline.py:2678](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L2678)).
-  - **Preservazione Shape Key / Blendshapes (Fase E)**: in export FBX viene impostato dinamicamente **`use_mesh_modifiers=not has_shape_keys`** (`use_mesh_modifiers=False` quando sono presenti shape key, [blender_rig_pipeline.py:2699](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L2699)) perché Blender scarterebbe altrimenti le shape key applicando i modificatori; in export GLB **`export_morph=True`** preserva i 5 morph target (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`).
+  - `global_scale=1.0`, `apply_scale_options="FBX_SCALE_UNITS"`, **`mesh_smooth_type="FACE"`**, **`use_tspace=True`** (tangenti MikkTSpace preservate insieme alle normali custom su rotazioni `+Y→-Y` via `mesh.transform(Matrix...)`; su `.glb` attivi `export_normals=True`, `export_tangents=True` e **`export_morph=True`** a [blender_rig_pipeline.py:2678](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L2678)).
+  - **Preservazione Shape Key / Blendshapes (Fase E)**: in export FBX viene impostato dinamicamente **`use_mesh_modifiers=not has_shape_keys`** (`use_mesh_modifiers=False` quando sono presenti shape key, [blender_rig_pipeline.py:2699](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L2699)) perché Blender scarterebbe altrimenti le shape key applicando i modificatori; in export GLB **`export_morph=True`** preserva i 5 morph target (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`).
   - `axis_forward="-Z"`, `axis_up="Y"` (convenzione Y-up Unity, con normalizzazione modello a `normalized_facing_axis="-Y"` in Blender).
   - Mesh statiche (`rig_type="none"`): `object_types={"MESH"}`, `bake_anim=False`, `has_skeleton=false`, `has_animation=false`.
   - Mesh riggate: `object_types={"ARMATURE", "MESH"}`, `use_armature_deform_only=True`, `add_leaf_bones=False`.
@@ -51,7 +51,7 @@ Tutte le esportazioni supportano sia l'export **statico senza scheletro/animazio
     - `650e17ae`, `2536cc6f`, `a38751de`, `131b7e24`, `16c04da3` e turnaround MV 8 clip: tutti **PASS**.
 
 ### C. Formato Progetto Blender (`.blend`) & Studio Lighting (`setup_studio_scene_for_blend`)
-- Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/blender_rig_pipeline.py#L366) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:
+- Dopo l'export di `.glb` e `.fbx` (così l'FBX per Unity resta privo di luci/camere), [`setup_studio_scene_for_blend`](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py#L366) configura la scena studio prima di `pack_all_images()` + `save_as_mainfile()`:
   - **HDRI World**: impacchettamento di `assets/hdri/forest.exr` nel World shader.
   - **Illuminazione a 3 punti**: `Falco3DGen_KeyLight`, `Falco3DGen_FillLight`, `Falco3DGen_RimLight` calibrate sui bounds della mesh.
   - **Camera & Color Management**: camera `Falco3DGen_Camera` centrata sull'oggetto e trasformazione colore `AgX`.
@@ -89,7 +89,7 @@ Tutti i file esportati dalla pipeline risiedono rigorosamente ed **esclusivament
 
 ## 5. Telemetria Baker & Quality Gate nei Manifest (`*_manifest.json`) — Fase F3
 
-Entrambi i manifest generati in `exports/<nome>/unity/<nome>_manifest.json` ed `exports/<nome>/blender/<nome>_manifest.json` propagano i metadati dal sidecar `<glb>.meta.json` prodotto durante l'estrazione ([rig_and_animate.py:85](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/utils/rig_and_animate.py#L85)), senza mai omettere silenziosamente la perdita di qualità:
+Entrambi i manifest generati in `exports/<nome>/unity/<nome>_manifest.json` ed `exports/<nome>/blender/<nome>_manifest.json` propagano i metadati dal sidecar `<glb>.meta.json` prodotto durante l'estrazione ([rig_and_animate.py:85](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py#L85)), senza mai omettere silenziosamente la perdita di qualità:
 
 | Campo Manifest | Valori Tipici (Sidecar Presente) | Valore con Sidecar Scaduto/Assente | Significato |
 | :--- | :--- | :--- | :--- |

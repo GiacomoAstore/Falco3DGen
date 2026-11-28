@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 import trimesh
 
-from pixal3d.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
+from falco3dgen.utils.rig_and_animate import find_blender_executable, run_rig_and_animate
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
