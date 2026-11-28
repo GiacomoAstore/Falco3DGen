@@ -75,6 +75,32 @@ def analyze_humanoid_pose_severity(
     }
 
 
+def fuse_sole_ground_tips(ground_tips: List[Dict[str, Any]], height: float) -> List[Dict[str, Any]]:
+    """
+    Fuse multiple geodesic ground tips (heel + toe) belonging to the same connected
+    plantar volume (plantar_comp_id >= 0 in z_rel <= 0.18*H) within the lateral width
+    of a single shoe/boot (|dx| <= 0.16*H), keeping the longest geodesic branch.
+    Prevents long biped boots from impersonating 4 quadruped paws while preserving
+    separate left/right shoes even when heels touch medially.
+    """
+    h = max(float(height or 1.0), 1e-4)
+    ordered = sorted(ground_tips, key=lambda b: float(b.get("geodesic_length", 0.0)), reverse=True)
+    fused: List[Dict[str, Any]] = []
+    for cand in ordered:
+        c_comp = int(cand.get("plantar_comp_id", -1))
+        cx = float(cand["tip_coord"][0])
+        merged = False
+        if c_comp >= 0:
+            for kept in fused:
+                k_comp = int(kept.get("plantar_comp_id", -2))
+                if c_comp == k_comp and abs(cx - float(kept["tip_coord"][0])) <= 0.16 * h:
+                    merged = True
+                    break
+        if not merged:
+            fused.append(cand)
+    return fused
+
+
 class RiggabilityChecker:
     def __init__(self, config: RiggingV2Config = None):
         self.config = config or RiggingV2Config()
@@ -99,7 +125,11 @@ class RiggabilityChecker:
 
         branches = skeleton_data["branches"]
         low_tips = [b for b in branches if (b["tip_coord"][2] - z_min) <= 0.35 * height]
-        ground_tips = [b for b in branches if (b["tip_coord"][2] - z_min) <= 0.18 * height]
+        raw_ground_tips = [b for b in branches if (b["tip_coord"][2] - z_min) <= 0.18 * height]
+        ground_tips = fuse_sole_ground_tips(raw_ground_tips, height)
+        num_lower_shafts = skeleton_data.get("num_lower_shafts")
+        if num_lower_shafts is None:
+            num_lower_shafts = len(ground_tips)
 
         # Helper to enrich return payload with v2 router metadata
         conf_map = joints_data.get("confidences", {}) if isinstance(joints_data, dict) else {}
@@ -201,7 +231,7 @@ class RiggabilityChecker:
                     ],
                     confidence_val=0.65,
                 )
-            elif len(ground_tips) >= 4 and extents[2] < 1.05 * max(extents[0], extents[1]):
+            elif len(ground_tips) >= 4 and extents[2] < 1.05 * extents[1]:
                 reason = f"Creatura quadrupede a base compatta/corazzata ({len(low_tips)} contatti alla base)."
                 return _finalize(
                     "c",
@@ -234,8 +264,11 @@ class RiggabilityChecker:
                     confidence_val=0.85,
                 )
 
-        # 2. Quadruped vs Centaur vs Chair (4+ ground legs)
-        if len(ground_tips) >= 4:
+        # 2. Quadruped vs Centaur vs Chair (4+ fused ground contacts AND >= 3 structural leg shafts).
+        #    Note: the legacy scalar check y_span > 0.22*H alone was razor-edge on armored biped boots
+        #    (e.g. BronzeKnight sabatons at 0.2204*H vs 0.2200*H); requiring num_lower_shafts >= 3
+        #    guarantees 2-legged humanoids (<= 2 shafts) never enter the multi-legged quadruped/chair rule.
+        if len(ground_tips) >= 4 and int(num_lower_shafts) >= 3:
             y_span = max(b["tip_coord"][1] for b in ground_tips) - min(b["tip_coord"][1] for b in ground_tips)
             if y_span > 0.22 * height:
                 root_x = float(skeleton_data.get("root_coord", [0.0, 0.0, 0.0])[0])

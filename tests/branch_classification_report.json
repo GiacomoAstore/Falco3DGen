@@ -87,26 +87,24 @@
       "pinned_limbs": []
     },
     "real_fixture_paperino": {
-      "expected": "b",
-      "actual": "b",
+      "expected": "c",
+      "actual": "c",
       "match": true,
-      "policy": "dynamic_rig_pinned",
-      "pinned_limbs": [
-        "left_arm"
-      ]
+      "policy": "fused_base_humanoid_upper",
+      "pinned_limbs": []
     },
     "real_fixture_animal": {
       "expected": "c",
       "actual": "c",
       "match": true,
-      "policy": "non_humanoid_or_non_riggable",
+      "policy": "non_humanoid_quadruped",
       "pinned_limbs": []
     },
     "real_fixture_object": {
-      "expected": "c",
-      "actual": "c",
+      "expected": "b",
+      "actual": "b",
       "match": true,
-      "policy": "non_humanoid_or_non_riggable",
+      "policy": "dynamic_rig_pinned",
       "pinned_limbs": []
     }
   },

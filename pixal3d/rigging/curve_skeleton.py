@@ -211,9 +211,12 @@ class CurveSkeletonExtractor:
         height = float(extents[2])
         z_min, z_max = bounds[0][2], bounds[1][2]
 
-        # 2. Voxelization
+        # 2. Voxelization: govern pitch by sagittal span max(Y_depth, Z_height) so lateral
+        #    arm-span (X) in wide T-pose never coarsens vertical/plantar voxel resolution,
+        #    with a 2x aspect safety floor (grid_res * 2 = 88) for ultra-wide props.
         grid_res = 44
-        pitch = float(np.max(extents) / grid_res)
+        sagittal_span = max(float(extents[1]), float(extents[2]))
+        pitch = float(max(sagittal_span / grid_res, float(np.max(extents)) / (2.0 * grid_res)))
         vox = mesh_work.voxelized(pitch=pitch)
         vol = vox.matrix.astype(bool)
 
@@ -221,7 +224,7 @@ class CurveSkeletonExtractor:
         n_vox = len(coords)
         if n_vox < 10:
             # Fallback if voxelization too sparse
-            pitch = float(np.max(extents) / 32)
+            pitch = float(max(sagittal_span / 32.0, float(np.max(extents)) / 64.0))
             vox = mesh_work.voxelized(pitch=pitch)
             coords = np.argwhere(vox.matrix.astype(bool))
             n_vox = len(coords)
@@ -279,11 +282,11 @@ class CurveSkeletonExtractor:
         dists, predecessors = csgraph.dijkstra(adj, directed=False, indices=root_idx, return_predecessors=True)
         finite_mask = np.isfinite(dists)
 
-        # 6. Extract local maxima extremities with non-maximum suppression
+        # 6. Extract local maxima extremities with continuous non-maximum suppression
         d_search = dists.copy()
         d_search[~finite_mask] = -1.0
         min_geodesic = self.config.min_extremity_geodesic_ratio * np.max(dists[finite_mask])
-        suppress_radius_vox = max(int(round(0.20 * height / pitch)), 4)
+        suppress_radius_vox = max(0.20 * height / max(pitch, 1e-6), 4.0)
 
         branches = []
         for _ in range(18):  # extract up to 18 candidate extremities
@@ -313,14 +316,57 @@ class CurveSkeletonExtractor:
             })
 
             # Suppress neighborhood around this tip
-            suppressed = tree.query_ball_point(coords[idx], r=max(suppress_radius_vox, 3))
+            suppressed = tree.query_ball_point(coords[idx], r=max(suppress_radius_vox, 3.0))
             d_search[suppressed] = -1.0
+
+        # 6b. Plantar connected components (z_rel <= 0.18*H) for sole tip fusion, and
+        #     structural lower-leg / ankle shaft count in [0.06*H, 0.18*H] (cuts above
+        #     pedestals <0.06*H and below short-legged quadruped bellies >0.18*H).
+        vox_world_pts = vox.indices_to_points(coords)
+        vox_z_rel = vox_world_pts[:, 2] - z_min
+
+        plantar_comp_of_vox = np.full(n_vox, -1, dtype=np.int32)
+        plantar_indices = np.where(vox_z_rel <= 0.18 * height)[0]
+        if len(plantar_indices) > 0:
+            sub_p = coords[plantar_indices]
+            p_pairs = list(cKDTree(sub_p).query_pairs(r=1.75))
+            if p_pairs:
+                pr = [p[0] for p in p_pairs] + [p[1] for p in p_pairs]
+                pc = [p[1] for p in p_pairs] + [p[0] for p in p_pairs]
+                p_adj = sp.coo_matrix((np.ones(len(pr)), (pr, pc)), shape=(len(sub_p), len(sub_p))).tocsr()
+                _, p_labels = csgraph.connected_components(p_adj)
+            else:
+                p_labels = np.arange(len(sub_p), dtype=np.int32)
+            plantar_comp_of_vox[plantar_indices] = p_labels
+
+        for b in branches:
+            b["plantar_comp_id"] = int(plantar_comp_of_vox[b["tip_index"]])
+
+        num_lower_shafts = 0
+        shaft_indices = np.where((vox_z_rel >= 0.06 * height) & (vox_z_rel <= 0.18 * height))[0]
+        if len(shaft_indices) > 0:
+            sub_s = coords[shaft_indices]
+            s_pairs = list(cKDTree(sub_s).query_pairs(r=1.75))
+            if s_pairs:
+                sr = [p[0] for p in s_pairs] + [p[1] for p in s_pairs]
+                sc = [p[1] for p in s_pairs] + [p[0] for p in s_pairs]
+                s_adj = sp.coo_matrix((np.ones(len(sr)), (sr, sc)), shape=(len(sub_s), len(sub_s))).tocsr()
+                n_scomp, s_labels = csgraph.connected_components(s_adj)
+            else:
+                n_scomp, s_labels = len(sub_s), np.arange(len(sub_s), dtype=np.int32)
+            for sc_id in range(n_scomp):
+                sc_coords = sub_s[s_labels == sc_id]
+                z_layers = int(sc_coords[:, 2].max() - sc_coords[:, 2].min()) + 1
+                if len(sc_coords) >= 4 and z_layers >= 2:
+                    num_lower_shafts += 1
 
         root_world = vox.indices_to_points(np.array([coords[root_idx]]))[0]
 
         return {
             "root_coord": root_world.tolist(),
             "branches": branches,
+            "pitch": pitch,
+            "num_lower_shafts": int(num_lower_shafts),
             "mesh_work": mesh_work,
             "height": height,
             "bounds": bounds.tolist(),

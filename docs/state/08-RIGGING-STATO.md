@@ -206,3 +206,21 @@ Il motore biomeccanico in [blender_rig_pipeline.py](file:///c:/Users/Utente/Down
 3. **Verifica & Rimisurazione Baseline**:
    - `test_defect_2b_bind_pose.py` (`OK`), `test_phase_g2a1_orientation_and_router.py` + `test_branch_classification.py` + `test_phase4_skeleton_editor.py` (`11/11 OK`), `test_phase2a2_unified.py` (`OK`), `test_phase2_humanoid_quality.py` (`OK`, con `real_dense_203k` registrato come fallimento noto in `11-LIMITI-NOTI-E-DEBITO.md`).
    - Unity 6 `Animator.enabled = false`: `BronzeKnight` `-0.53°`, `CanonTPose` `-1.98°`, `CanonAPose` `-43.06°` (A-pose preservata), `clips=8`, diff `idle`/`walk` `<= 0.002 mm`. Rimisurate le 7 baseline G0 in [UNITY-CHECKLIST.md](file:///c:/Users/Utente/Downloads/Falco3DGen/docs/state/UNITY-CHECKLIST.md).
+
+---
+
+## 13. R0 Fix-1 — Router Sagittale, Fusione Suole & Criterio Strutturale Regola #2 (28 Novembre 2026)
+
+1. **Causa radice verificata (su `5e007ac`, `ac635c5` e `9bef5eb`)**:
+   - Sui T-pose larghi con apertura alare `W_x > H_z` (`cavaliere_bronzo_fronte.png`: `W_x = 1.6968 m > H_z = 1.4000 m`), `pitch = np.max(extents) / 44` usava l'apertura braccia `X`, riducendo `suppress_radius_vox` da `9` a `7` voxel (`0.1928 H`). Ciascuno stivale (`0.2204 H`) emetteva così 2 `ground_tips` distinti (`4` totali) e la soglia a rasoio `y_span > 0.22 * H` (`0.2204 H > 0.2200 H`, margine `0.56 mm`) innescava la Regola #2 (`ambiguous -> quadruped`, `4` clip). Inoltre la Regola #1b (`extents[2] < 1.05 * max(extents[0], extents[1])`) confondeva larghezza braccia `X` e profondità `Y`.
+2. **Correzione ([curve_skeleton.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/curve_skeleton.py), [riggability_checker.py](file:///c:/Users/Utente/Downloads/Falco3DGen/pixal3d/rigging/riggability_checker.py)) — `5` nuove soglie dichiarate (zero ritaratura su `held_out`)**:
+   - **Soglia #1 (`max_aspect_floor_ratio = 2.0`)**: `pitch = max(max(extents[1], extents[2]) / 44, max(extents) / 88)` con NMS continuo — tarata su `CanonTPose`, `BronzeKnight_Baseline` (`W/H=1.18`), `BronzeKnight_2B` (`1.21`), `QuadrupedDog`.
+   - **Soglia #2 (`sole_fusion_max_dx_ratio = 0.16 * H`)**: `fuse_sole_ground_tips()` fonde punta+tallone nella stessa componente connessa plantare (`z_rel <= 0.18 H`) entro la larghezza laterale di una suola — tarata su `BronzeKnight_2B` (`|dx| 0.02..0.06 H`) e `Homer` (`|dx| ~ 0.20 H`).
+   - **Soglia #3 (`shaft_band_z_min_ratio = 0.06 * H`)**: banda caviglia `[0.06 H, 0.18 H]` sopra basamenti e sotto il ventre di quadrupedi bassi (`AmbiguousCentaurRobot`, `real_fixture_animal`).
+   - **Soglia #4 (`min_shaft_voxels = 4`, `min_shaft_z_layers = 2`)**: scarta micro-isole superficiali spuria a 1 strato su `real_fixture_animal` preservando zampe sottili (`BipedBird`, `SwordChair`).
+   - **Soglia #5 (`min_multi_leg_shafts = 3`)**: la Regola #2 richiede `len(fused_ground_tips) >= 4 and num_lower_shafts >= 3`; la Regola #1b usa `extents[1]`.
+3. **Verifiche (`main`)**:
+   - `test_branch_classification.py` (`.glb`): **`15/15` (100%)** tuning + **`4/4` (100%)** held-out intatti.
+   - `test_phase_g2a1_orientation_and_router.py` (**`9/9 OK`, `101.9s`**): aggiunti `test_08` (5 casi `.glb` di controllo) e `test_09` (invarianza di fase griglia `0, 0.25, 0.5, 0.75` per traslazione e scala su `BronzeKnight`, `CanonTPose`, `CanonAPose`, `HandOnHip`, `QuadrupedDog`, `Centaur`).
+   - `test_phase4_skeleton_editor.py` (**`4/4 OK`**) e `test_defect_2b_bind_pose` + `test_phase_g0b` + `test_phase_g1` (**`7/7 OK`**).
+   - **Chrome Web UI E2E (`BronzeKnight_Fix1_Auto`, `auto` senza `force_humanoid`)**: `resolved_rig_type="humanoid"`, `template_type="humanoid"`, `19` ossa, **`8` clip NLA**, `0` errori console; ispezionati visivamente `walk` e `combat`. (`rig_integrity` segnala onestamente `animated_mesh_tearing_gt10x` con `37` edge su single-view G2b, vs `332` edge prima del fix; Unity 6 importa come `Generic` per Regola 7, mentre `RobotTurnaround_MV_290096` passa Unity 6 `mapped=52, clips=8`).

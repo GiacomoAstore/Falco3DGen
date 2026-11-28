@@ -5,6 +5,21 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - R0 Fix-1: Router Sagittale, Fusione Suole & Criterio Strutturale Fusti - 2026-11-28
+### Aggiunto & Corretto
+- **Piano Approvato Fase R (`docs/plans/phase-r-rig-animation-studio.md`)**: Documentati architettura RigSpec/worker Blender/viewport Three.js (`R1a/R1b/R1c` + fetta verticale sottile), controlli di parità FK/IK, analisi capacità clip sintetiche `R3a`, sicurezza endpoint e piano a fette con cancelli visivi.
+- **Router Indipendente da Apertura Braccia & Conteggio Strutturale Fusti (`pixal3d/rigging/curve_skeleton.py`, `pixal3d/rigging/riggability_checker.py`)**:
+  - `pitch` ancorato allo span sagittale `max(extents[1], extents[2]) / 44` (pavimento `max(extents) / 88`) con raggio NMS continuo, impedendo ai T-pose larghi (`W_x > H_z`) di degradare la risoluzione plantare.
+  - Introdotte `fuse_sole_ground_tips()` (`|dx| <= 0.16 * H` entro la medesima componente plantare `z_rel <= 0.18 * H`), il conteggio strutturale `num_lower_shafts` nella banda `[0.06 H, 0.18 H]` (`>= 4` voxel, `>= 2` strati Z, `>= 3` fusti richiesti dalla Regola #2 neutralizzando la soglia a rasoio `0.22 H`) e `extents[1]` (profondità `Y`) al posto di `max(X, Y)` nella Regola #1b (`5` costanti dichiarate, `0` ritarature sugli held-out).
+- **Nuovi Test Permanenti (`tests/test_phase_g2a1_orientation_and_router.py`, `tests/test_r0_fixes_chrome_e2e.js`)**:
+  - `test_08_r0_fix1_five_glb_control_cases` (5 casi `.glb` di controllo) e `test_09_r0_fix1_grid_phase_robustness` (invarianza per traslazione e scala a frazioni `(0, 0.25, 0.5, 0.75)` del `pitch` su `BronzeKnight`, `CanonTPose`, `CanonAPose`, `HandOnHip`, `QuadrupedDog`, `Centaur`).
+  - Scenario `fix1_knight_auto` in `tests/test_r0_fixes_chrome_e2e.js` su Chrome Web UI (`http://localhost:7860`).
+### Verificato
+- **Unit Suite Docker**: `test_branch_classification.py` (`15/15` tuning + `4/4` held-out), `test_phase_g2a1_orientation_and_router.py` (`9/9 OK`), `test_phase4_skeleton_editor.py` (`4/4 OK`), `test_defect_2b_bind_pose` + `test_phase_g0b_rig_integrity_gate` + `test_phase_g1_clip_integrity` (`7/7 OK`).
+- **Chrome Web UI (`BronzeKnight_Fix1_Auto`, `auto` senza `force_humanoid`) & Unity 6 (`6000.5.4f1`)**: UI/manifest `humanoid` 19 ossa + `8` clip (`0` errori console; gate segnala onestamente `animated_mesh_tearing_gt10x` 37 edge del debito G2b). Unity 6 `OK` su `RobotTurnaround_MV_290096` (`mapped=52, clips=8`) e `PhaseF_F1_Unity_Humanoid` (`mapped=52`).
+
+---
+
 ## [Unreleased] - Fix Difetto 2B: Preservazione Bind Pose REST in Export FBX / Unity / GLB / `.blend` - 2026-11-27
 ### Aggiunto & Corretto
 - **Bind Pose FBX & GLB Fedeli alla Posa REST della Mesh (`pixal3d/utils/blender_rig_pipeline.py`, `tests/unity/Falco3DGenAssetPostprocessor.cs`)**:

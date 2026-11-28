@@ -511,6 +511,144 @@ for o in bpy.data.objects:
                 f"Non-humanoid facing changed on {os.path.basename(path)}: got {res['facing_axis']}, expected {exp_facing}"
             )
 
+    def test_08_r0_fix1_five_glb_control_cases(self):
+        """
+        R0 Fix-1 production .glb control cases:
+        1) Wide T-pose humanoid (W_x > H_z) with long armored boots (0.28*H > 0.22*H) -> branch 'a', humanoid.
+        2) Canonical A-pose humanoid -> branch 'a', humanoid.
+        3) Wide armored figure with >=10 low base contacts, short arms (<0.15*H), upright thin depth (Z > 1.05*Y)
+           -> must NOT misroute to Rule #1b quadruped (extents[1] vs extents[0]).
+        4) Centaur (4 hooves + humanoid upper arms) -> branch 'ambiguous', >=3 lower shafts.
+        5) Compact shelled quadruped (4 corner paws + low shell contacts, Z < 1.05*Y) -> branch 'c', template 'quadruped'.
+        """
+        eng = RiggingEngineV2()
+
+        # Case 1: Wide T-pose knight (arm span 2.24m > height 1.80m, boots 0.50m = 0.278*H)
+        wide_tpose = _load_zup_parts([
+            _box([0.30, 0.18, 0.58], [0.0, 0.0, 1.12]),
+            _sph(0.12, [0.0, -0.02, 1.66]),
+            _cyl(0.06, [0.0, 0.0, 1.40], [0.0, 0.0, 1.56]),
+            _cyl(0.075, [0.12, 0.0, 0.84], [0.12, 0.0, 0.08]),
+            _cyl(0.075, [-0.12, 0.0, 0.84], [-0.12, 0.0, 0.08]),
+            _box([0.11, 0.50, 0.09], [0.12, -0.12, 0.045]),
+            _box([0.11, 0.50, 0.09], [-0.12, -0.12, 0.045]),
+            _cyl(0.055, [0.16, 0.0, 1.36], [1.12, 0.0, 1.34]),
+            _cyl(0.055, [-0.16, 0.0, 1.36], [-1.12, 0.0, 1.34]),
+        ])
+        p_wide_t = os.path.join(self.tmpdir, "ctrl1_wide_tpose_long_boots.glb")
+        _export_zup_as_gltf_yup_glb(wide_tpose, p_wide_t, ground_at_y0=True)
+        r1 = eng.process_mesh(p_wide_t)
+        self.assertEqual(r1["riggability"]["branch"], "a", f"Wide T-pose misrouted: {r1['riggability']}")
+        self.assertEqual(r1["suggested_template"], "humanoid")
+        self.assertEqual(r1["rig_type"], "humanoid")
+
+        # Also check real BronzeKnight exports on disk if present
+        for bk_rel in (
+            os.path.join(REPO_ROOT, "exports", "BronzeKnight_Baseline", "BronzeKnight_Baseline_animated.glb"),
+            os.path.join(REPO_ROOT, "exports", "BronzeKnight_2B_Verify", "BronzeKnight_2B_Verify_animated.glb"),
+        ):
+            if os.path.isfile(bk_rel):
+                rbk = eng.process_mesh(bk_rel)
+                self.assertIn(rbk["riggability"]["branch"], ("a", "b"), f"{bk_rel}: {rbk['riggability']}")
+                self.assertEqual(rbk["suggested_template"], "humanoid")
+                self.assertEqual(rbk["rig_type"], "humanoid")
+
+        # Case 2: Canonical A-pose on .glb path
+        r2 = eng.process_mesh(os.path.join(FIXTURES_DIR, "fixture_canonical_apose.glb"))
+        self.assertEqual(r2["riggability"]["branch"], "a")
+        self.assertEqual(r2["suggested_template"], "humanoid")
+
+        # Case 3: Wide armored monolith/statue (W_x = 2.2m > Z = 1.8m, Y = 0.55m, >=10 radial base spikes, stubby arms)
+        base_spikes = [
+            _cyl(0.045, [0.0, 0.0, 0.25], [0.55 * np.cos(a), 0.24 * np.sin(a), 0.03])
+            for a in np.linspace(0.0, 2.0 * np.pi, 13, endpoint=False)
+        ]
+        wide_armored = _load_zup_parts([
+            _box([0.48, 0.24, 1.35], [0.0, 0.0, 0.72]),
+            _sph(0.13, [0.0, -0.02, 1.65]),
+            # Wide shoulder banner/wings (W_x = 2.20m > H_z = 1.78m) but short arm stubs
+            _box([2.20, 0.08, 0.10], [0.0, 0.0, 1.38]),
+        ] + base_spikes)
+        p_wide_arm = os.path.join(self.tmpdir, "ctrl3_wide_armored_fused.glb")
+        _export_zup_as_gltf_yup_glb(wide_armored, p_wide_arm, ground_at_y0=True)
+        r3 = eng.process_mesh(p_wide_arm)
+        self.assertEqual(r3["riggability"]["branch"], "c")
+        self.assertNotEqual(
+            r3["suggested_template"], "quadruped",
+            f"Rule #1b falsely triggered quadruped via lateral X extent: {r3['riggability']}"
+        )
+
+        # Case 4: Centaur (.glb path)
+        r4 = eng.process_mesh(os.path.join(FIXTURES_DIR, "fixture_ambiguous_centaur_robot.glb"))
+        self.assertEqual(r4["riggability"]["branch"], "ambiguous")
+
+        # Case 5: Compact quadruped (.glb path)
+        r5 = eng.process_mesh(os.path.join(FIXTURES_DIR, "real_fixture_animal.glb"))
+        self.assertEqual(r5["riggability"]["branch"], "c")
+        self.assertEqual(r5["suggested_template"], "quadruped")
+
+    def test_09_r0_fix1_grid_phase_robustness(self):
+        """
+        Grid-phase invariance test: translating and scaling the same GLB mesh by fractions
+        (0.0, 0.25, 0.5, 0.75) of the voxel pitch must preserve the exact router branch and
+        suggested_template on BronzeKnight (2B & Baseline), CanonTPose, and branch fixtures.
+        """
+        eng = RiggingEngineV2()
+        targets = [
+            ("CanonTPose", os.path.join(FIXTURES_DIR, "fixture_canonical_tpose.glb")),
+            ("CanonAPose", os.path.join(FIXTURES_DIR, "fixture_canonical_apose.glb")),
+            ("HandOnHip", os.path.join(FIXTURES_DIR, "fixture_hand_on_hip.glb")),
+            ("QuadrupedDog", os.path.join(FIXTURES_DIR, "fixture_quadruped_dog.glb")),
+            ("Centaur", os.path.join(FIXTURES_DIR, "fixture_ambiguous_centaur_robot.glb")),
+        ]
+        for bk_label, bk_path in (
+            ("BronzeKnight_Baseline", os.path.join(REPO_ROOT, "exports", "BronzeKnight_Baseline", "BronzeKnight_Baseline_animated.glb")),
+            ("BronzeKnight_2B", os.path.join(REPO_ROOT, "exports", "BronzeKnight_2B_Verify", "BronzeKnight_2B_Verify_animated.glb")),
+        ):
+            if os.path.isfile(bk_path):
+                targets.append((bk_label, bk_path))
+
+        fractions = (0.0, 0.25, 0.5, 0.75)
+        for label, src_glb in targets:
+            loaded = trimesh.load(src_glb)
+            base_mesh = (
+                trimesh.util.concatenate([g for g in loaded.geometry.values() if isinstance(g, trimesh.Trimesh)])
+                if isinstance(loaded, trimesh.Scene)
+                else loaded
+            )
+            # In glTF Y-up: extents[1] is height (Z_up), extents[2] is depth (Y_depth)
+            ext_yup = base_mesh.bounds[1] - base_mesh.bounds[0]
+            h0 = max(float(ext_yup[1]), 1e-3)
+            pitch0 = max(float(ext_yup[1]), float(ext_yup[2])) / 44.0
+
+            ref_branch = None
+            ref_tpl = None
+            for frac in fractions:
+                for mode in ("translate", "translate_and_scale"):
+                    m_pert = base_mesh.copy()
+                    if mode == "translate_and_scale" and frac > 0.0:
+                        s_fac = 1.0 + frac * (pitch0 / h0)
+                        m_pert.apply_scale(s_fac)
+                    if frac > 0.0:
+                        shift = frac * pitch0
+                        m_pert.apply_translation([shift, shift, shift])
+                    out_glb = os.path.join(self.tmpdir, f"phase_{label}_{mode}_{int(frac * 100)}.glb")
+                    m_pert.export(out_glb)
+                    with open(f"{out_glb}.meta.json", "w", encoding="utf-8") as mf:
+                        json.dump({"up_axis": "Y"}, mf)
+
+                    res = eng.process_mesh(out_glb)
+                    b_cur = res["riggability"]["branch"]
+                    t_cur = res["suggested_template"]
+                    if ref_branch is None:
+                        ref_branch = b_cur
+                        ref_tpl = t_cur
+                    else:
+                        self.assertEqual(
+                            (b_cur, t_cur), (ref_branch, ref_tpl),
+                            f"Grid-phase flip on {label} ({mode}, frac={frac}): got {(b_cur, t_cur)} vs {(ref_branch, ref_tpl)} ({res['riggability']})"
+                        )
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
