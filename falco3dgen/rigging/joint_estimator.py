@@ -254,6 +254,18 @@ class JointEstimator:
                 else:
                     p_ha, ref_ha = p_ha_seed.copy(), False
 
+                # Biomechanical Elbow Clamp (Dempster standard):
+                # An elbow joint cannot anatomically be shorter than 42% or longer than 54% of the arm chord.
+                # Pauldrons/spallacci or armpit folds must NEVER collapse the humerus into a stub.
+                if chord_len > 1e-4:
+                    vec_to_la = p_la - p_ua
+                    proj_la = float(np.dot(vec_to_la, chord_dir))
+                    frac_la = proj_la / chord_len
+                    if not (0.42 <= frac_la <= 0.54):
+                        perp_offset = vec_to_la - proj_la * chord_dir
+                        p_la = p_ua + (0.48 * chord_len) * chord_dir + perp_offset * 0.4
+                        ref_la = False
+
                 joints[f"{prefix}LowerArm"] = p_la
                 joints[f"{prefix}Hand"] = p_ha
                 confidences[f"{prefix}LowerArm"] = 0.95
@@ -274,18 +286,29 @@ class JointEstimator:
                 joints[f"Right{jname}"] = np.array([-l_pt[0], l_pt[1], l_pt[2]])
 
         # 3. Legs (UpperLeg, LowerLeg, Foot)
-        knee_z = z_min + 0.54 * (crotch_z - z_min)
+        # Biomechanical Knee Height: around 27.5% H from floor, clamped to [0.25, 0.30]*H.
+        # Immune to loincloths, armor flaps or skirts that corrupt crotch_z.
+        knee_z = float(np.clip(
+            z_min + 0.50 * (hips_z - z_min),
+            z_min + 0.250 * height,
+            z_min + 0.300 * height,
+        ))
         ankle_z = z_min + 0.040 * height
         for side, prefix, x_sign in [("left_leg", "Left", 1.0), ("right_leg", "Right", -1.0)]:
             hip_socket_x = p_hips[0] + x_sign * 0.0853 * height
             p_ul_seed = np.array([hip_socket_x, p_hips[1], hips_z])
             p_ul, ref_ul = self.refine_cross_section_centroid(mesh, p_ul_seed, down, 0.10 * height)
 
-            p_ll_seed = np.array([p_ul[0], p_ul[1], knee_z])
-            p_ll, ref_ll = self.refine_cross_section_centroid(mesh, p_ll_seed, down, 0.10 * height)
-
-            p_fo_seed = np.array([p_ll[0], p_ll[1], ankle_z])
+            # Foot / Ankle seed
+            p_fo_seed = np.array([p_ul[0], p_ul[1], ankle_z])
             p_fo, ref_fo = self.refine_cross_section_centroid(mesh, p_fo_seed, down, 0.10 * height)
+
+            # Knee along leg axis connecting hip socket and ankle:
+            p_ll_seed = p_fo + 0.50 * (p_ul - p_fo)
+            p_ll_seed[2] = knee_z
+            p_ll, ref_ll = self.refine_cross_section_centroid(mesh, p_ll_seed, down, 0.10 * height)
+            # Guarantee knee stays within anatomical height band
+            p_ll[2] = float(np.clip(p_ll[2], z_min + 0.245 * height, z_min + 0.305 * height))
 
             joints[f"{prefix}UpperLeg"] = p_ul
             joints[f"{prefix}LowerLeg"] = p_ll

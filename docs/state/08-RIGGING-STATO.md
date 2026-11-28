@@ -32,9 +32,12 @@ Il motore di rigging unifica la precisione geometrica di `RiggingEngineV2` con l
 5. **[sdf_clamping.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/sdf_clamping.py)**: Verifica che ogni giunto sia interno al volume solido della mesh ($\text{SDF} < -\delta$) proiettando gli eventuali outlier lungo il gradiente inverso dell'EDT.
 6. **Bridge Blender (`--joints_json` / `--joints_graph`)**:
    - [rig_and_animate.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/rig_and_animate.py) serializza giunti/grafo e li passa a [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py).
-   - `import_and_prepare_mesh()` normalizza mesh e giunti ($Z \in [0, 1.80\text{m}]$, `normalized_facing_axis="-Y"`) applicando la correzione yaw G2a-2 (`--yaw_correction_deg`) come rotazione Z prima del facing detection, quindi il 180° flip se necessario:
-     $$J_{\text{norm}} = (J - [C_x, C_y, Z_{\min}]) \times \frac{1.80}{H}$$
-   - `build_armature_from_graph()` costruisce l'armatura unendo le coordinate reali dei giunti e preservando tutte le eventuali ossa extra.
+   - `import_and_prepare_mesh()` normalizza mesh e giunti ($Z \in [0, 1.80\text{m}]$, `normalized_facing_axis="-Y"`) applicando la correzione yaw G2a-2 (`--yaw_correction_deg`), pitch e roll coronale. **Calcola e memorizza la matrice cumulativa totale $M_\text{total}$ (4×4)** in `bounds["transform_meta"]["mesh_matrix"]`.
+   - `build_armature_from_graph()` e `build_humanoid_armature()` applicano esplicitamente $M_\text{total}$ a ogni testa e coda ossea, garantendo sincronizzazione millimetrica 1:1 tra coordinate della mesh trasformata e scheletro (eliminando il disallineamento storico di quasi 30 cm in Y e prevenendo il fallimento del heat weighting automatico).
+   - **Rimozione di `_flip_joint_name_lr`**: le ossa mantengono sempre la propria naturale denominazione anatomica (`LeftUpperArm` rimane `LeftUpperArm`) anche quando la mesh subisce una rotazione di 180° attorno a Z, prevenendo l'assegnazione incrociata e il twisting delle braccia.
+   - **Clamp Biomeccanici Umanoidi ([joint_estimator.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/joint_estimator.py))**:
+     - *Gomiti (Dempster 48%)*: proiezione lungo la corda clavicola/spalla–polso vincolata tra 42% e 54% (default 48%), proteggendo l'omero da armature e spallacci ingombranti.
+     - *Ginocchia (27.5% H)*: posizionamento lungo l'asse anca–caviglia vincolato alla banda $[0.25, 0.30] \times H$, rendendo le rotule immuni a gonnellini, cotte di maglia o drappi tra le gambe.
 7. **Skinning Difensivo Geodetico & Zero-Bleed**:
    - `assign_defensive_geodesic_weights()` applica saldatura spaziale preventiva (`weld_inv`), barriere mediali tronco-braccio e controlaterali L/R (max 4 influenze normalizzate), mentre `assign_mechanical_rigid_weights()` assegna pesi rigidi 100% ai prop meccanici.
 8. **Fase E — Rig Non-Distruttivo Mani 30 Ossa, Volto & Blendshapes ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/hand_face_rig.py))**:

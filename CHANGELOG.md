@@ -5,6 +5,30 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Sincronizzazione Matrice Mesh-Ossa, Clamp Biomeccanici, Normalizzazione Upstream GLB e Restyling UI - 2026-11-28
+### Aggiunto & Risolto
+- **Normalizzazione Canonica GLB Upstream (Fase 6 in `app.py`)**:
+  - Applicazione diretta della normalizzazione di postura canonica (yaw, pitch, roll coronale, filo a piombo X/Y) sul file GLB estratto a valle del remeshing e prima della visualizzazione in Anteprima 3D (Tab 2).
+  - Il modello appare perfettamente eretto, centrato e bilanciato già nell'anteprima 3D nativa, eliminando l'inclinazione visiva cranio-baricentro.
+- **Sincronizzazione Matrice Mesh-Ossa & Risoluzione Dislocamento 30 cm (`falco3dgen/utils/blender_rig_pipeline.py`)**:
+  - Tracciamento della matrice cumulativa totale $M_\text{total}$ (4×4) di tutte le trasformazioni applicate da Blender alla mesh (`mesh_obj`), memorizzata in `bounds["transform_meta"]["mesh_matrix"]`.
+  - Applicazione esatta di $M_\text{total}$ ai punti testa e coda di tutte le ossa in `build_armature_from_graph` e `build_humanoid_armature`.
+  - Eliminato il disallineamento storico di quasi 30 cm tra ossa e geometria che causava il fallimento del heat weighting (`ARMATURE_AUTO`) e il ripiegamento forzato su fallback distance skinning con stiramenti e mesh tearing 18x.
+- **Risoluzione Inversione Braccia / Braccia Incrociate (`falco3dgen/utils/blender_rig_pipeline.py`)**:
+  - Rimossa la funzione distruttiva `_flip_joint_name_lr`: le ossa mantengono sempre la corretta denominazione anatomica (`LeftUpperArm` rimane `LeftUpperArm`) anche quando la mesh è ruotata di 180° attorno a Z, prevenendo l'assegnazione incrociata delle tracce mocap delle braccia.
+- **Clamp Biomeccanici Gomiti e Ginocchia (`falco3dgen/rigging/joint_estimator.py`)**:
+  - Aggiunto clamp biomeccanico per i gomiti basato sui dati antropometrici Dempster: proiezione lungo la corda spalla-polso vincolata a 48% se i volumi di spallacci/armature collassano l'omero a un moncone.
+  - Aggiunto clamp biomeccanico per le ginocchia: altezza vincolata al range $[0.25, 0.30] \times H$ ($0.275 \times H$ default) lungo l'asse anca-caviglia, rendendo il rilevamento immune a gonnellini, cotte di maglia o drappi tra le gambe.
+- **Restyling Interfaccia Web & Tooltip Informativi (`index.html`)**:
+  - Rimossa visivamente la "Galleria Modelli 3D Generati" (`.examples-drawer` nascosta con `display: none !important`), massimizzando lo spazio verticale del viewport 3D senza barre di scorrimento.
+  - Aggiunto badge VRAM in tempo reale nell'header (`⚡ Low-VRAM (MoGe On-Demand)`) con tooltip esplicativo sull'allocazione on-demand per prevenire crash OOM su GPU con 16 GB VRAM.
+  - Aggiunti tooltip completi e icone informative per tutti i parametri di configurazione (Risoluzione 1024 vs 1536, Seme #42, FOV Fotocamera Auto/Manuale, SS Guida Struttura, SS Passi Campionamento, Guida Forma, Solver Euler AAA/Cinema, Decimazione Poligoni 50k/250k/1M, Rig Dita, Rig Facciale, Inverti fronte 180°).
+- **Validazione Test Suite Completa & UI Verifier E2E**:
+  - 29/29 test passati in 59.730s (100% OK) su `test_phase_g2a2_yaw_normalization`, `test_phase_e_hands_face_blendshapes`, `test_r0_fix3_editor_coords`, `test_phase3_mocap_animations`, `test_phase_g1_clip_integrity`.
+  - Verifica E2E con subagent Chrome browser su `http://localhost:7860` con acquisizione screenshot a schermo intero e conferma layout pulito.
+
+---
+
 ## [Unreleased] - G2a-3: Normalizzazione Roll Coronale, Filo a Piombo Laterale & Allineamento UI a 21 Ossa - 2026-11-28
 ### Aggiunto
 - **Normalizzazione Roll Coronale (`estimate_mesh_coronal_roll()` in `falco3dgen/rigging/curve_skeleton.py`)**:

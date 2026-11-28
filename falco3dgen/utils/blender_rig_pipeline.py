@@ -525,7 +525,8 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     scale = target_height / height
 
     offset = Vector((-center_x, -center_y, -min_z))
-    mesh_obj.data.transform(Matrix.Scale(scale, 4) @ Matrix.Translation(offset))
+    M_total = Matrix.Scale(scale, 4) @ Matrix.Translation(offset)
+    mesh_obj.data.transform(M_total)
     mesh_obj.data.update()
 
     # Phase G2a-2: apply yaw correction BEFORE facing detection.
@@ -534,7 +535,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     yaw_applied_deg = 0.0
     if yaw_correction_deg is not None and abs(yaw_correction_deg) >= 2.0:
         yaw_applied_deg = float(yaw_correction_deg)
-        mesh_obj.data.transform(Matrix.Rotation(math.radians(yaw_applied_deg), 4, "Z"))
+        M_yaw = Matrix.Rotation(math.radians(yaw_applied_deg), 4, "Z")
+        mesh_obj.data.transform(M_yaw)
+        M_total = M_yaw @ M_total
         mesh_obj.data.update()
         print(f"[Blender Rig] Applied yaw correction {yaw_applied_deg:.2f} deg around Z (Phase G2a-2).")
 
@@ -548,7 +551,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     facing_manual_override = bool(flip_facing)
     facing_flipped_180 = (detected_facing == "+Y") ^ facing_manual_override
     if facing_flipped_180:
-        mesh_obj.data.transform(Matrix.Rotation(math.pi, 4, "Z"))
+        M_flip = Matrix.Rotation(math.pi, 4, "Z")
+        mesh_obj.data.transform(M_flip)
+        M_total = M_flip @ M_total
         mesh_obj.data.update()
         print(f"[Blender Rig] Applied 180 deg Z rotation (detected={detected_facing}, manual_flip={facing_manual_override}).")
 
@@ -583,7 +588,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
                 pitch_applied_deg = float(cand_pitch)
 
     if abs(pitch_applied_deg) >= 2.0:
-        mesh_obj.data.transform(Matrix.Rotation(math.radians(pitch_applied_deg), 4, "X"))
+        M_pitch = Matrix.Rotation(math.radians(pitch_applied_deg), 4, "X")
+        mesh_obj.data.transform(M_pitch)
+        M_total = M_pitch @ M_total
         mesh_obj.data.update()
         print(f"[Blender Rig] Applied pitch normalization {pitch_applied_deg:.2f} deg around X (sagittal upright).")
         # Re-ground Z to 0.0
@@ -592,7 +599,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
         c_np = raw_c.reshape((-1, 3))
         min_z_post = float(c_np[:, 2].min())
         if abs(min_z_post) > 1e-4:
-            mesh_obj.data.transform(Matrix.Translation((0.0, 0.0, -min_z_post)))
+            M_ground1 = Matrix.Translation((0.0, 0.0, -min_z_post))
+            mesh_obj.data.transform(M_ground1)
+            M_total = M_ground1 @ M_total
             mesh_obj.data.update()
 
         # Sagittal balance / plumb line alignment (only when pitch tilt was present):
@@ -608,7 +617,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
             plumb_y = 0.5 * (pelvis_y + foot_mid_y)
             if abs(plumb_y) >= 0.015:
                 plumb_applied_y = float(plumb_y)
-                mesh_obj.data.transform(Matrix.Translation((0.0, -plumb_y, 0.0)))
+                M_plumb_y = Matrix.Translation((0.0, -plumb_y, 0.0))
+                mesh_obj.data.transform(M_plumb_y)
+                M_total = M_plumb_y @ M_total
                 mesh_obj.data.update()
                 # Keep center_y in transform_meta in exact sync with raw-to-canonical translation
                 center_y += (-plumb_applied_y if facing_flipped_180 else plumb_applied_y) / scale
@@ -638,7 +649,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     plumb_applied_x = 0.0
     if abs(roll_applied_deg) >= 2.0:
         # Apply roll as negative Y rotation (corrective: tilts model back to vertical)
-        mesh_obj.data.transform(Matrix.Rotation(math.radians(-roll_applied_deg), 4, "Y"))
+        M_roll = Matrix.Rotation(math.radians(-roll_applied_deg), 4, "Y")
+        mesh_obj.data.transform(M_roll)
+        M_total = M_roll @ M_total
         mesh_obj.data.update()
         print(f"[Blender Rig] Applied coronal roll normalization {-roll_applied_deg:.2f} deg around Y (Phase G2a-3).")
         # Re-ground Z to 0.0
@@ -647,7 +660,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
         c_np = raw_c.reshape((-1, 3))
         min_z_post = float(c_np[:, 2].min())
         if abs(min_z_post) > 1e-4:
-            mesh_obj.data.transform(Matrix.Translation((0.0, 0.0, -min_z_post)))
+            M_ground2 = Matrix.Translation((0.0, 0.0, -min_z_post))
+            mesh_obj.data.transform(M_ground2)
+            M_total = M_ground2 @ M_total
             mesh_obj.data.update()
 
         # Coronal plumb line alignment (X axis): center lateral balance
@@ -663,7 +678,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
             plumb_x = 0.5 * (pelvis_x + foot_mid_x)
             if abs(plumb_x) >= 0.015:
                 plumb_applied_x = float(plumb_x)
-                mesh_obj.data.transform(Matrix.Translation((-plumb_x, 0.0, 0.0)))
+                M_plumb_x = Matrix.Translation((-plumb_x, 0.0, 0.0))
+                mesh_obj.data.transform(M_plumb_x)
+                M_total = M_plumb_x @ M_total
                 mesh_obj.data.update()
                 center_x += (plumb_applied_x if facing_flipped_180 else -plumb_applied_x) / scale
                 print(f"[Blender Rig] Applied coronal plumb line balance shift X={-plumb_x*1000:.1f} mm.")
@@ -706,6 +723,7 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
             "roll_deg": roll_applied_deg,
             "roll_correction_deg": roll_applied_deg,
             "plumb_x_shift": plumb_applied_x,
+            "mesh_matrix": [list(row) for row in M_total],
         },
     }
     return mesh_obj, bounds
@@ -851,11 +869,16 @@ def build_humanoid_armature(mesh_obj, bounds, joints_dict=None, coordinate_space
     cy = meta.get("center_y", 0.0)
     min_z = meta.get("min_z", 0.0)
     sc = meta.get("scale", 1.0)
+    mesh_matrix_rows = meta.get("mesh_matrix")
+    M_mesh_total = Matrix(mesh_matrix_rows) if mesh_matrix_rows else None
     flipped_180 = bool(meta.get("facing_flipped_180", False))
 
     def to_vec(raw_tuple_or_vec):
         if raw_tuple_or_vec is None:
             return None
+        if M_mesh_total is not None:
+            v4 = M_mesh_total @ Vector((float(raw_tuple_or_vec[0]), float(raw_tuple_or_vec[1]), float(raw_tuple_or_vec[2]), 1.0))
+            return Vector((v4.x, v4.y, v4.z))
         vx = (raw_tuple_or_vec[0] - cx) * sc
         vy = (raw_tuple_or_vec[1] - cy) * sc
         vz = (raw_tuple_or_vec[2] - min_z) * sc
@@ -867,8 +890,7 @@ def build_humanoid_armature(mesh_obj, bounds, joints_dict=None, coordinate_space
     if joints_dict and isinstance(joints_dict, dict) and coordinate_space != "trimesh_unrotated":
         for k, v in joints_dict.items():
             try:
-                target_key = _flip_joint_name_lr(k) if flipped_180 else k
-                norm_joints[target_key] = to_vec(v)
+                norm_joints[k] = to_vec(v)
             except Exception:
                 pass
 
@@ -942,6 +964,8 @@ def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict, rig_typ
     cy = meta.get("center_y", 0.0)
     min_z = meta.get("min_z", 0.0)
     sc = meta.get("scale", 1.0)
+    mesh_matrix_rows = meta.get("mesh_matrix")
+    M_mesh_total = Matrix(mesh_matrix_rows) if mesh_matrix_rows else None
     # Graphs edited in normalized Blender viewer coordinates are already in normalized space when flagged
     already_normalized = (joints_graph_data.get("coordinate_space") == "blender_normalized")
     flipped_180 = bool(meta.get("facing_flipped_180", False)) and not already_normalized
@@ -949,6 +973,9 @@ def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict, rig_typ
     def _to_vec(pt):
         if already_normalized:
             return Vector((float(pt[0]), float(pt[1]), float(pt[2])))
+        if M_mesh_total is not None:
+            v4 = M_mesh_total @ Vector((float(pt[0]), float(pt[1]), float(pt[2]), 1.0))
+            return Vector((v4.x, v4.y, v4.z))
         vx = (float(pt[0]) - cx) * sc
         vy = (float(pt[1]) - cy) * sc
         vz = (float(pt[2]) - min_z) * sc
@@ -966,14 +993,7 @@ def build_armature_from_graph(mesh_obj, bounds, joints_graph_data: dict, rig_typ
     bpy.ops.object.mode_set(mode="EDIT")
     try:
         bones_list = joints_graph_data.get("bones", [])
-        by_name = {}
-        for b in bones_list:
-            bcopy = dict(b)
-            if flipped_180:
-                bcopy["name"] = _flip_joint_name_lr(bcopy["name"])
-                if bcopy.get("parent"):
-                    bcopy["parent"] = _flip_joint_name_lr(bcopy["parent"])
-            by_name[bcopy["name"]] = bcopy
+        by_name = {b["name"]: dict(b) for b in bones_list}
 
         created_set = set()
 

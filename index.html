@@ -1375,14 +1375,20 @@
                 <h3><i data-lucide="sliders-horizontal" style="width: 14px;"></i> Impostazioni Base</h3>
                 <div class="control-group">
                     <div class="input-wrapper">
-                        <label>Risoluzione di Destinazione</label>
-                        <select id="resolution">
-                            <option value="1024">1024 (Bilanciata)</option>
-                            <option value="1536">1536 (Alta Qualità)</option>
+                        <label title="Risoluzione delle mappe di profondità e normali multi-vista. 1024 usa ~8-10 GB VRAM, 1536 offre dettagli geometrici ultra-fini ma richiede >14 GB VRAM.">
+                            Risoluzione di Destinazione
+                            <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="1024 (Bilanciata): ottimale per GPU con 8-12 GB VRAM.&#10;1536 (Alta Qualità): massima definizione geometrica per GPU con 16+ GB VRAM."></i>
+                        </label>
+                        <select id="resolution" title="Seleziona la risoluzione di rendering per la ricostruzione volumetrica.">
+                            <option value="1024">1024 (Bilanciata — Veloce, ~8-10 GB VRAM)</option>
+                            <option value="1536">1536 (Alta Qualità — Dettagli Ultra, 16 GB VRAM)</option>
                         </select>
                     </div>
                     <div class="input-wrapper">
-                        <label>Seme di Generazione <span>#<span id="seed-display">42</span></span></label>
+                        <label title="Seme del generatore pseudocasuale. Fissando lo stesso seme con la stessa immagine/prompt, la geometria generata è identica al 100%.">
+                            Seme di Generazione <span>#<span id="seed-display">42</span></span>
+                            <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="Fissare un seme permette di rigenerare lo stesso identico modello 3D per testare variazioni di solver, decimation o rigging."></i>
+                        </label>
                         <div style="display: flex; gap: 0.5rem;">
                             <input type="number" id="seed" value="42" style="flex: 1;">
                             <button class="btn btn-outline" style="width: 50px; padding: 0;"
@@ -1399,8 +1405,9 @@
                         </p>
                     </div>
                     <div class="input-wrapper">
-                        <label>
+                        <label title="Campo visivo (Field of View) della camera virtuale di ricostruzione.">
                             FOV Fotocamera
+                            <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="Auto: MoGe-2 stima la focale reale dell'immagine.&#10;Manuale: se la mesh appare schiacciata in profondità, imposta 0.2 rad (~11.5° pseudo-ortografico)."></i>
                             <span style="display: flex; align-items: center; gap: 0.35rem;">
                                 <input type="checkbox" id="fov-auto" checked
                                     style="accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer;">
@@ -1441,22 +1448,34 @@
                     style="display: none; padding-top: 1rem; border-top: 1px solid var(--border);">
                     <div class="control-group">
                         <div class="input-wrapper">
-                            <label>Guida Struttura (SS) <span><span id="ss_gs_val">7.5</span></span></label>
+                            <label title="Classifier-Free Guidance per la struttura primaria dello Sparse Structure Latent. Valori elevati (7-8) forzano la silhouette ad aderire strettamente all'immagine.">
+                                Guida Struttura (SS) <span><span id="ss_gs_val">7.5</span></span>
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="CFG Structure: 1.0 (creatività libera) a 10.0 (massima aderenza geometrica alla sagoma d'ingresso)."></i>
+                            </label>
                             <input type="range" id="ss_gs" min="1" max="10" step="0.1" value="7.5"
                                 oninput="updateVal('ss_gs')">
                         </div>
                         <div class="input-wrapper">
-                            <label>Passi Campionamento (SS) <span><span id="ss_steps_val">12</span></span></label>
+                            <label title="Numero di iterazioni di diffusione per la nuvola strutturale iniziale.">
+                                Passi Campionamento (SS) <span><span id="ss_steps_val">12</span></span>
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="12 step standard (veloce e accurato). Valori superiori a 20 aumentano la coesione su silhouette complesse."></i>
+                            </label>
                             <input type="range" id="ss_steps" min="1" max="50" step="1" value="12"
                                 oninput="updateVal('ss_steps')">
                         </div>
                         <div class="input-wrapper">
-                            <label>Guida Forma <span><span id="shape_gs_val">7.5</span></span></label>
+                            <label title="Classifier-Free Guidance per il modulo di forma geometrica continua (Continuous Shape).">
+                                Guida Forma <span><span id="shape_gs_val">7.5</span></span>
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="CFG Shape: definisce quanto fedelmente i volumi 3D seguono le normali e la profondità calcolata."></i>
+                            </label>
                             <input type="range" id="shape_gs" min="1" max="10" step="0.1" value="7.5"
                                 oninput="updateVal('shape_gs')">
                         </div>
                         <div class="input-wrapper">
-                            <label>Profilo Qualità Campionamento (Euler)</label>
+                            <label title="Algoritmo di integrazione ODE e numero di step per la sintesi della mesh finale.">
+                                Profilo Qualità Campionamento (Euler)
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="Euler AAA (18 step): bilanciamento ideale qualità/tempo.&#10;Euler Originale (12 step): veloce.&#10;Euler Cinema (24 step): massima nitidezza per particolari fini."></i>
+                            </label>
                             <select id="solver-mode">
                                 <option value="euler_aaa" selected>Euler AAA Alta Fedeltà (18 step)</option>
                                 <option value="euler">Euler Originale (12 step — Veloce)</option>
@@ -1465,8 +1484,11 @@
                         </div>
                         <hr style="border: 0; border-top: 1px solid var(--border); margin: 0.5rem 0;">
                         <div class="input-wrapper">
-                            <label>Decimazione Poligoni <span><span id="decim_val"><span
-                                            id="decimation_val">250k (AAA High)</span></span></span></label>
+                            <label title="Budget di vertici/triangoli per la mesh esportata. Decimazione quadrica adattiva con preservazione delle UV e delle cuciture.">
+                                Decimazione Poligoni <span><span id="decim_val"><span
+                                            id="decimation_val">250k (AAA High)</span></span></span>
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="50k: leggero per mobile/web e prototipi veloci.&#10;250k: standard gaming tripla A con resa ottimale dei materiali.&#10;610k-1M: scultura ultra-dettagliata per rendering cinematografico o baking normal map."></i>
+                            </label>
                             <input type="range" id="decimation" min="50000" max="1000000" step="10000" value="250000"
                                 oninput="updateVal('decimation')">
                         </div>
@@ -1536,23 +1558,32 @@
                         </select>
                     </div>
 
-                    <div class="input-wrapper" id="include-fingers-wrapper" style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
+                    <div class="input-wrapper" id="include-fingers-wrapper" title="Rig Dita: inserisce 3 falangi articolate per ciascun dito della mano compatibili con Unity Mecanim, pesate con envelope volumetrico senza tagliare la mesh." style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
                         <div style="display: flex; flex-direction: column;">
-                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Rig Dita Non-Distruttivo (30 ossa Mecanim)</span>
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
+                                Rig Dita Non-Distruttivo (30 ossa Mecanim)
+                                <i data-lucide="info" style="width: 12px; height: 12px; color: #818cf8; cursor: help;" title="Genera pollice, indice, medio, anulare e mignolo (3 segmenti ciascuno) mappati su LeftHand / RightHand in Unity."></i>
+                            </span>
                             <span style="font-size: 0.65rem; color: var(--text-dim);">Aggiunge 3 falangi per dito compatibili Unity Humanoid senza tagliare la mesh</span>
                         </div>
                         <input type="checkbox" id="include-fingers-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
                     </div>
-                    <div class="input-wrapper" id="include-face-wrapper" style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
+                    <div class="input-wrapper" id="include-face-wrapper" title="Rig Facciale: inserisce ossa per mascella e occhi, ed estrae 5 morfemi base per animazione facciale in game engine." style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
                         <div style="display: flex; flex-direction: column;">
-                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Rig Facciale & Blendshapes (Jaw, Occhi, 5 Espressioni)</span>
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
+                                Rig Facciale & Blendshapes (Jaw, Occhi, 5 Espressioni)
+                                <i data-lucide="info" style="width: 12px; height: 12px; color: #818cf8; cursor: help;" title="Crea le shape key Blink_L, Blink_R, JawOpen, Smile, Frown e le ossa Jaw, LeftEye, RightEye esportabili in FBX/GLB."></i>
+                            </span>
                             <span style="font-size: 0.65rem; color: var(--text-dim);">Aggiunge ossa Jaw/Occhi e shape key Blink_L/R, JawOpen, Smile, Frown</span>
                         </div>
                         <input type="checkbox" id="include-face-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
                     </div>
-                    <div class="input-wrapper" id="flip-facing-wrapper" style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(245, 158, 11, 0.3);">
+                    <div class="input-wrapper" id="flip-facing-wrapper" title="Override Manuale Facing: ruota lo scheletro di 180° attorno a Z se il modello è rivolto di spalle." style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(245, 158, 11, 0.3);">
                         <div style="display: flex; flex-direction: column;">
-                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff;">Inverti fronte 180° (Override manuale)</span>
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
+                                Inverti fronte 180° (Override manuale)
+                                <i data-lucide="info" style="width: 12px; height: 12px; color: #fbbf24; cursor: help;" title="Usa questo switch se le animazioni risultano applicate di schiena rispetto alla visuale frontale della mesh."></i>
+                            </span>
                             <span style="font-size: 0.65rem; color: var(--text-dim);">Ruota di 180° su Z se il rilevamento fronte/retro automatico risulta invertito</span>
                         </div>
                         <input type="checkbox" id="flip-facing-check" style="width: 16px; height: 16px; accent-color: #f59e0b; cursor: pointer;">
@@ -1770,6 +1801,9 @@
                     </button>
                 </div>
                 <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <span id="vram-mode-badge"
+                        style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1; cursor: help;"
+                        title="Stato allocazione VRAM del motore 3D"></span>
                     <span id="baker-status-badge"
                         style="display: none; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1;"></span>
                     <span id="server-status-pill"
@@ -2158,8 +2192,8 @@
                 </div>
             </div>
 
-            <!-- Piè di Pagina: Galleria Esempi -->
-            <div class="examples-drawer">
+            <!-- Piè di Pagina: Galleria Esempi (Nascosta per massimizzare viewport 3D) -->
+            <div class="examples-drawer" style="display: none !important;">
                 <div class="examples-header"
                     style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
                     <h4
@@ -2538,6 +2572,20 @@
                 }
 
                 const blenderTag = cfg.blender_available ? ' | Blender Pronto' : ' | Senza Blender';
+                const vramBadge = document.getElementById('vram-mode-badge');
+                if (vramBadge) {
+                    if (cfg.low_vram) {
+                        vramBadge.textContent = '⚡ Low-VRAM (MoGe On-Demand)';
+                        vramBadge.title = 'Modalità Low-VRAM attiva: mantiene MoGe su CPU e lo carica su GPU on-demand per prevenire saturazione VRAM (OOM).';
+                        vramBadge.style.color = '#38bdf8';
+                        vramBadge.style.borderColor = 'rgba(56, 189, 248, 0.4)';
+                    } else {
+                        vramBadge.textContent = '🚀 VRAM Standard (Full GPU)';
+                        vramBadge.title = 'Tutti i modelli risiedono stabilmente in VRAM per la massima velocità di inferenza.';
+                        vramBadge.style.color = '#a7f3d0';
+                        vramBadge.style.borderColor = 'rgba(52, 211, 153, 0.4)';
+                    }
+                }
                 if (cfg.models_error) {
                     pill.textContent = 'Errore Inizializzazione AI';
                     pill.style.color = '#f87171';
