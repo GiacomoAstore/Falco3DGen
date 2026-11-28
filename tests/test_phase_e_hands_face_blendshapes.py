@@ -16,6 +16,7 @@ from falco3dgen.rigging.hand_face_rig import (
     MECANIM_PHALANGES,
     append_humanoid_face_bones,
     append_humanoid_finger_bones,
+    append_humanoid_toe_bones,
     compute_facial_blendshape_deltas,
 )
 
@@ -189,6 +190,34 @@ class TestPhaseEHandsFaceBlendshapes(unittest.TestCase):
             self.assertIn(b"JawOpen", fbx_raw)
             self.assertIn(b"LeftThumbProximal", fbx_raw)
             self.assertIn(b"Jaw", fbx_raw)
+
+    def test_append_humanoid_toe_bones(self):
+        graph = self._sample_humanoid_graph()
+        orig_count = len(graph.bones)
+        self.assertEqual(orig_count, 19)
+
+        augmented = append_humanoid_toe_bones(graph)
+        self.assertEqual(len(augmented.bones), 21)
+
+        names = {b.name for b in augmented.bones}
+        self.assertIn("LeftToes", names)
+        self.assertIn("RightToes", names)
+
+        by_name = {b.name: b for b in augmented.bones}
+        self.assertEqual(by_name["LeftToes"].parent, "LeftFoot")
+        self.assertEqual(by_name["RightToes"].parent, "RightFoot")
+        self.assertEqual(by_name["LeftToes"].role, "toes")
+        self.assertEqual(by_name["RightToes"].role, "toes")
+
+        # Check coordinates finite
+        for bname in ("LeftToes", "RightToes"):
+            b = by_name[bname]
+            self.assertTrue(all(np.isfinite(b.head)))
+            self.assertTrue(all(np.isfinite(b.tail)))
+
+        # Calling again must not duplicate bones
+        re_augmented = append_humanoid_toe_bones(augmented)
+        self.assertEqual(len(re_augmented.bones), 21)
 
 
 if __name__ == "__main__":

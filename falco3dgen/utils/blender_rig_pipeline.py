@@ -75,6 +75,7 @@ def parse_args():
     parser.add_argument("--normalize_bind_pose", action="store_true", default=False, help="Normalize asymmetric humanoid arms toward relaxed A-pose before animation")
     parser.add_argument("--include_fingers", action="store_true", default=False, help="Add non-destructive 30-bone Mecanim finger rig for humanoid models")
     parser.add_argument("--include_face_rig", action="store_true", default=False, help="Add Jaw, LeftEye, RightEye bones and facial blendshapes for humanoid models")
+    parser.add_argument("--include_toes", action="store_true", default=False, help="Add non-destructive LeftToes and RightToes bones for 21-bone standard Mecanim foot roll")
     parser.add_argument("--flip_facing", action="store_true", default=False, help="Manually flip automatic 180-deg Z facing detection")
     parser.add_argument("--yaw_correction_deg", type=float, default=None, help="Yaw correction angle in degrees (Phase G2a-2). Applied as Z rotation before facing detection.")
     parser.add_argument("--pitch_correction_deg", type=float, default=None, help="Pitch correction angle in degrees (sagittal upright posture). Applied as X rotation after facing detection.")
@@ -2635,18 +2636,20 @@ def augment_humanoid_armature_hands_face(
     bounds: dict,
     include_fingers: bool = False,
     include_face_rig: bool = False,
+    include_toes: bool = False,
 ) -> dict:
     """
-    Non-destructively appends 30 Mecanim finger bones and/or Jaw/LeftEye/RightEye
-    bones to an existing humanoid Blender armature in normalized armature space.
+    Non-destructively appends 30 Mecanim finger bones, Jaw/LeftEye/RightEye bones,
+    and/or LeftToes/RightToes bones to an existing humanoid Blender armature in normalized armature space.
     """
-    if arm_obj is None or (not include_fingers and not include_face_rig):
-        return {"finger_bones": [], "face_bones": []}
+    if arm_obj is None or (not include_fingers and not include_face_rig and not include_toes):
+        return {"finger_bones": [], "face_bones": [], "toe_bones": []}
 
     from falco3dgen.rigging.skeleton_graph import BoneNode, SkeletonGraph
     from falco3dgen.rigging.hand_face_rig import (
         append_humanoid_finger_bones,
         append_humanoid_face_bones,
+        append_humanoid_toe_bones,
         MECANIM_FACE_BONES,
     )
 
@@ -2682,6 +2685,8 @@ def augment_humanoid_armature_hands_face(
     )
     before_names = {b.name for b in graph.bones}
 
+    if include_toes:
+        graph = append_humanoid_toe_bones(graph)
     if include_fingers:
         graph = append_humanoid_finger_bones(graph, vertices=pts_arm)
     if include_face_rig:
@@ -2689,7 +2694,7 @@ def augment_humanoid_armature_hands_face(
 
     added_nodes = [b for b in graph.bones if b.name not in before_names]
     if not added_nodes:
-        return {"finger_bones": [], "face_bones": []}
+        return {"finger_bones": [], "face_bones": [], "toe_bones": []}
 
     set_active_single(arm_obj)
     bpy.ops.object.mode_set(mode="EDIT")
@@ -2713,9 +2718,11 @@ def augment_humanoid_armature_hands_face(
         bpy.ops.object.mode_set(mode="OBJECT")
 
     face_set = set(MECANIM_FACE_BONES)
-    finger_bones = [b.name for b in added_nodes if b.name not in face_set]
+    toe_set = {"LeftToes", "RightToes"}
+    finger_bones = [b.name for b in added_nodes if b.name not in face_set and b.name not in toe_set]
     face_bones = [b.name for b in added_nodes if b.name in face_set]
-    return {"finger_bones": finger_bones, "face_bones": face_bones}
+    toe_bones = [b.name for b in added_nodes if b.name in toe_set]
+    return {"finger_bones": finger_bones, "face_bones": face_bones, "toe_bones": toe_bones}
 
 
 def compute_rig_deformation_integrity(mesh_obj, arm_obj, bounds: dict = None, rig_type: str = "humanoid") -> dict:
@@ -3437,7 +3444,7 @@ def main():
             arm_obj = build_prop_armature(bounds)
 
         if args.rig_type == "humanoid" and (
-            getattr(args, "include_fingers", False) or getattr(args, "include_face_rig", False)
+            getattr(args, "include_fingers", False) or getattr(args, "include_face_rig", False) or getattr(args, "include_toes", False)
         ):
             extra_rig_res = augment_humanoid_armature_hands_face(
                 arm_obj,
@@ -3445,10 +3452,11 @@ def main():
                 bounds,
                 include_fingers=bool(getattr(args, "include_fingers", False)),
                 include_face_rig=bool(getattr(args, "include_face_rig", False)),
+                include_toes=bool(getattr(args, "include_toes", False)),
             )
             print(
-                f"[Blender Rig] Phase E non-destructive additions: "
-                f"fingers={len(extra_rig_res['finger_bones'])}, face={len(extra_rig_res['face_bones'])}"
+                f"[Blender Rig] Non-destructive additions: "
+                f"toes={len(extra_rig_res.get('toe_bones', []))}, fingers={len(extra_rig_res['finger_bones'])}, face={len(extra_rig_res['face_bones'])}"
             )
 
         weighted_verts, used_fallback = skin_mesh_to_armature(

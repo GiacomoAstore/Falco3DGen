@@ -375,3 +375,45 @@ def compute_facial_blendshape_deltas(
     deltas["Frown"] = d_frown
 
     return deltas
+
+
+def append_humanoid_toe_bones(graph: SkeletonGraph) -> SkeletonGraph:
+    """
+    Non-destructive 2-bone LeftToes/RightToes addition for Falco3DGen Humanoid skeletons,
+    providing full 21-bone Mecanim foot roll and ground contact compatibility.
+    """
+    out = copy.deepcopy(graph)
+    existing_names = {b.name for b in out.bones}
+    h = _estimate_height_from_graph(out)
+    front_sign = 1.0 if out.facing_axis == "+Y" else -1.0
+
+    by_name = {b.name: b for b in out.bones}
+    for side in ("Left", "Right"):
+        toes_name = f"{side}Toes"
+        foot_name = f"{side}Foot"
+        side_low = side.lower()
+        if toes_name not in existing_names and foot_name in by_name:
+            ft = by_name[foot_name]
+            toes_head = [float(ft.tail[0]), float(ft.tail[1]), float(ft.tail[2])]
+            toes_tail = [
+                float(toes_head[0]),
+                float(toes_head[1] + front_sign * 0.05 * h),
+                float(max(toes_head[2] - 0.01 * h, 0.005 * h)),
+            ]
+            out.bones.append(
+                BoneNode(
+                    id=f"bone_{side_low}_toes",
+                    name=toes_name,
+                    parent=foot_name,
+                    head=toes_head,
+                    tail=toes_tail,
+                    connect=True,
+                    deform=True,
+                    source_type="added",
+                    role="toes",
+                    side=side_low,
+                    roll_deg=0.0,
+                )
+            )
+    return out
+

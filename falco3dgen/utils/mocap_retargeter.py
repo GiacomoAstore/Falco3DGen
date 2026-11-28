@@ -365,6 +365,46 @@ BONE_ALIAS_MAP = {
     "rightfoot": "RightFoot",
     "rfoot": "RightFoot",
     "mixamorigrightfoot": "RightFoot",
+    # Toes (Mecanim 21-bone standard / Mixamo ToeBase)
+    "lefttoebase": "LeftToes",
+    "ltoebase": "LeftToes",
+    "mixamoriglefttoebase": "LeftToes",
+    "lefttoes": "LeftToes",
+    "righttoebase": "RightToes",
+    "rtoebase": "RightToes",
+    "mixamorigrighttoebase": "RightToes",
+    "righttoes": "RightToes",
+    # Phase E 30-bone fingers (Mecanim Humanoid / Mixamo Hand)
+    "mixamoriglefthandthumb1": "LeftThumbProximal",
+    "mixamoriglefthandthumb2": "LeftThumbIntermediate",
+    "mixamoriglefthandthumb3": "LeftThumbDistal",
+    "mixamoriglefthandindex1": "LeftIndexProximal",
+    "mixamoriglefthandindex2": "LeftIndexIntermediate",
+    "mixamoriglefthandindex3": "LeftIndexDistal",
+    "mixamoriglefthandmiddle1": "LeftMiddleProximal",
+    "mixamoriglefthandmiddle2": "LeftMiddleIntermediate",
+    "mixamoriglefthandmiddle3": "LeftMiddleDistal",
+    "mixamoriglefthandring1": "LeftRingProximal",
+    "mixamoriglefthandring2": "LeftRingIntermediate",
+    "mixamoriglefthandring3": "LeftRingDistal",
+    "mixamoriglefthandpinky1": "LeftLittleProximal",
+    "mixamoriglefthandpinky2": "LeftLittleIntermediate",
+    "mixamoriglefthandpinky3": "LeftLittleDistal",
+    "mixamorigrighthandthumb1": "RightThumbProximal",
+    "mixamorigrighthandthumb2": "RightThumbIntermediate",
+    "mixamorigrighthandthumb3": "RightThumbDistal",
+    "mixamorigrighthandindex1": "RightIndexProximal",
+    "mixamorigrighthandindex2": "RightIndexIntermediate",
+    "mixamorigrighthandindex3": "RightIndexDistal",
+    "mixamorigrighthandmiddle1": "RightMiddleProximal",
+    "mixamorigrighthandmiddle2": "RightMiddleIntermediate",
+    "mixamorigrighthandmiddle3": "RightMiddleDistal",
+    "mixamorigrighthandring1": "RightRingProximal",
+    "mixamorigrighthandring2": "RightRingIntermediate",
+    "mixamorigrighthandring3": "RightRingDistal",
+    "mixamorigrighthandpinky1": "RightLittleProximal",
+    "mixamorigrighthandpinky2": "RightLittleIntermediate",
+    "mixamorigrighthandpinky3": "RightLittleDistal",
 }
 
 
@@ -663,7 +703,8 @@ def load_mocap_index(mocap_dir: Optional[str] = None) -> Dict:
 def _import_source_armature(clip_path: str):
     import bpy
 
-    before = set(bpy.data.objects.keys())
+    before_objs = set(bpy.data.objects.keys())
+    before_actions = set(bpy.data.actions.keys())
     ext = os.path.splitext(clip_path)[1].lower()
     if ext == ".bvh":
         bpy.ops.import_anim.bvh(
@@ -683,14 +724,15 @@ def _import_source_armature(clip_path: str):
     else:
         raise ValueError(f"Unsupported mocap clip extension '{ext}' (expected .bvh or .fbx).")
 
-    after = [bpy.data.objects[k] for k in bpy.data.objects.keys() if k not in before]
-    src_arm = next((o for o in after if o.type == "ARMATURE"), None)
-    extra_objs = [o for o in after if o is not src_arm]
+    after_objs = [bpy.data.objects[k] for k in bpy.data.objects.keys() if k not in before_objs]
+    src_arm = next((o for o in after_objs if o.type == "ARMATURE"), None)
+    extra_objs = [o for o in after_objs if o is not src_arm]
     for eo in extra_objs:
         bpy.data.objects.remove(eo, do_unlink=True)
     if src_arm is None:
         raise RuntimeError(f"No armature imported from mocap file: {clip_path}")
-    return src_arm
+    imported_actions = [bpy.data.actions[k] for k in bpy.data.actions.keys() if k not in before_actions]
+    return src_arm, imported_actions
 
 
 def _retarget_single_clip_to_action(
@@ -708,7 +750,7 @@ def _retarget_single_clip_to_action(
     import bpy
     from mathutils import Matrix, Quaternion, Vector
 
-    src_arm = _import_source_armature(clip_path)
+    src_arm, imported_actions = _import_source_armature(clip_path)
     src_action = src_arm.animation_data.action if src_arm.animation_data else None
 
     target_bones = {b.name for b in arm_obj.data.bones if b.use_deform}
@@ -885,18 +927,50 @@ def _retarget_single_clip_to_action(
                 pt.handle_left_type = "AUTO"
                 pt.handle_right_type = "AUTO"
     finally:
-        # Clean up temporary source armature and temporary BVH action
+        # Clean up temporary source armature and ALL temporary imported actions
         try:
             bpy.data.objects.remove(src_arm, do_unlink=True)
         except Exception:
             pass
-        if src_action is not None and src_action.users == 0:
-            try:
-                bpy.data.actions.remove(src_action)
-            except Exception:
-                pass
+        for act in imported_actions:
+            if act != action:
+                try:
+                    act.user_clear()
+                    bpy.data.actions.remove(act, do_unlink=True)
+                except Exception:
+                    pass
 
     return action, len(bone_map)
+
+
+def find_authentic_mocap_clip(cid: str, mdir: Optional[str] = None) -> Optional[str]:
+    """
+    Looks up authentic high-fidelity mocap animation for `cid`.
+    Priority:
+    1. Authentic Mixamo mocap FBX in assets/animazioni_mixamo/ or assets/animazioni_mixaro/
+    2. Bundled CC0 BVH clip in assets/mocap/
+    """
+    mixamo_dirs = [
+        os.path.join(REPO_ROOT, "assets", "animazioni_mixamo"),
+        os.path.join(REPO_ROOT, "assets", "animazioni_mixaro"),
+    ]
+    mixamo_map = {
+        "idle": ["Idle.fbx"],
+        "walk": ["Walking.fbx"],
+        "run": ["Fast Run.fbx", "Running.fbx"],
+        "jump": ["Jumping.fbx"],
+        "wave": ["Salute.fbx"],
+        "combat": ["Picking Up.fbx"],
+        "dance": ["Dancing.fbx", "Hip Hop Dancing.fbx"],
+        "fall": ["Falling.fbx", "Falling To Landing.fbx"],
+    }
+    for cand_dir in mixamo_dirs:
+        if os.path.isdir(cand_dir):
+            for fname in mixamo_map.get(cid, []):
+                p = os.path.join(cand_dir, fname)
+                if os.path.isfile(p):
+                    return p
+    return None
 
 
 def retarget_mocap_to_armature(
@@ -968,9 +1042,18 @@ def retarget_mocap_to_armature(
         standard_ids = [cid for cid in standard_ids if cid in clip_lookup]
         baked_actions = []
         mapped_max = 0
+        used_sources = set()
         for cid in standard_ids:
-            entry = clip_lookup[cid]
-            clip_path = os.path.join(mdir, entry["file"])
+            auth_clip = find_authentic_mocap_clip(cid, mdir)
+            if auth_clip and os.path.isfile(auth_clip):
+                clip_path = auth_clip
+                used_sources.add("mixamo_mocap_fbx")
+            else:
+                entry = clip_lookup.get(cid)
+                clip_path = os.path.join(mdir, entry["file"]) if entry else None
+                used_sources.add("mocap_bvh")
+            if not clip_path or not os.path.isfile(clip_path):
+                continue
             act, mapped = _retarget_single_clip_to_action(
                 arm_obj, clip_path, f"{cid}_action", bounds, anim_params
             )
@@ -985,28 +1068,38 @@ def retarget_mocap_to_armature(
         # Leave `walk_action` (or first) as active preview action so <model-viewer> auto-plays walk
         preview_act = next((a for cid, a in baked_actions if cid == "walk"), baked_actions[0][1])
         arm_obj.animation_data.action = preview_act
+        src_label = "mocap_bvh" if ("mocap_bvh" in used_sources and "mixamo_mocap_fbx" not in used_sources) else ("mixamo_mocap_fbx" if "mocap_bvh" not in used_sources else "mocap_mixamo_and_bvh")
         return {
             "animation_source": "mocap_bvh",
+            "mocap_format": src_label,
             "clips_baked": [cid for cid, _ in baked_actions],
             "nla_tracks": [t.name for t in arm_obj.animation_data.nla_tracks],
             "mapped_bones": mapped_max,
-            "license": "CC0-1.0",
+            "license": "Mixamo / CC0-1.0",
         }
 
-    entry = clip_lookup.get(animation)
-    if entry is None:
-        raise ValueError(f"Animation '{animation}' not found in mocap index.")
-    clip_path = os.path.join(mdir, entry["file"])
+    auth_clip = find_authentic_mocap_clip(animation, mdir)
+    if auth_clip and os.path.isfile(auth_clip):
+        clip_path = auth_clip
+        src_label = "mixamo_mocap_fbx"
+    else:
+        entry = clip_lookup.get(animation)
+        if entry is None:
+            raise ValueError(f"Animation '{animation}' not found in mocap index.")
+        clip_path = os.path.join(mdir, entry["file"])
+        src_label = "mocap_bvh"
+
     act, mapped = _retarget_single_clip_to_action(
         arm_obj, clip_path, f"{animation}_action", bounds, anim_params
     )
     arm_obj.animation_data.action = act
     return {
         "animation_source": "mocap_bvh",
+        "mocap_format": src_label,
         "clips_baked": [animation],
         "mapped_bones": mapped,
-        "clip_file": entry["file"],
-        "license": entry.get("license", "CC0-1.0"),
+        "clip_file": os.path.basename(clip_path),
+        "license": "Mixamo" if src_label == "mixamo_mocap_fbx" else (entry.get("license", "CC0-1.0") if entry else "CC0-1.0"),
     }
 
 

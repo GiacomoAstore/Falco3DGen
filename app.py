@@ -1224,6 +1224,7 @@ async def api_rig_animate_export(request: Request):
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
     include_fingers = bool(payload.get("include_fingers", False))
     include_face_rig = bool(payload.get("include_face_rig", False))
+    include_toes = bool(payload.get("include_toes", False))
     flip_facing = bool(payload.get("flip_facing", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
     if raw_model_name is not None:
@@ -1259,6 +1260,7 @@ async def api_rig_animate_export(request: Request):
                 use_procedural_fallback=use_procedural_fallback,
                 include_fingers=include_fingers,
                 include_face_rig=include_face_rig,
+                include_toes=include_toes,
                 flip_facing=flip_facing,
                 model_name=raw_model_name,
             )
@@ -1353,6 +1355,7 @@ async def api_rebake_animation(request: Request):
     use_procedural_fallback = bool(payload.get("use_procedural_fallback", False))
     include_fingers = bool(payload.get("include_fingers", False))
     include_face_rig = bool(payload.get("include_face_rig", False))
+    include_toes = bool(payload.get("include_toes", False))
     flip_facing = bool(payload.get("flip_facing", False))
     raw_model_name = (payload.get("model_name") or "").strip() or None
     if raw_model_name is not None:
@@ -1385,6 +1388,7 @@ async def api_rebake_animation(request: Request):
                 use_procedural_fallback=use_procedural_fallback,
                 include_fingers=include_fingers,
                 include_face_rig=include_face_rig,
+                include_toes=include_toes,
                 flip_facing=flip_facing,
                 rebake_only=True,
                 model_name=raw_model_name,

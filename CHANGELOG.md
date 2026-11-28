@@ -5,6 +5,22 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Retargeting Mocap Mixamo Autentico & Standard 21 Giunti Toes - 2026-11-28
+### Aggiunto
+- **Retargeting Mocap FBX Autentico (`falco3dgen/utils/mocap_retargeter.py`)**:
+  - Risoluzione e caricamento automatico delle animazioni Mixamo FBX reali da `assets/animazioni_mixamo` (e fallback `assets/animazioni_mixaro`) tramite `find_authentic_mocap_clip()`: `idle` (`Idle.fbx`), `walk` (`Walking.fbx`), `run` (`Fast Run.fbx`), `jump` (`Jumping.fbx`), `wave` (`Salute.fbx`), `spin` (`Picking Up.fbx`), mantenendo `crouch.bvh` per lo squat profondo ($\Delta Z > 0.12 H$).
+  - Mappatura omnicomprensiva degli alias di retargeting in `BONE_ALIAS_MAP` per le 30 falangi delle dita (`mixamoriglefthandthumb1`, ecc.) e per `LeftToes`/`RightToes` (`mixamoriglefttoebase`/`mixamorigrighttoebase`).
+  - Pulizia rigorosa delle action FBX importate temporaneamente da Blender (`act.user_clear()`, `bpy.data.actions.remove(act)`), prevenendo contaminazioni nel file glTF finale ed esportando esattamente le sole 8 clip NLA richieste.
+- **Supporto Standard a 21 Giunti Primari Mecanim & Foot Roll (`falco3dgen/rigging/hand_face_rig.py`, `blender_rig_pipeline.py`, `rig_and_animate.py`, `app.py`)**:
+  - `append_humanoid_toe_bones()`: espansione non distruttiva che appende `LeftToes` e `RightToes` come figli di `LeftFoot` e `RightFoot`, con posizionamento accurato al suolo e orientamento concorde a `facing_axis`.
+  - Parametro `--include_toes` nella pipeline Blender, integrato in `build_humanoid_armature()` e `augment_humanoid_armature_hands_face()`.
+  - Esposizione di `include_toes` negli endpoint REST `/api/rig_animate_export` e `/api/rebake_animation`.
+- **Test Unitari e Validazione**:
+  - `test_append_humanoid_toe_bones` in `tests/test_phase_e_hands_face_blendshapes.py`: 4/4 PASS in 6.085s.
+  - Suite di regressione mocap/rigging in container Docker (`test_phase3_mocap_animations`, `test_phase_g1_clip_integrity`, `test_phase_g2a2_yaw_normalization`, `test_r0_fix2`, `test_r0_fix3`, `test_phase_g0b`, `test_defect_2b`): **30/30 PASS (100% OK, 1 skipped) in 168.793s**.
+
+---
+
 ## [Unreleased] - G2a-2: Normalizzazione Yaw, Pitch Sagittale e Baricentro (Filo a Piombo) - 2026-11-28
 ### Aggiunto
 - **Normalizzazione Yaw (`estimate_mesh_yaw_and_matrix()` in `falco3dgen/rigging/curve_skeleton.py`)**:

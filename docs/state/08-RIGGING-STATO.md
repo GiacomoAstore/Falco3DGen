@@ -39,6 +39,9 @@ Il motore di rigging unifica la precisione geometrica di `RiggingEngineV2` con l
    - `assign_defensive_geodesic_weights()` applica saldatura spaziale preventiva (`weld_inv`), barriere mediali tronco-braccio e controlaterali L/R (max 4 influenze normalizzate), mentre `assign_mechanical_rigid_weights()` assegna pesi rigidi 100% ai prop meccanici.
 8. **Fase E — Rig Non-Distruttivo Mani 30 Ossa, Volto & Blendshapes ([hand_face_rig.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/rigging/hand_face_rig.py))**:
    - Sostituisce definitivamente ogni approccio distruttivo di taglio/grafting della mesh: `include_fingers` genera 30 ossa Mecanim per le dita (`{Left,Right}{Thumb,Index,Middle,Ring,Little}{Proximal,Intermediate,Distal}`) adattate al volume locale della mano; `include_face_rig` aggiunge `Jaw`, `LeftEye`, `RightEye` e 5 shape key/blendshape (`Blink_L`, `Blink_R`, `JawOpen`, `Smile`, `Frown`) orientate secondo `normalized_facing_axis="-Y"`, lasciando inalterati vertici e UV originali.
+9. **Standard a 21 Giunti Primari Mecanim & Retargeting Mocap Mixamo ([mocap_retargeter.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/mocap_retargeter.py))**:
+   - `append_humanoid_toe_bones()` (`include_toes`) estende i 19 giunti primari a 21 aggiungendo `LeftToes` e `RightToes` per il rollio realistico del piede e il contatto col suolo.
+   - `mocap_retargeter.py` supporta nativamente il retargeting automatico da file FBX Mixamo autentici (`assets/animazioni_mixamo`), mappando dita e giunti primari su standard Mecanim a 52/54 ossa di deformazione reale con pulizia automatica delle action temporanee esportate.
 
 ---
 

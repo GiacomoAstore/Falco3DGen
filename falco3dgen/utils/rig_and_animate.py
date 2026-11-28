@@ -133,6 +133,7 @@ def run_rig_and_animate(
     normalize_bind_pose: bool = False,
     include_fingers: bool = False,
     include_face_rig: bool = False,
+    include_toes: bool = False,
     flip_facing: bool = False,
     model_name: Optional[str] = None,
 ) -> Dict:
@@ -622,6 +623,8 @@ def run_rig_and_animate(
         cmd.append("--include_fingers")
     if include_face_rig:
         cmd.append("--include_face_rig")
+    if include_toes:
+        cmd.append("--include_toes")
     if use_procedural_fallback:
         cmd.append("--use_procedural_fallback")
     if flip_facing:
