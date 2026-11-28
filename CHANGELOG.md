@@ -7,9 +7,17 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ## [Unreleased] - Sincronizzazione Matrice Mesh-Ossa, Clamp Biomeccanici, Normalizzazione Upstream GLB e Restyling UI - 2026-11-28
 ### Aggiunto & Risolto
-- **Normalizzazione Canonica GLB Upstream (Fase 6 in `app.py`)**:
-  - Applicazione diretta della normalizzazione di postura canonica (yaw, pitch, roll coronale, filo a piombo X/Y) sul file GLB estratto a valle del remeshing e prima della visualizzazione in Anteprima 3D (Tab 2).
-  - Il modello appare perfettamente eretto, centrato e bilanciato già nell'anteprima 3D nativa, eliminando l'inclinazione visiva cranio-baricentro.
+- **Correzione doppia normalizzazione GLB (`app.py`)**:
+  - Rimossa dall'estrazione la seconda applicazione completa di yaw/pitch/roll sul file GLB statico.
+  - Il preview mantiene la normale trasformazione di asse di estrazione; la normalizzazione canonica resta di competenza della pipeline rigging Blender, dove viene applicata una sola volta e sincronizzata con matrice mesh-ossa.
+  - Verificato il 28-11-2026 tramite Web UI (`AI Ready | Blender Ready`) con generazione da testo, estrazione statica GLB, preview interattivo visibile e `Scarica GLB Statico` disponibile.
+- **Correzione orientamento verticale definitivo (`app.py`, `blender_rig_pipeline.py`)**:
+  - Corretta la matrice Z-up→glTF Y-up per preservare testa sopra i piedi e eliminare il capovolgimento/angolo 45° introdotto dalle normalizzazioni cumulative.
+  - Per le esportazioni statiche (`rig_type="none"`) yaw/pitch/roll non vengono più applicati dal rigger: il manifest finale registra tutti i valori a `0.0`.
+  - Verificato il 28-11-2026 via Chrome su generazione da testo, estrazione GLB ed export `.blend`; render Blender finale con altezza Z `1.5 m`, testa in alto e piedi sul suolo.
+- **Normalizzazione Canonica Centralizzata (Fase 6 / Pipeline Rigging)**:
+  - Il GLB estratto mantiene la sola trasformazione d'asse prevista dal formato.
+  - Yaw, pitch, roll coronale e fili a piombo vengono applicati una sola volta nella pipeline Blender e propagati tramite `mesh_matrix`, evitando trasformazioni duplicate nel preview statico.
 - **Sincronizzazione Matrice Mesh-Ossa & Risoluzione Dislocamento 30 cm (`falco3dgen/utils/blender_rig_pipeline.py`)**:
   - Tracciamento della matrice cumulativa totale $M_\text{total}$ (4×4) di tutte le trasformazioni applicate da Blender alla mesh (`mesh_obj`), memorizzata in `bounds["transform_meta"]["mesh_matrix"]`.
   - Applicazione esatta di $M_\text{total}$ ai punti testa e coda di tutte le ossa in `build_armature_from_graph` e `build_humanoid_armature`.

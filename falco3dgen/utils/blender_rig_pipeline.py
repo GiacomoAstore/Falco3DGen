@@ -472,7 +472,7 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
             nt.links.new(res_out, bsdf.inputs["Base Color"])
 
 
-def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None, pitch_correction_deg: float = None, roll_correction_deg: float = None):
+def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None, pitch_correction_deg: float = None, roll_correction_deg: float = None, normalize_posture: bool = True):
     if not os.path.isfile(input_glb):
         raise FileNotFoundError(f"Input GLB not found: {input_glb}")
 
@@ -533,7 +533,7 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     # yaw_correction_deg comes from estimate_mesh_yaw_and_matrix() in curve_skeleton.py,
     # passed through engine.py -> rig_and_animate.py -> Blender CLI --yaw_correction_deg.
     yaw_applied_deg = 0.0
-    if yaw_correction_deg is not None and abs(yaw_correction_deg) >= 2.0:
+    if normalize_posture and yaw_correction_deg is not None and abs(yaw_correction_deg) >= 2.0:
         yaw_applied_deg = float(yaw_correction_deg)
         M_yaw = Matrix.Rotation(math.radians(yaw_applied_deg), 4, "Z")
         mesh_obj.data.transform(M_yaw)
@@ -563,9 +563,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     # a backward center-of-mass shift.
     pitch_applied_deg = 0.0
     plumb_applied_y = 0.0
-    if pitch_correction_deg is not None:
+    if normalize_posture and pitch_correction_deg is not None:
         pitch_applied_deg = float(pitch_correction_deg)
-    else:
+    elif normalize_posture:
         # Measure sole and body pitch on canonical coords:
         raw_c = np.empty(len(verts) * 3, dtype=np.float64)
         verts.foreach_get("co", raw_c)
@@ -629,9 +629,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
     # Single-view 3D reconstruction often introduces lateral lean even when the source
     # image is perfectly upright — an artifact of asymmetric geometry generation.
     roll_applied_deg = 0.0
-    if roll_correction_deg is not None and abs(float(roll_correction_deg)) >= 2.0:
+    if normalize_posture and roll_correction_deg is not None and abs(float(roll_correction_deg)) >= 2.0:
         roll_applied_deg = float(roll_correction_deg)
-    else:
+    elif normalize_posture:
         # Measure coronal roll on current canonical coords
         raw_c = np.empty(len(verts) * 3, dtype=np.float64)
         verts.foreach_get("co", raw_c)
@@ -3453,6 +3453,7 @@ def main():
         yaw_correction_deg=getattr(args, "yaw_correction_deg", None),
         pitch_correction_deg=getattr(args, "pitch_correction_deg", None),
         roll_correction_deg=getattr(args, "roll_correction_deg", None),
+        normalize_posture=args.rig_type != "none",
     )
 
     joints_dict = None

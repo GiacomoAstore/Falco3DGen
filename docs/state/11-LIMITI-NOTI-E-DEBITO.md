@@ -5,6 +5,15 @@
 
 ## 1. Catalogo Sistematico dei Bug Noti e Stato di Risoluzione
 
+### Bug 17: Doppia Rotazione Canonica GLB in Anteprima
+- **Stato**: **RISOLTO (28 Novembre 2026)** — La commit `25dabe53a4b1fb7464dfcb8d097f8ab160b08480` aveva aggiunto a `_extract_glb_impl()` una normalizzazione canonica completa (yaw/pitch/roll/filo a piombo) sul GLB estratto. Lo stesso GLB veniva poi nuovamente normalizzato dal rigging Blender, creando una doppia trasformazione e potenziali inversioni/ribaltamenti nel preview.
+- **Soluzione**: rimossa la normalizzazione canonica dal percorso statico GLB in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py); il preview conserva la trasformazione d'asse già prevista per il formato estratto, mentre yaw/pitch/roll restano applicati una volta nella pipeline Blender con sincronizzazione `mesh_matrix`.
+- **Verifica**: estrazione GLB completata via Web UI su `http://localhost:7860` con badge `AI Ready | Blender Ready`, preview 3D statico interattivo e pulsante `Scarica GLB Statico` disponibile; suite G2a-2/G2a-3: `17 PASS`, `1 skipped` (fixture GLB non presente).
+### Bug 18: Modello Statico Capovolto/Angolo 45°
+- **Stato**: **RISOLTO (28 Novembre 2026)** — La matrice d'asse del GLB poteva negare l'altezza verticale e gli export statici ereditavano pitch/yaw/roll del rigger.
+- **Soluzione**: matrice d'asse corretta in [app.py](file:///c:/Users/Utente/Downloads/Falco3DGen/app.py) e `normalize_posture=False` per `rig_type="none"` in [blender_rig_pipeline.py](file:///c:/Users/Utente/Downloads/Falco3DGen/falco3dgen/utils/blender_rig_pipeline.py).
+- **Verifica finale**: Web UI `AI Ready | Blender Ready`, estrazione ed export statico completati; `orientation_final_v1.blend` renderizzato in Blender 5.2.3 con testa in alto, piedi a terra, height Z `1.5 m`, yaw/pitch/roll statici `0.0`.
+
 ### Bug 1: Inversione dell'Asse Frontale (+Y vs -Y)
 - **Stato**: **RISOLTO (Fase 2 / `ADR-002`)** — Rilevamento geometrico puro (`detect_facing_direction_vertices`) e normalizzazione globale a `-Y` forward in `import_and_prepare_mesh` e `skeleton_templates.py`.
 

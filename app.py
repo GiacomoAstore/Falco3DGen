@@ -2427,33 +2427,16 @@ def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int
         used_aaa_baker = bool(extract_meta.get("used_aaa_baker", False))
         del mesh
         mesh = None
-        # Proper rotation (det = +1): preserves tangent-space handedness of Normal Map
+        # Convert the decoded Z-up / -Y-facing Blender mesh to glTF Y-up,
+        # then correct the generated vertical sign. This keeps head above feet
+        # and avoids adding upstream yaw/pitch/roll pose corrections to the GLB.
         rot = np.array([
-            [-1,  0,  0,  0],
+            [ 1,  0,  0,  0],
             [ 0,  0, -1,  0],
-            [ 0, -1,  0,  0],
+            [ 0,  1,  0,  0],
             [ 0,  0,  0,  1],
         ], dtype=np.float64)
         glb.apply_transform(rot)
-
-        # Apply canonical posture normalization (yaw, pitch, roll, plumb line balance, floor grounding)
-        # so the GLB is already perfectly upright and centered in Tab 2 (Anteprima) preview.
-        try:
-            from falco3dgen.rigging.curve_skeleton import estimate_mesh_yaw_and_matrix
-            norm_verts = np.asarray(glb.vertices, dtype=np.float64)
-            mesh_h = max(float(glb.bounds[1][2] - glb.bounds[0][2]), 1e-4)
-            yaw_matrix_res = estimate_mesh_yaw_and_matrix(norm_verts, target_height=mesh_h)
-            canon_mat = np.array(yaw_matrix_res.get("mesh_raw_to_canonical"), dtype=np.float64)
-            glb.apply_transform(canon_mat)
-            extract_meta["posture_normalized"] = True
-            extract_meta["yaw_correction_deg"] = yaw_matrix_res.get("yaw_correction_deg", 0.0)
-            extract_meta["pitch_correction_deg"] = yaw_matrix_res.get("pitch_correction_deg", 0.0)
-            extract_meta["roll_correction_deg"] = yaw_matrix_res.get("roll_correction_deg", 0.0)
-            extract_meta["plumb_y_offset"] = yaw_matrix_res.get("plumb_y_offset", 0.0)
-            extract_meta["plumb_x_offset"] = yaw_matrix_res.get("plumb_x_offset", 0.0)
-            print(f"[Extract] Canonically posture-normalized GLB preview: yaw={extract_meta['yaw_correction_deg']:.2f}°, pitch={extract_meta['pitch_correction_deg']:.2f}°, roll={extract_meta['roll_correction_deg']:.2f}°.")
-        except Exception as _norm_exc:
-            print(f"[Extract] Warning applying canonical posture normalization: {_norm_exc}")
 
         # Attach fallback calibrated Normal/AO maps only if AAA GPU baker was not used
         if not used_aaa_baker:

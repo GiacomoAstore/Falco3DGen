@@ -63,6 +63,9 @@ Tutte le esportazioni supportano sia l'export **statico senza scheletro/animazio
 
 ## 3. Stato Storico dei Problemi di Export
 
+0. **Doppia Normalizzazione Canonica GLB (28-11-2026)**: **RISOLTO**. Una normalizzazione yaw/pitch/roll aggiunta in `_extract_glb_impl()` veniva applicata al GLB prima del passaggio rigging, mentre Blender applicava di nuovo le stesse correzioni. La trasformazione canonica è stata rimossa dal percorso statico GLB e resta centralizzata nella pipeline Blender (`import_and_prepare_mesh()` / `mesh_matrix`), preservando l'orientamento del preview estratto e la singola trasformazione coerente mesh-ossa. Verificato in Web UI tramite generazione, estrazione statica GLB e preview interattivo; suite yaw/pitch/roll `17 PASS, 1 fixture-skip`.
+**Doppio controllo orientamento statico (28-11-2026)**: **RISOLTO**. Il GLB estratto usa una matrice d'asse unica che mantiene testa sopra i piedi; gli export `rig_type="none"` disabilitano totalmente yaw/pitch/roll automatici in Blender. Manifest finale verificato con `yaw=0`, `pitch=0`, `roll=0`; frame `.blend` renderizzato verticalmente corretto (`height_z=1.5 m`, piedi Z≈0).
+
 1. **Inversione Asse Frontale (`+Y` vs `-Y`)**: **RISOLTO** (`ADR-002` + `detect_facing_direction_vertices` + `normalized_facing_axis="-Y"`).
 2. **Perdita Materiali/Colori in FBX e `.blend` (`Separate Color` + WEBP)**: **RISOLTO** con `prepare_pbr_materials_for_export` (PNG PBR 4096×4096 + rimozione nodi `Separate Color`) e `setup_studio_scene_for_blend` (HDRI + `AgX`).
 3. **Export di Una Sola Animazione su FBX**: **RISOLTO** con azzeramento temporaneo di `action` prima dell'export `bake_anim_use_nla_strips=True` (`8` clip su Umanoidi `all_standard`, `4` clip su Generici `all_standard`).
