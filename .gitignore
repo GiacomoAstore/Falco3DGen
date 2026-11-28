@@ -47,3 +47,8 @@ assets/mocap/*.bvh
 assets/mocap/index.json
 *.bvh
 
+# Mixamo raw animation assets (prohibited from Git redistribution)
+assets/animazioni_mixamo/
+assets/animazioni_mixaro/
+
+
