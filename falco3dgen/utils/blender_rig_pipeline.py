@@ -79,6 +79,7 @@ def parse_args():
     parser.add_argument("--flip_facing", action="store_true", default=False, help="Manually flip automatic 180-deg Z facing detection")
     parser.add_argument("--yaw_correction_deg", type=float, default=None, help="Yaw correction angle in degrees (Phase G2a-2). Applied as Z rotation before facing detection.")
     parser.add_argument("--pitch_correction_deg", type=float, default=None, help="Pitch correction angle in degrees (sagittal upright posture). Applied as X rotation after facing detection.")
+    parser.add_argument("--roll_correction_deg", type=float, default=None, help="Coronal roll correction angle in degrees (lateral tilt). Applied as Y rotation after pitch correction (Phase G2a-3).")
     return parser.parse_args(argv)
 
 
@@ -471,7 +472,7 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
             nt.links.new(res_out, bsdf.inputs["Base Color"])
 
 
-def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None, pitch_correction_deg: float = None):
+def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None, pitch_correction_deg: float = None, roll_correction_deg: float = None):
     if not os.path.isfile(input_glb):
         raise FileNotFoundError(f"Input GLB not found: {input_glb}")
 
@@ -610,8 +611,62 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
                 mesh_obj.data.transform(Matrix.Translation((0.0, -plumb_y, 0.0)))
                 mesh_obj.data.update()
                 # Keep center_y in transform_meta in exact sync with raw-to-canonical translation
-                center_y += (-plumb_applied_y if facing_flipped_180 else plumb_applied_y) / scale_factor
+                center_y += (-plumb_applied_y if facing_flipped_180 else plumb_applied_y) / scale
                 print(f"[Blender Rig] Applied sagittal plumb line balance shift Y={-plumb_y*1000:.1f} mm.")
+
+    # Phase G2a-3: Coronal roll normalization (lateral head-over-feet tilt).
+    # Single-view 3D reconstruction often introduces lateral lean even when the source
+    # image is perfectly upright — an artifact of asymmetric geometry generation.
+    roll_applied_deg = 0.0
+    if roll_correction_deg is not None and abs(float(roll_correction_deg)) >= 2.0:
+        roll_applied_deg = float(roll_correction_deg)
+    else:
+        # Measure coronal roll on current canonical coords
+        raw_c = np.empty(len(verts) * 3, dtype=np.float64)
+        verts.foreach_get("co", raw_c)
+        c_np = raw_c.reshape((-1, 3))
+        h_cur = c_np[:, 2].max() - c_np[:, 2].min()
+        feet_mask_r = c_np[:, 2] <= c_np[:, 2].min() + 0.08 * h_cur
+        head_mask_r = (c_np[:, 2] >= c_np[:, 2].min() + 0.85 * h_cur) & (c_np[:, 2] <= c_np[:, 2].min() + 0.98 * h_cur)
+        if np.sum(feet_mask_r) >= 6 and np.sum(head_mask_r) >= 6:
+            cf_r = np.mean(c_np[feet_mask_r], axis=0)
+            ch_r = np.mean(c_np[head_mask_r], axis=0)
+            body_roll_deg = float(np.degrees(np.arctan2(ch_r[0] - cf_r[0], ch_r[2] - cf_r[2])))
+            if 2.0 <= abs(body_roll_deg) <= 15.0:
+                roll_applied_deg = body_roll_deg
+
+    plumb_applied_x = 0.0
+    if abs(roll_applied_deg) >= 2.0:
+        # Apply roll as negative Y rotation (corrective: tilts model back to vertical)
+        mesh_obj.data.transform(Matrix.Rotation(math.radians(-roll_applied_deg), 4, "Y"))
+        mesh_obj.data.update()
+        print(f"[Blender Rig] Applied coronal roll normalization {-roll_applied_deg:.2f} deg around Y (Phase G2a-3).")
+        # Re-ground Z to 0.0
+        raw_c = np.empty(len(verts) * 3, dtype=np.float64)
+        verts.foreach_get("co", raw_c)
+        c_np = raw_c.reshape((-1, 3))
+        min_z_post = float(c_np[:, 2].min())
+        if abs(min_z_post) > 1e-4:
+            mesh_obj.data.transform(Matrix.Translation((0.0, 0.0, -min_z_post)))
+            mesh_obj.data.update()
+
+        # Coronal plumb line alignment (X axis): center lateral balance
+        raw_c = np.empty(len(verts) * 3, dtype=np.float64)
+        verts.foreach_get("co", raw_c)
+        c_np = raw_c.reshape((-1, 3))
+        h_cur = c_np[:, 2].max() - c_np[:, 2].min()
+        f_mask_r = c_np[:, 2] <= c_np[:, 2].min() + 0.08 * h_cur
+        p_mask_r = (c_np[:, 2] >= c_np[:, 2].min() + 0.40 * h_cur) & (c_np[:, 2] <= c_np[:, 2].min() + 0.55 * h_cur)
+        if np.sum(f_mask_r) >= 10 and np.sum(p_mask_r) >= 10:
+            foot_mid_x = 0.5 * (float(c_np[f_mask_r, 0].min()) + float(c_np[f_mask_r, 0].max()))
+            pelvis_x = float(np.mean(c_np[p_mask_r, 0]))
+            plumb_x = 0.5 * (pelvis_x + foot_mid_x)
+            if abs(plumb_x) >= 0.015:
+                plumb_applied_x = float(plumb_x)
+                mesh_obj.data.transform(Matrix.Translation((-plumb_x, 0.0, 0.0)))
+                mesh_obj.data.update()
+                center_x += (plumb_applied_x if facing_flipped_180 else -plumb_applied_x) / scale
+                print(f"[Blender Rig] Applied coronal plumb line balance shift X={-plumb_x*1000:.1f} mm.")
 
     # Recompute normalized bounds
     xs = [v.co.x for v in verts]
@@ -648,6 +703,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
             "pitch_deg": pitch_applied_deg,
             "pitch_correction_deg": pitch_applied_deg,
             "plumb_y_shift": plumb_applied_y,
+            "roll_deg": roll_applied_deg,
+            "roll_correction_deg": roll_applied_deg,
+            "plumb_x_shift": plumb_applied_x,
         },
     }
     return mesh_obj, bounds
@@ -3374,6 +3432,7 @@ def main():
         flip_facing=bool(getattr(args, "flip_facing", False)),
         yaw_correction_deg=getattr(args, "yaw_correction_deg", None),
         pitch_correction_deg=getattr(args, "pitch_correction_deg", None),
+        roll_correction_deg=getattr(args, "roll_correction_deg", None),
     )
 
     joints_dict = None

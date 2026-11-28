@@ -190,6 +190,7 @@ def run_rig_and_animate(
     facing_warning_val = None
     yaw_correction_deg_val = None
     pitch_correction_deg_val = None
+    roll_correction_deg_val = None
 
     if joints_graph is not None and rig_type not in ("none", "prop_static"):
         graph_obj = SkeletonGraph.from_dict(joints_graph, default_rig_type=resolved_rig_type)
@@ -331,6 +332,7 @@ def run_rig_and_animate(
             facing_warning_val = engine_res.get("facing_warning")
             yaw_correction_deg_val = engine_res.get("yaw_correction_deg")
             pitch_correction_deg_val = engine_res.get("pitch_correction_deg")
+            roll_correction_deg_val = engine_res.get("roll_correction_deg")
             pose_analysis = riggability.get("pose_analysis", pose_analysis)
             auto_qgate = bool(riggability.get("quality_gate_passed", True))
             auto_req_ed = bool(riggability.get("requires_skeleton_editor", False))
@@ -455,6 +457,7 @@ def run_rig_and_animate(
             facing_warning_val = engine_res.get("facing_warning")
             yaw_correction_deg_val = engine_res.get("yaw_correction_deg")
             pitch_correction_deg_val = engine_res.get("pitch_correction_deg")
+            roll_correction_deg_val = engine_res.get("roll_correction_deg")
             can_rig = bool(riggability.get("can_rig", False))
             branch = riggability.get("branch", "c")
             suggested_template = riggability.get("suggested_template", "prop")
@@ -634,6 +637,9 @@ def run_rig_and_animate(
         cmd.extend(["--yaw_correction_deg", str(float(yaw_correction_deg_val))])
     if pitch_correction_deg_val is not None and abs(float(pitch_correction_deg_val)) >= 2.0:
         cmd.extend(["--pitch_correction_deg", str(float(pitch_correction_deg_val))])
+    # Phase G2a-3: pass coronal roll correction from engine to Blender
+    if roll_correction_deg_val is not None and abs(float(roll_correction_deg_val)) >= 2.0:
+        cmd.extend(["--roll_correction_deg", str(float(roll_correction_deg_val))])
     if anim_params:
         for p_name in ("anim_speed", "torso_dynamics", "hip_bounce", "head_stabilization", "arm_amplitude"):
             if p_name in anim_params and anim_params[p_name] is not None:
@@ -711,6 +717,10 @@ def run_rig_and_animate(
     if pitch_correction_deg_val is not None:
         manifest_data.setdefault("pitch_deg", float(pitch_correction_deg_val))
         manifest_data.setdefault("pitch_correction_deg", float(pitch_correction_deg_val))
+    # Phase G2a-3: coronal roll normalization fields in manifest
+    if roll_correction_deg_val is not None:
+        manifest_data.setdefault("roll_deg", float(roll_correction_deg_val))
+        manifest_data.setdefault("roll_correction_deg", float(roll_correction_deg_val))
 
     ext_report = _load_extraction_report(input_glb)
     if isinstance(ext_report, dict):

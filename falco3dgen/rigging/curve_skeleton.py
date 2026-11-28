@@ -183,6 +183,87 @@ def estimate_mesh_pitch_and_sagittal_balance(verts: np.ndarray, is_radial: bool 
     }
 
 
+def estimate_mesh_coronal_roll(verts: np.ndarray, is_radial: bool = False) -> Dict[str, Any]:
+    """
+    Estimates coronal-plane roll tilt (rotation around Y for -Y facing mesh) —
+    the lateral head-over-feet lean caused by camera roll or asymmetric single-view
+    reconstruction (Phase G2a-3 posture normalization).
+
+    1. Fits coronal support plane (sole of feet, z <= z_min + 0.025*H) in X direction.
+    2. Measures lateral body tilt from feet centroid X (z <= z_min + 0.08*H)
+       to cranial centroid X (z >= z_min + 0.85*H).
+    3. Combines sole coronal slope and body lateral tilt.
+    4. Guards with dead zone (|roll| < 2.0 deg -> no-op) and safety clamp (|roll| <= 15.0 deg).
+    5. Computes coronal plumb line lateral offset (X).
+    """
+    if verts is None or len(verts) < 20 or is_radial:
+        return {
+            "roll_deg": 0.0,
+            "roll_correction_deg": 0.0,
+            "roll_noop": True,
+            "sole_roll_deg": 0.0,
+            "body_roll_deg": 0.0,
+            "plumb_x_offset": 0.0,
+        }
+
+    verts = np.asarray(verts, dtype=np.float64)
+    z_min = float(verts[:, 2].min())
+    z_max = float(verts[:, 2].max())
+    h = max(z_max - z_min, 1e-4)
+
+    # 1. Fit coronal support plane (sole of feet, lowest 2.5% H) in X direction
+    sole_mask = verts[:, 2] <= z_min + 0.025 * h
+    if np.sum(sole_mask) >= 15:
+        A_sole = np.column_stack([verts[sole_mask, 0], np.ones(np.sum(sole_mask))])
+        slope_x = np.linalg.lstsq(A_sole, verts[sole_mask, 2], rcond=None)[0][0]
+        sole_roll = float(np.degrees(np.arctan(slope_x)))
+    else:
+        sole_roll = 0.0
+
+    # 2. Measure lateral body tilt from feet centroid X to cranial centroid X
+    feet_mask = verts[:, 2] <= z_min + 0.08 * h
+    head_mask = (verts[:, 2] >= z_min + 0.85 * h) & (verts[:, 2] <= z_min + 0.98 * h)
+    if np.sum(feet_mask) >= 6 and np.sum(head_mask) >= 6:
+        cf = np.mean(verts[feet_mask], axis=0)
+        ch = np.mean(verts[head_mask], axis=0)
+        # Lateral tilt: arctan2(delta_X, delta_Z) — positive = head leans right (+X)
+        body_roll = float(np.degrees(np.arctan2(ch[0] - cf[0], ch[2] - cf[2])))
+    else:
+        body_roll = 0.0
+
+    # 3. Combine sole coronal slope and body lateral tilt
+    # sole_roll > 0 means ground slopes up toward +X; correction is -sole_roll
+    sole_equiv = -sole_roll
+    roll_deg = 0.0
+    if abs(sole_roll) >= 1.5 and (sole_equiv * body_roll > 0 or abs(body_roll) >= 3.0):
+        cand_roll = 0.5 * (sole_equiv + body_roll) if (sole_equiv * body_roll > 0) else sole_equiv
+        if 2.0 <= abs(cand_roll) <= 15.0:
+            roll_deg = float(cand_roll)
+    elif abs(body_roll) >= 3.0 and abs(sole_roll) < 1.5:
+        # Pure body lean without sole tilt (common in single-view reconstruction)
+        if 2.0 <= abs(body_roll) <= 15.0:
+            roll_deg = float(body_roll)
+
+    # 4. Coronal plumb line lateral offset between midfoot and pelvis (X axis)
+    p_mask = (verts[:, 2] >= z_min + 0.40 * h) & (verts[:, 2] <= z_min + 0.55 * h)
+    plumb_x = 0.0
+    if abs(roll_deg) >= 2.0 and np.sum(feet_mask) >= 10 and np.sum(p_mask) >= 10:
+        foot_mid_x = 0.5 * (float(verts[feet_mask, 0].min()) + float(verts[feet_mask, 0].max()))
+        pelvis_x = float(np.mean(verts[p_mask, 0]))
+        cand_plumb = 0.5 * (pelvis_x + foot_mid_x)
+        if abs(cand_plumb) >= 0.015:
+            plumb_x = float(cand_plumb)
+
+    return {
+        "roll_deg": round(roll_deg, 2),
+        "roll_correction_deg": round(roll_deg, 2),
+        "roll_noop": bool(abs(roll_deg) < 2.0),
+        "sole_roll_deg": round(sole_roll, 2),
+        "body_roll_deg": round(body_roll, 2),
+        "plumb_x_offset": round(plumb_x, 4),
+    }
+
+
 def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80) -> Dict[str, Any]:
     """
     Estimates horizontal yaw angle (rotation around Z) and builds the 4x4 affine matrix
@@ -206,6 +287,14 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
             "yaw_confidence": 0.0,
             "is_radial_symmetry": True,
             "yaw_noop": True,
+            "pitch_deg": 0.0,
+            "pitch_correction_deg": 0.0,
+            "pitch_noop": True,
+            "plumb_y_offset": 0.0,
+            "roll_deg": 0.0,
+            "roll_correction_deg": 0.0,
+            "roll_noop": True,
+            "plumb_x_offset": 0.0,
             "facing_axis": "-Y",
             "facing_flipped_180": False,
             "facing_meta": {
@@ -226,6 +315,12 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
                 "facing_flipped_180": False,
                 "yaw_deg": 0.0,
                 "yaw_correction_deg": 0.0,
+                "pitch_deg": 0.0,
+                "pitch_correction_deg": 0.0,
+                "plumb_y_offset": 0.0,
+                "roll_deg": 0.0,
+                "roll_correction_deg": 0.0,
+                "plumb_x_offset": 0.0,
                 "mesh_raw_to_canonical": eye,
             }
         }
@@ -322,10 +417,16 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
     pitch_corr_rad = np.radians(pitch_deg)
     plumb_y = pitch_balance["plumb_y_offset"]
 
+    # Phase G2a-3: coronal roll estimation (lateral tilt around Y axis)
+    coronal_roll = estimate_mesh_coronal_roll(v_canonical, is_radial=is_radial)
+    roll_deg = coronal_roll["roll_deg"]
+    roll_corr_rad = np.radians(roll_deg)
+    plumb_x = coronal_roll["plumb_x_offset"]
+
     # Build 4x4 mesh_raw_to_canonical transformation matrix:
-    # M = Scale(s) @ RotX(pitch_corr) @ RotZ(total_rot) @ Translation(-cx, -cy - plumb_y, -z_min)
+    # M = Scale(s) @ RotY(roll_corr) @ RotX(pitch_corr) @ RotZ(total_rot) @ Translation(-cx - plumb_x, -cy - plumb_y, -z_min)
     T1 = np.eye(4, dtype=np.float64)
-    T1[0, 3] = -centroid_xy[0]
+    T1[0, 3] = -centroid_xy[0] - plumb_x
     T1[1, 3] = -centroid_xy[1] - plumb_y
     T1[2, 3] = -z_min
 
@@ -340,7 +441,13 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
         Rx[1, 1] = cp; Rx[1, 2] = -sp
         Rx[2, 1] = sp; Rx[2, 2] = cp
 
-    R = Rx @ Rz
+    Ry = np.eye(4, dtype=np.float64)
+    if not coronal_roll["roll_noop"]:
+        cr, sr = np.cos(-roll_corr_rad), np.sin(-roll_corr_rad)
+        Ry[0, 0] = cr; Ry[0, 2] = sr
+        Ry[2, 0] = -sr; Ry[2, 2] = cr
+
+    R = Ry @ Rx @ Rz
 
     scale_fac = target_height / h
     S = np.eye(4, dtype=np.float64)
@@ -362,13 +469,17 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
         "pitch_correction_deg": float(pitch_deg),
         "pitch_noop": bool(pitch_balance["pitch_noop"]),
         "plumb_y_offset": float(plumb_y),
+        "roll_deg": float(roll_deg),
+        "roll_correction_deg": float(roll_deg),
+        "roll_noop": bool(coronal_roll["roll_noop"]),
+        "plumb_x_offset": float(plumb_x),
         "facing_axis": facing_axis,
         "facing_flipped_180": bool(facing_flipped_180),
         "facing_meta": facing_meta,
         "mesh_raw_to_canonical": matrix_list,
         "canonical_to_mesh_raw": matrix_inv_list,
         "transform_meta": {
-            "center_x": float(centroid_xy[0]),
+            "center_x": float(centroid_xy[0] + plumb_x),
             "center_y": float(centroid_xy[1] + plumb_y),
             "min_z": float(z_min),
             "scale": float(scale_fac),
@@ -379,6 +490,9 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
             "pitch_deg": float(pitch_deg),
             "pitch_correction_deg": float(pitch_deg),
             "plumb_y_offset": float(plumb_y),
+            "roll_deg": float(roll_deg),
+            "roll_correction_deg": float(roll_deg),
+            "plumb_x_offset": float(plumb_x),
             "mesh_raw_to_canonical": matrix_list,
         }
     }
@@ -668,6 +782,11 @@ class CurveSkeletonExtractor:
             "pitch_correction_deg": yaw_result.get("pitch_correction_deg", 0.0),
             "pitch_noop": yaw_result.get("pitch_noop", True),
             "plumb_y_offset": yaw_result.get("plumb_y_offset", 0.0),
+            # Phase G2a-3: coronal roll normalization fields
+            "roll_deg": yaw_result.get("roll_deg", 0.0),
+            "roll_correction_deg": yaw_result.get("roll_correction_deg", 0.0),
+            "roll_noop": yaw_result.get("roll_noop", True),
+            "plumb_x_offset": yaw_result.get("plumb_x_offset", 0.0),
             "mesh_raw_to_canonical": yaw_result["mesh_raw_to_canonical"],
             "canonical_to_mesh_raw": yaw_result["canonical_to_mesh_raw"],
         }

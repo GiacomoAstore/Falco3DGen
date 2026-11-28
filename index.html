@@ -1340,7 +1340,7 @@
                             <i data-lucide="gamepad-2" style="width: 14px; height: 14px; color: #00ebc7;"></i>
                             Unity 3D
                         </div>
-                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">FBX 19 Ossa +
+                        <span style="font-size: 0.63rem; color: var(--text-dim); line-height: 1.25;">FBX 21 Ossa +
                             Anim.</span>
                     </button>
                     <button type="button" class="target-card" id="target-card-blender" data-target="blender">
@@ -1356,7 +1356,7 @@
                 </div>
                 <div id="target-engine-desc"
                     style="font-size: 0.72rem; color: #a5b4fc; background: rgba(15, 23, 42, 0.6); border: 1px solid rgba(99, 102, 241, 0.25); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); line-height: 1.35;">
-                    ⚡ <strong>Pipeline Unity</strong>: Genera la mesh, monta lo scheletro Mecanim a 19 ossa ed esporta
+                    ⚡ <strong>Pipeline Unity</strong>: Genera la mesh, monta lo scheletro Mecanim a 21 ossa ed esporta
                     il file FBX con animazione naturale biomeccanica in 1 singolo click.
                 </div>
                 <div class="input-wrapper" style="margin-top: 0.65rem;">
@@ -1364,7 +1364,7 @@
                         (Motore e 1-Click)</label>
                     <select id="rig-mode-selector" style="font-size: 0.8rem;">
                         <option value="auto" selected>Automatica (Motore AI + Controllo Qualità)</option>
-                        <option value="humanoid">Umanoide (Mecanim 19 Ossa)</option>
+                        <option value="humanoid">Umanoide (Mecanim 21 Ossa)</option>
                         <option value="manual">Manuale / Creatura (Editor Scheletro)</option>
                         <option value="prop">Oggetto Rigido / Prop (Solo Pivot)</option>
                     </select>
@@ -1529,7 +1529,7 @@
                         <label>Modalità Scheletro</label>
                         <select id="rig-type">
                             <option value="auto" selected>Automatica (Motore AI + Controllo Qualità)</option>
-                            <option value="humanoid">Umanoide (Unity Mecanim 19 ossa)</option>
+                            <option value="humanoid">Umanoide (Unity Mecanim 21 ossa)</option>
                             <option value="manual">Manuale / Non-Umanoide (Generico)</option>
                             <option value="prop_mechanical">Prop Meccanico (Parti Mobili Rigide)</option>
                             <option value="prop">Oggetto Rigido / Prop (Solo Pivot)</option>
@@ -2048,7 +2048,7 @@
                                     <select id="skeleton-template-select"
                                         style="background: #1e293b; color: #fff; border: 1px solid rgba(99,102,241,0.4); border-radius: 6px; padding: 0.25rem 0.45rem; font-size: 0.72rem; font-weight: 600; max-width: 230px;">
                                         <option value="auto" selected>Modello: Motore AI Automatico</option>
-                                        <option value="humanoid">Umanoide Mecanim (19 ossa)</option>
+                                        <option value="humanoid">Umanoide Mecanim (21 ossa)</option>
                                         <option value="quadruped">Quadrupede (21 ossa)</option>
                                         <option value="bird">Uccello / Creatura Alata (17 ossa)</option>
                                         <option value="biped_nonhuman">Bipede Non-Umano (17 ossa)</option>
@@ -2906,7 +2906,7 @@
                     }
                 } else if (validMode === 'humanoid') {
                     if (humHintEl) {
-                        humHintEl.innerHTML = "✓ <strong>Forzato Umanoide (Mecanim 19)</strong>: Monta lo scheletro umanoide a 19 ossa con roll simmetrici e animazioni mocap.";
+                        humHintEl.innerHTML = "✓ <strong>Forzato Umanoide (Mecanim 21)</strong>: Monta lo scheletro umanoide a 21 ossa con roll simmetrici e animazioni mocap.";
                         humHintEl.style.color = "#a5b4fc";
                     }
                 } else if (validMode === 'manual') {

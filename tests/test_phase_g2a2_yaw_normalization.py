@@ -212,6 +212,7 @@ class TestExtractIncludesYaw(unittest.TestCase):
             "yaw_deg", "yaw_correction_deg", "yaw_confidence",
             "is_radial_symmetry", "yaw_noop",
             "pitch_deg", "pitch_correction_deg", "pitch_noop", "plumb_y_offset",
+            "roll_deg", "roll_correction_deg", "roll_noop", "plumb_x_offset",
             "mesh_raw_to_canonical", "canonical_to_mesh_raw",
         }
         missing = yaw_keys - set(result.keys())
@@ -245,6 +246,39 @@ class TestEngineIncludesYaw(unittest.TestCase):
         }
         missing = yaw_keys - set(result.keys())
         self.assertEqual(missing, set(), f"engine missing yaw keys: {missing}")
+
+
+class TestCoronalRollNormalization(unittest.TestCase):
+    """Test coronal roll estimation (Phase G2a-3)."""
+
+    def setUp(self):
+        from falco3dgen.rigging.curve_skeleton import estimate_mesh_coronal_roll
+        self.estimate_roll = estimate_mesh_coronal_roll
+        self.tpose = _make_tpose_verts()
+
+    def test_canonical_upright_roll_noop(self):
+        """Upright T-pose has roll_noop=True."""
+        res = self.estimate_roll(self.tpose)
+        self.assertTrue(res["roll_noop"], f"Expected roll_noop=True, got {res}")
+        self.assertAlmostEqual(res["roll_deg"], 0.0, delta=2.0)
+
+    def test_coronal_roll_tilt_detection(self):
+        """Tilted T-pose has roll detected and corrective angle."""
+        # Tilt around Y by +5 degrees
+        rad = np.radians(5.0)
+        c, s = np.cos(rad), np.sin(rad)
+        Ry = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+        tilted = (Ry @ self.tpose.T).T
+        res = self.estimate_roll(tilted)
+        self.assertFalse(res["roll_noop"])
+        self.assertGreater(abs(res["roll_deg"]), 2.0)
+
+    def test_coronal_roll_radial_guard(self):
+        """Radial symmetry guard on cylinder."""
+        cyl = _make_cylinder()
+        res = self.estimate_roll(cyl, is_radial=True)
+        self.assertTrue(res["roll_noop"])
+        self.assertEqual(res["roll_deg"], 0.0)
 
 
 if __name__ == "__main__":

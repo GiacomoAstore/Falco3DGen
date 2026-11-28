@@ -5,6 +5,24 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - G2a-3: Normalizzazione Roll Coronale, Filo a Piombo Laterale & Allineamento UI a 21 Ossa - 2026-11-28
+### Aggiunto
+- **Normalizzazione Roll Coronale (`estimate_mesh_coronal_roll()` in `falco3dgen/rigging/curve_skeleton.py`)**:
+  - Risolve il disallineamento laterale cranio-baricentro (testa diagonale rispetto ai piedi) causato da asimmetrie introdotte dalla ricostruzione 3D single-view diffusiva.
+  - Rileva la pendenza laterale del piano di appoggio suole (X-slope) e l'inclinazione dell'asse corporeo cranio-piedi (angolo $\arctan2(\Delta X, \Delta Z)$).
+  - Applica rotazione Y compensativa a catena nella matrice 4x4 (`M = Scale @ RotY @ RotX @ RotZ @ Trans`) con dead zone a 2.0° e clamp di sicurezza a 15.0°.
+  - Centratura automatica del filo a piombo coronale lungo X (`plumb_x_offset`) per allineare il bacino e la testa esattamente sopra il baricentro medio dei piedi.
+- **Propagazione Pipeline & Blender**:
+  - `CurveSkeletonExtractor.extract()` ed `engine.py`: propagati campi `roll_deg`, `roll_correction_deg`, `roll_noop`, `plumb_x_offset`.
+  - `rig_and_animate.py`: inoltro argomento CLI `--roll_correction_deg` verso Blender e salvataggio nel manifest JSON.
+  - `blender_rig_pipeline.py`: applicazione rotazione Y e traslazione X con aggiornamento millimetrico di `center_x` in `transform_meta`.
+- **Allineamento Interfaccia Web (`index.html`)**:
+  - Aggiornate tutte le etichette dell'interfaccia da "19 Ossa" a "Mecanim 21 Ossa" (card Unity 3D, descrizione pipeline, selettore modalità scheletro in tab Sorgente, Anteprima ed Editor Scheletro, tooltip di conferma).
+- **Test Unitari (`tests/test_phase_g2a2_yaw_normalization.py`)**:
+  - Aggiunta classe `TestCoronalRollNormalization` (test no-op su T-pose verticale, rilevamento e correzione roll su mesh inclinata a 5°, guardia simmetria radiale su cilindro). Suite completa yaw/pitch/roll: **18/18 PASS in 2.727s**.
+
+---
+
 ## [Unreleased] - Retargeting Mocap Mixamo Autentico & Standard 21 Giunti Toes - 2026-11-28
 ### Aggiunto
 - **Retargeting Mocap FBX Autentico (`falco3dgen/utils/mocap_retargeter.py`)**:

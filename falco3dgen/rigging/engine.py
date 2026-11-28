@@ -192,6 +192,11 @@ class RiggingEngineV2:
             "pitch_correction_deg": skeleton_data.get("pitch_correction_deg", 0.0),
             "pitch_noop": skeleton_data.get("pitch_noop", True),
             "plumb_y_offset": skeleton_data.get("plumb_y_offset", 0.0),
+            # Phase G2a-3: coronal roll normalization fields
+            "roll_deg": skeleton_data.get("roll_deg", 0.0),
+            "roll_correction_deg": skeleton_data.get("roll_correction_deg", 0.0),
+            "roll_noop": skeleton_data.get("roll_noop", True),
+            "plumb_x_offset": skeleton_data.get("plumb_x_offset", 0.0),
             "mesh_raw_to_canonical": skeleton_data.get("mesh_raw_to_canonical"),
         }
 
