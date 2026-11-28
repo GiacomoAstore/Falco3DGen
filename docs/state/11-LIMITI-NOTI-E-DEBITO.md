@@ -107,6 +107,10 @@
    - La pipeline neurale mantiene le licenze non commerciali originarie dei pesi di terze parti (non bloccanti per uso personale locale, vincolanti per eventuale utilizzo commerciale).
 6. **Ollama Clip Selector (Proposta Post-Fase 3 — Fuori Perimetro)**:
    - Traduzione semantica da prompt utente a clip mocap lasciata fuori perimetro.
+7. **Debito Test Preesistente su FBX Rest Action e Seam Stretch (`pre-rename`)**:
+   - `test_multiview_coherence_and_all_clips`: fallisce l'asserzione `counts['fbx'] == 8` (trova 9 azioni a causa dell'azione di rest creata da Blender all'import dell'armatura FBX; il manifest `clips_baked` riporta correttamente 8 clip).
+   - `test_phase_f1_topology_sanitization`: fallisce la soglia stretta di seam integrity su Paperino (`mean_face_loop_dot` 0.893 < 0.90 / `p99_edge_stretch`).
+   - Entrambi i comportamenti sono stati riprodotti e confermati identici sul tag storico `pre-rename` (debito preesistente, nessuna regressione dalla rinomina del namespace).
 
 ---
 
