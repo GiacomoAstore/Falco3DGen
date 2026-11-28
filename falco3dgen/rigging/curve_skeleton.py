@@ -110,6 +110,79 @@ def detect_facing_direction_vertices(verts: np.ndarray) -> str:
     return detect_facing_direction_with_meta(verts)["facing_axis"]
 
 
+def estimate_mesh_pitch_and_sagittal_balance(verts: np.ndarray, is_radial: bool = False) -> Dict[str, Any]:
+    """
+    Estimates sagittal pitch tilt (rotation around X) and line-of-gravity (plumb line)
+    balance offset on canonical Z-up mesh vertices (Phase G2a-2 posture normalization).
+
+    Humanoids generated from single-view 2D images often carry an un-normalized pitch lean
+    (e.g. 8-15 deg hyperextension / backward tilt from camera elevation or dynamic 2D perspective).
+    This function:
+    1. Fits the plantar support plane (sole of feet, z <= z_min + 0.025*H).
+    2. Measures body tilt from feet centroid (z <= z_min + 0.08*H) to cranial centroid (z >= z_min + 0.85*H).
+    3. If sole tilt and body tilt indicate a tilted ground plane, estimates pitch_deg to restore
+       flat plantar support and vertical torso.
+    4. Guards with dead zone (|pitch| < 2.0 deg -> no-op) and safety clamp (|pitch| <= 18.0 deg).
+    5. Computes plumb line sagittal offset between feet mid-Y and pelvis centroid.
+    """
+    if verts is None or len(verts) < 20 or is_radial:
+        return {
+            "pitch_deg": 0.0,
+            "pitch_correction_deg": 0.0,
+            "pitch_noop": True,
+            "sole_pitch_deg": 0.0,
+            "body_pitch_deg": 0.0,
+            "plumb_y_offset": 0.0,
+        }
+
+    verts = np.asarray(verts, dtype=np.float64)
+    z_min = float(verts[:, 2].min())
+    z_max = float(verts[:, 2].max())
+    h = max(z_max - z_min, 1e-4)
+
+    # 1. Fit plantar support plane (sole of feet, lowest 2.5% H)
+    sole_mask = verts[:, 2] <= z_min + 0.025 * h
+    if np.sum(sole_mask) >= 15:
+        A_sole = np.column_stack([verts[sole_mask, 1], np.ones(np.sum(sole_mask))])
+        slope_s = np.linalg.lstsq(A_sole, verts[sole_mask, 2], rcond=None)[0][0]
+        sole_pitch = float(np.degrees(np.arctan(slope_s)))
+    else:
+        sole_pitch = 0.0
+
+    # 2. Measure body tilt from feet centroid to cranial centroid
+    cf = np.mean(verts[verts[:, 2] <= z_min + 0.08 * h], axis=0)
+    ch = np.mean(verts[(verts[:, 2] >= z_min + 0.85 * h) & (verts[:, 2] <= z_min + 0.98 * h)], axis=0)
+    body_pitch = float(np.degrees(np.arctan2(ch[1] - cf[1], ch[2] - cf[2])))
+
+    sole_equiv = -sole_pitch
+    pitch_deg = 0.0
+    if abs(sole_pitch) >= 1.5 and (sole_equiv * body_pitch > 0 or abs(body_pitch) >= 3.0):
+        cand_pitch = 0.5 * (sole_equiv + body_pitch) if (sole_equiv * body_pitch > 0) else sole_equiv
+        if 2.0 <= abs(cand_pitch) <= 18.0:
+            pitch_deg = float(cand_pitch)
+
+    # 3. Plumb line / sagittal balance offset between midfoot and pelvis
+    # Only evaluated when pitch tilt is present (>= 2.0 deg) to avoid shifting neutral upright models
+    f_mask = verts[:, 2] <= z_min + 0.08 * h
+    p_mask = (verts[:, 2] >= z_min + 0.40 * h) & (verts[:, 2] <= z_min + 0.55 * h)
+    plumb_y = 0.0
+    if abs(pitch_deg) >= 2.0 and np.sum(f_mask) >= 10 and np.sum(p_mask) >= 10:
+        foot_mid_y = 0.5 * (float(verts[f_mask, 1].min()) + float(verts[f_mask, 1].max()))
+        pelvis_y = float(np.mean(verts[p_mask, 1]))
+        cand_plumb = 0.5 * (pelvis_y + foot_mid_y)
+        if abs(cand_plumb) >= 0.015:
+            plumb_y = float(cand_plumb)
+
+    return {
+        "pitch_deg": round(pitch_deg, 2),
+        "pitch_correction_deg": round(pitch_deg, 2),
+        "pitch_noop": bool(abs(pitch_deg) < 2.0),
+        "sole_pitch_deg": round(sole_pitch, 2),
+        "body_pitch_deg": round(body_pitch, 2),
+        "plumb_y_offset": round(plumb_y, 4),
+    }
+
+
 def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80) -> Dict[str, Any]:
     """
     Estimates horizontal yaw angle (rotation around Z) and builds the 4x4 affine matrix
@@ -238,16 +311,36 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
     total_rot_deg = -yaw_deg + (180.0 if facing_flipped_180 else 0.0)
     total_rot_rad = np.radians(total_rot_deg)
 
-    # Build 4x4 mesh_raw_to_canonical transformation matrix
+    # Rotate vertices into canonical facing (-Y) to estimate pitch and sagittal balance
+    v_canonical = v_yaw.copy()
+    if facing_flipped_180:
+        v_canonical[:, 0] = 2.0 * centroid_xy[0] - v_canonical[:, 0]
+        v_canonical[:, 1] = 2.0 * centroid_xy[1] - v_canonical[:, 1]
+
+    pitch_balance = estimate_mesh_pitch_and_sagittal_balance(v_canonical, is_radial=is_radial)
+    pitch_deg = pitch_balance["pitch_deg"]
+    pitch_corr_rad = np.radians(pitch_deg)
+    plumb_y = pitch_balance["plumb_y_offset"]
+
+    # Build 4x4 mesh_raw_to_canonical transformation matrix:
+    # M = Scale(s) @ RotX(pitch_corr) @ RotZ(total_rot) @ Translation(-cx, -cy - plumb_y, -z_min)
     T1 = np.eye(4, dtype=np.float64)
     T1[0, 3] = -centroid_xy[0]
-    T1[1, 3] = -centroid_xy[1]
+    T1[1, 3] = -centroid_xy[1] - plumb_y
     T1[2, 3] = -z_min
 
-    R = np.eye(4, dtype=np.float64)
+    Rz = np.eye(4, dtype=np.float64)
     c_tot, s_tot = np.cos(total_rot_rad), np.sin(total_rot_rad)
-    R[0, 0] = c_tot; R[0, 1] = -s_tot
-    R[1, 0] = s_tot; R[1, 1] = c_tot
+    Rz[0, 0] = c_tot; Rz[0, 1] = -s_tot
+    Rz[1, 0] = s_tot; Rz[1, 1] = c_tot
+
+    Rx = np.eye(4, dtype=np.float64)
+    if not pitch_balance["pitch_noop"]:
+        cp, sp = np.cos(pitch_corr_rad), np.sin(pitch_corr_rad)
+        Rx[1, 1] = cp; Rx[1, 2] = -sp
+        Rx[2, 1] = sp; Rx[2, 2] = cp
+
+    R = Rx @ Rz
 
     scale_fac = target_height / h
     S = np.eye(4, dtype=np.float64)
@@ -265,6 +358,10 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
         "yaw_confidence": float(yaw_conf),
         "is_radial_symmetry": bool(is_radial),
         "yaw_noop": bool(yaw_noop),
+        "pitch_deg": float(pitch_deg),
+        "pitch_correction_deg": float(pitch_deg),
+        "pitch_noop": bool(pitch_balance["pitch_noop"]),
+        "plumb_y_offset": float(plumb_y),
         "facing_axis": facing_axis,
         "facing_flipped_180": bool(facing_flipped_180),
         "facing_meta": facing_meta,
@@ -272,13 +369,16 @@ def estimate_mesh_yaw_and_matrix(verts: np.ndarray, target_height: float = 1.80)
         "canonical_to_mesh_raw": matrix_inv_list,
         "transform_meta": {
             "center_x": float(centroid_xy[0]),
-            "center_y": float(centroid_xy[1]),
+            "center_y": float(centroid_xy[1] + plumb_y),
             "min_z": float(z_min),
             "scale": float(scale_fac),
             "target_height": float(target_height),
             "facing_flipped_180": bool(facing_flipped_180),
             "yaw_deg": float(yaw_deg),
             "yaw_correction_deg": float(-yaw_deg),
+            "pitch_deg": float(pitch_deg),
+            "pitch_correction_deg": float(pitch_deg),
+            "plumb_y_offset": float(plumb_y),
             "mesh_raw_to_canonical": matrix_list,
         }
     }
@@ -558,12 +658,16 @@ class CurveSkeletonExtractor:
             "facing_source": facing_meta["facing_source"],
             "facing_low_confidence": facing_meta["facing_low_confidence"],
             "facing_warning": facing_meta["facing_warning"],
-            # Phase G2a-2: yaw normalization fields
+            # Phase G2a-2: yaw & pitch posture normalization fields
             "yaw_deg": yaw_result["yaw_deg"],
             "yaw_correction_deg": yaw_result["yaw_correction_deg"],
             "yaw_confidence": yaw_result["yaw_confidence"],
             "is_radial_symmetry": yaw_result["is_radial_symmetry"],
             "yaw_noop": yaw_result["yaw_noop"],
+            "pitch_deg": yaw_result.get("pitch_deg", 0.0),
+            "pitch_correction_deg": yaw_result.get("pitch_correction_deg", 0.0),
+            "pitch_noop": yaw_result.get("pitch_noop", True),
+            "plumb_y_offset": yaw_result.get("plumb_y_offset", 0.0),
             "mesh_raw_to_canonical": yaw_result["mesh_raw_to_canonical"],
             "canonical_to_mesh_raw": yaw_result["canonical_to_mesh_raw"],
         }

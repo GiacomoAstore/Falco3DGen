@@ -77,6 +77,7 @@ def parse_args():
     parser.add_argument("--include_face_rig", action="store_true", default=False, help="Add Jaw, LeftEye, RightEye bones and facial blendshapes for humanoid models")
     parser.add_argument("--flip_facing", action="store_true", default=False, help="Manually flip automatic 180-deg Z facing detection")
     parser.add_argument("--yaw_correction_deg", type=float, default=None, help="Yaw correction angle in degrees (Phase G2a-2). Applied as Z rotation before facing detection.")
+    parser.add_argument("--pitch_correction_deg", type=float, default=None, help="Pitch correction angle in degrees (sagittal upright posture). Applied as X rotation after facing detection.")
     return parser.parse_args(argv)
 
 
@@ -469,7 +470,7 @@ def setup_studio_scene_for_blend(mesh_obj, bounds):
             nt.links.new(res_out, bsdf.inputs["Base Color"])
 
 
-def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None):
+def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: bool = False, yaw_correction_deg: float = None, pitch_correction_deg: float = None):
     if not os.path.isfile(input_glb):
         raise FileNotFoundError(f"Input GLB not found: {input_glb}")
 
@@ -549,6 +550,68 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
         mesh_obj.data.update()
         print(f"[Blender Rig] Applied 180 deg Z rotation (detected={detected_facing}, manual_flip={facing_manual_override}).")
 
+    # Phase G2a-2 extension: Sagittal pitch & plumb line (baricentro) normalization.
+    # On humanoids generated from single-view 2D images, camera elevation or dynamic pose often
+    # causes an un-normalized pitch tilt (e.g. 8-15 deg hyperextension / backward lean) and
+    # a backward center-of-mass shift.
+    pitch_applied_deg = 0.0
+    plumb_applied_y = 0.0
+    if pitch_correction_deg is not None:
+        pitch_applied_deg = float(pitch_correction_deg)
+    else:
+        # Measure sole and body pitch on canonical coords:
+        raw_c = np.empty(len(verts) * 3, dtype=np.float64)
+        verts.foreach_get("co", raw_c)
+        c_np = raw_c.reshape((-1, 3))
+        h_cur = c_np[:, 2].max() - c_np[:, 2].min()
+        sole_mask = c_np[:, 2] <= c_np[:, 2].min() + 0.025 * h_cur
+        if np.sum(sole_mask) >= 15:
+            A_sole = np.column_stack([c_np[sole_mask, 1], np.ones(np.sum(sole_mask))])
+            slope_s = np.linalg.lstsq(A_sole, c_np[sole_mask, 2], rcond=None)[0][0]
+            sole_p = float(np.degrees(np.arctan(slope_s)))
+        else:
+            sole_p = 0.0
+        cf_pt = np.mean(c_np[c_np[:, 2] <= c_np[:, 2].min() + 0.08 * h_cur], axis=0)
+        ch_pt = np.mean(c_np[(c_np[:, 2] >= c_np[:, 2].min() + 0.85 * h_cur) & (c_np[:, 2] <= c_np[:, 2].min() + 0.98 * h_cur)], axis=0)
+        body_p = float(np.degrees(np.arctan2(ch_pt[1] - cf_pt[1], ch_pt[2] - cf_pt[2])))
+        sole_eq = -sole_p
+        if abs(sole_p) >= 1.5 and (sole_eq * body_p > 0 or abs(body_p) >= 3.0):
+            cand_pitch = 0.5 * (sole_eq + body_p) if (sole_eq * body_p > 0) else sole_eq
+            if 2.0 <= abs(cand_pitch) <= 18.0:
+                pitch_applied_deg = float(cand_pitch)
+
+    if abs(pitch_applied_deg) >= 2.0:
+        mesh_obj.data.transform(Matrix.Rotation(math.radians(pitch_applied_deg), 4, "X"))
+        mesh_obj.data.update()
+        print(f"[Blender Rig] Applied pitch normalization {pitch_applied_deg:.2f} deg around X (sagittal upright).")
+        # Re-ground Z to 0.0
+        raw_c = np.empty(len(verts) * 3, dtype=np.float64)
+        verts.foreach_get("co", raw_c)
+        c_np = raw_c.reshape((-1, 3))
+        min_z_post = float(c_np[:, 2].min())
+        if abs(min_z_post) > 1e-4:
+            mesh_obj.data.transform(Matrix.Translation((0.0, 0.0, -min_z_post)))
+            mesh_obj.data.update()
+
+        # Sagittal balance / plumb line alignment (only when pitch tilt was present):
+        raw_c = np.empty(len(verts) * 3, dtype=np.float64)
+        verts.foreach_get("co", raw_c)
+        c_np = raw_c.reshape((-1, 3))
+        h_cur = c_np[:, 2].max() - c_np[:, 2].min()
+        f_mask = c_np[:, 2] <= c_np[:, 2].min() + 0.08 * h_cur
+        p_mask = (c_np[:, 2] >= c_np[:, 2].min() + 0.40 * h_cur) & (c_np[:, 2] <= c_np[:, 2].min() + 0.55 * h_cur)
+        if np.sum(f_mask) >= 10 and np.sum(p_mask) >= 10:
+            foot_mid_y = 0.5 * (float(c_np[f_mask, 1].min()) + float(c_np[f_mask, 1].max()))
+            pelvis_y = float(np.mean(c_np[p_mask, 1]))
+            plumb_y = 0.5 * (pelvis_y + foot_mid_y)
+            if abs(plumb_y) >= 0.015:
+                plumb_applied_y = float(plumb_y)
+                mesh_obj.data.transform(Matrix.Translation((0.0, -plumb_y, 0.0)))
+                mesh_obj.data.update()
+                # Keep center_y in transform_meta in exact sync with raw-to-canonical translation
+                center_y += (-plumb_applied_y if facing_flipped_180 else plumb_applied_y) / scale_factor
+                print(f"[Blender Rig] Applied sagittal plumb line balance shift Y={-plumb_y*1000:.1f} mm.")
+
     # Recompute normalized bounds
     xs = [v.co.x for v in verts]
     ys = [v.co.y for v in verts]
@@ -581,6 +644,9 @@ def import_and_prepare_mesh(input_glb: str, target_height: float, flip_facing: b
             "facing_flipped_180": facing_flipped_180,
             "yaw_deg": -yaw_applied_deg if abs(yaw_applied_deg) >= 2.0 else 0.0,
             "yaw_correction_deg": yaw_applied_deg,
+            "pitch_deg": pitch_applied_deg,
+            "pitch_correction_deg": pitch_applied_deg,
+            "plumb_y_shift": plumb_applied_y,
         },
     }
     return mesh_obj, bounds
@@ -3300,6 +3366,7 @@ def main():
         target_height=target_height,
         flip_facing=bool(getattr(args, "flip_facing", False)),
         yaw_correction_deg=getattr(args, "yaw_correction_deg", None),
+        pitch_correction_deg=getattr(args, "pitch_correction_deg", None),
     )
 
     joints_dict = None

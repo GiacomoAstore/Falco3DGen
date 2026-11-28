@@ -188,6 +188,7 @@ def run_rig_and_animate(
     facing_low_confidence_val = False
     facing_warning_val = None
     yaw_correction_deg_val = None
+    pitch_correction_deg_val = None
 
     if joints_graph is not None and rig_type not in ("none", "prop_static"):
         graph_obj = SkeletonGraph.from_dict(joints_graph, default_rig_type=resolved_rig_type)
@@ -328,6 +329,7 @@ def run_rig_and_animate(
             facing_low_confidence_val = bool(engine_res.get("facing_low_confidence", False))
             facing_warning_val = engine_res.get("facing_warning")
             yaw_correction_deg_val = engine_res.get("yaw_correction_deg")
+            pitch_correction_deg_val = engine_res.get("pitch_correction_deg")
             pose_analysis = riggability.get("pose_analysis", pose_analysis)
             auto_qgate = bool(riggability.get("quality_gate_passed", True))
             auto_req_ed = bool(riggability.get("requires_skeleton_editor", False))
@@ -451,6 +453,7 @@ def run_rig_and_animate(
             facing_low_confidence_val = bool(engine_res.get("facing_low_confidence", False))
             facing_warning_val = engine_res.get("facing_warning")
             yaw_correction_deg_val = engine_res.get("yaw_correction_deg")
+            pitch_correction_deg_val = engine_res.get("pitch_correction_deg")
             can_rig = bool(riggability.get("can_rig", False))
             branch = riggability.get("branch", "c")
             suggested_template = riggability.get("suggested_template", "prop")
@@ -623,9 +626,11 @@ def run_rig_and_animate(
         cmd.append("--use_procedural_fallback")
     if flip_facing:
         cmd.append("--flip_facing")
-    # Phase G2a-2: pass yaw correction from engine to Blender
+    # Phase G2a-2: pass yaw & pitch correction from engine to Blender
     if yaw_correction_deg_val is not None and abs(float(yaw_correction_deg_val)) >= 2.0:
         cmd.extend(["--yaw_correction_deg", str(float(yaw_correction_deg_val))])
+    if pitch_correction_deg_val is not None and abs(float(pitch_correction_deg_val)) >= 2.0:
+        cmd.extend(["--pitch_correction_deg", str(float(pitch_correction_deg_val))])
     if anim_params:
         for p_name in ("anim_speed", "torso_dynamics", "hip_bounce", "head_stabilization", "arm_amplitude"):
             if p_name in anim_params and anim_params[p_name] is not None:
@@ -696,10 +701,13 @@ def run_rig_and_animate(
         manifest_data["facing_low_confidence"] = facing_low_confidence_val
     if "facing_warning" not in manifest_data:
         manifest_data["facing_warning"] = facing_warning_val
-    # Phase G2a-2: yaw normalization fields in manifest
+    # Phase G2a-2: yaw & pitch normalization fields in manifest
     if yaw_correction_deg_val is not None:
         manifest_data.setdefault("yaw_deg", -float(yaw_correction_deg_val))
         manifest_data.setdefault("yaw_correction_deg", float(yaw_correction_deg_val))
+    if pitch_correction_deg_val is not None:
+        manifest_data.setdefault("pitch_deg", float(pitch_correction_deg_val))
+        manifest_data.setdefault("pitch_correction_deg", float(pitch_correction_deg_val))
 
     ext_report = _load_extraction_report(input_glb)
     if isinstance(ext_report, dict):

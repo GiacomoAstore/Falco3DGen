@@ -141,11 +141,12 @@ class TestEstimateMeshYawAndMatrix(unittest.TestCase):
         self.assertEqual(res["yaw_deg"], 0.0)
 
     def test_output_keys_complete(self):
-        """Return dict has all required Phase G2a-2 keys."""
+        """Return dict has all required Phase G2a-2 keys (yaw and pitch)."""
         res = self.func(self.tpose)
         required_keys = {
             "yaw_deg", "yaw_correction_deg", "yaw_confidence",
             "is_radial_symmetry", "yaw_noop",
+            "pitch_deg", "pitch_correction_deg", "pitch_noop", "plumb_y_offset",
             "facing_axis", "facing_flipped_180", "facing_meta",
             "mesh_raw_to_canonical", "canonical_to_mesh_raw",
             "transform_meta",
@@ -154,13 +155,38 @@ class TestEstimateMeshYawAndMatrix(unittest.TestCase):
         self.assertEqual(missing, set(), f"Missing keys: {missing}")
 
     def test_transform_meta_has_yaw_fields(self):
-        """transform_meta must include yaw_deg and yaw_correction_deg."""
+        """transform_meta must include yaw_deg, yaw_correction_deg, and pitch fields."""
         v = _rotate_z(self.tpose, 20.0)
         res = self.func(v)
         tm = res["transform_meta"]
         self.assertIn("yaw_deg", tm)
         self.assertIn("yaw_correction_deg", tm)
+        self.assertIn("pitch_deg", tm)
+        self.assertIn("pitch_correction_deg", tm)
+        self.assertIn("plumb_y_offset", tm)
         self.assertIn("mesh_raw_to_canonical", tm)
+
+    def test_canonical_tpose_pitch_is_noop(self):
+        """Canonical T-pose should have pitch_noop=True and pitch_deg=0.0."""
+        from falco3dgen.rigging.curve_skeleton import estimate_mesh_pitch_and_sagittal_balance
+        res = estimate_mesh_pitch_and_sagittal_balance(self.tpose)
+        self.assertTrue(res["pitch_noop"], f"Expected pitch_noop=True, got {res}")
+        self.assertEqual(res["pitch_deg"], 0.0)
+
+    def test_pitched_mesh_correction(self):
+        """A mesh with pitched sole and body (leaning backward) should trigger positive pitch correction."""
+        from falco3dgen.rigging.curve_skeleton import estimate_mesh_pitch_and_sagittal_balance
+        # Lean backward: rotate synthetic T-pose by -8 deg around X
+        rad = np.radians(-8.0)
+        c, s = np.cos(rad), np.sin(rad)
+        v_pitched = self.tpose.copy()
+        y_new = v_pitched[:, 1] * c - v_pitched[:, 2] * s
+        z_new = v_pitched[:, 1] * s + v_pitched[:, 2] * c
+        v_pitched[:, 1] = y_new
+        v_pitched[:, 2] = z_new
+        res = estimate_mesh_pitch_and_sagittal_balance(v_pitched)
+        self.assertFalse(res["pitch_noop"], f"Expected pitch_noop=False, got {res}")
+        self.assertAlmostEqual(res["pitch_deg"], 8.0, delta=2.5)
 
 
 class TestExtractIncludesYaw(unittest.TestCase):
@@ -185,6 +211,7 @@ class TestExtractIncludesYaw(unittest.TestCase):
         yaw_keys = {
             "yaw_deg", "yaw_correction_deg", "yaw_confidence",
             "is_radial_symmetry", "yaw_noop",
+            "pitch_deg", "pitch_correction_deg", "pitch_noop", "plumb_y_offset",
             "mesh_raw_to_canonical", "canonical_to_mesh_raw",
         }
         missing = yaw_keys - set(result.keys())

@@ -182,12 +182,16 @@ class RiggingEngineV2:
             "bounds": skeleton_data["bounds"],
             "height": skeleton_data["height"],
             "rotated_y_to_z": skeleton_data.get("rotated_y_to_z", False),
-            # Phase G2a-2: yaw normalization fields
+            # Phase G2a-2: yaw & pitch normalization fields
             "yaw_deg": skeleton_data.get("yaw_deg", 0.0),
             "yaw_correction_deg": skeleton_data.get("yaw_correction_deg", 0.0),
             "yaw_confidence": skeleton_data.get("yaw_confidence", 0.0),
             "yaw_noop": skeleton_data.get("yaw_noop", True),
             "is_radial_symmetry": skeleton_data.get("is_radial_symmetry", False),
+            "pitch_deg": skeleton_data.get("pitch_deg", 0.0),
+            "pitch_correction_deg": skeleton_data.get("pitch_correction_deg", 0.0),
+            "pitch_noop": skeleton_data.get("pitch_noop", True),
+            "plumb_y_offset": skeleton_data.get("plumb_y_offset", 0.0),
             "mesh_raw_to_canonical": skeleton_data.get("mesh_raw_to_canonical"),
         }
 
