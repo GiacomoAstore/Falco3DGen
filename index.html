@@ -38,33 +38,43 @@
             box-sizing: border-box;
         }
 
+        html {
+            font-size: clamp(14px, calc(13px + 0.0875vw), 16px);
+        }
+
         body {
             font-family: 'Plus Jakarta Sans', sans-serif;
             background: var(--bg);
             color: var(--text);
-            min-height: 100vh;
+            height: 100dvh;
+            min-height: 0;
             display: flex;
             flex-direction: column;
-            overflow-x: hidden;
+            overflow: hidden;
             background:
                 radial-gradient(circle at 0% 0%, rgba(99, 102, 241, 0.15) 0%, transparent 40%),
                 radial-gradient(circle at 100% 100%, rgba(16, 185, 129, 0.1) 0%, transparent 40%);
+            background-color: var(--bg);
         }
 
         /* Top Navigation / Steps */
         .app-shell {
             display: flex;
-            height: 100vh;
-            width: 100vw;
+            height: 100dvh;
+            min-height: 0;
+            width: 100%;
+            min-width: 0;
+            overflow: hidden;
         }
 
         .sidebar {
-            width: 380px;
+            width: clamp(340px, 16vw, 480px);
+            flex: 0 0 clamp(340px, 16vw, 480px);
             background: var(--surface);
             border-right: 1px solid var(--border);
             display: flex;
             flex-direction: column;
-            padding: 1.5rem;
+            padding: clamp(1rem, 1.2vw, 1.5rem);
             overflow-y: auto;
             z-index: 10;
         }
@@ -72,14 +82,17 @@
         .main-content {
             flex: 1;
             min-width: 0;
+            min-height: 0;
             display: flex;
             flex-direction: column;
             position: relative;
+            overflow: hidden;
             background: rgba(0, 0, 0, 0.2);
         }
 
         header {
-            padding: 1rem 2rem;
+            flex: 0 0 auto;
+            padding: clamp(0.75rem, 0.75vw, 1rem) clamp(1rem, 1.4vw, 2rem);
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -107,7 +120,7 @@
 
         .steps-nav {
             display: flex;
-            gap: 2rem;
+            gap: clamp(0.75rem, 1.2vw, 2rem);
         }
 
         .step-item {
@@ -132,10 +145,200 @@
             color: var(--accent);
         }
 
+        .step-item[aria-disabled="true"] {
+            cursor: not-allowed;
+        }
+
+        /* Nuova navigazione guidata: un solo percorso 1-3 */
+        .mode-switcher {
+            display: none !important;
+        }
+
+        #oneclick-banner {
+            display: none !important;
+        }
+
+        header {
+            position: relative;
+            z-index: 40;
+        }
+
+        .header-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .header-dropdown {
+            position: relative;
+        }
+
+        .header-dropdown > summary {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            list-style: none;
+            cursor: pointer;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 0.5rem 0.75rem;
+            background: var(--surface);
+            color: var(--text);
+            font-size: 0.78rem;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .header-dropdown > summary::-webkit-details-marker {
+            display: none;
+        }
+
+        .header-dropdown > summary:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        .header-dropdown-panel {
+            position: absolute;
+            top: calc(100% + 0.5rem);
+            right: 0;
+            z-index: 50;
+            display: none;
+            flex-direction: column;
+            gap: 0.55rem;
+            width: min(320px, calc(100vw - 1rem));
+            max-height: min(70vh, 560px);
+            overflow-y: auto;
+            padding: 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-md);
+            background: var(--surface);
+            box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        }
+
+        .header-dropdown[open] > .header-dropdown-panel {
+            display: flex;
+        }
+
+        .header-menu-note {
+            color: var(--text-dim);
+            font-size: 0.72rem;
+            line-height: 1.4;
+        }
+
+        @media (max-width: 900px) {
+            header {
+                padding: 0.75rem;
+                gap: 0.5rem;
+                flex-wrap: wrap;
+            }
+
+            .steps-nav {
+                gap: 0.75rem;
+                flex-wrap: wrap;
+            }
+
+            .header-actions {
+                margin-left: auto;
+                max-width: 100%;
+                flex-wrap: wrap;
+                justify-content: flex-end;
+            }
+        }
+
+        #ui-mode-switch {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+            margin-left: auto;
+            margin-right: 0.5rem;
+            background: rgba(15, 23, 42, 0.72);
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            padding: 0.2rem;
+        }
+
+        #ui-mode-switch button {
+            border: 0;
+            background: transparent;
+            color: var(--text-dim);
+            border-radius: 999px;
+            padding: 0.35rem 0.65rem;
+            font-size: 0.72rem;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        #ui-mode-switch button.active {
+            background: var(--primary);
+            color: #fff;
+        }
+
+        body.ui-simple #advanced-settings,
+        body.ui-simple .simple-hide-advanced {
+            display: none !important;
+        }
+
+        body.ui-simple #seed,
+        body.ui-simple #seed-display,
+        body.ui-simple #resolution,
+        body.ui-simple #manual-fov,
+        body.ui-simple #fov-unit,
+        body.ui-simple #fov-hint,
+        body.ui-simple #skeleton-template-select,
+        body.ui-simple #rig-mode-selector {
+            display: none;
+        }
+
+        body.ui-simple .skeleton-structural-toolbar {
+            display: none !important;
+        }
+
+        body.ui-simple .sidebar-section {
+            margin-bottom: 0.9rem;
+        }
+
+        .sidebar-context-note {
+            display: none;
+            font-size: 0.72rem;
+            color: var(--text-dim);
+            line-height: 1.4;
+            margin: 0 0 0.75rem;
+        }
+
+        body.studio-mode #rig-type-wrapper {
+            display: none !important;
+        }
+
+        body.ui-simple.studio-mode #skeleton-template-select {
+            display: inline-flex !important;
+        }
+
+        .rig-advanced-options {
+            margin: 0.5rem 0 0.75rem;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-sm);
+            background: rgba(15, 23, 42, 0.45);
+        }
+
+        .rig-advanced-options summary {
+            padding: 0.65rem 0.75rem;
+            color: #e2e8f0;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .rig-advanced-options-content {
+            padding: 0 0.65rem 0.65rem;
+        }
+
         /* Workspace Panels */
         .workspace {
             flex: 1;
-            padding: 2rem;
+            min-width: 0;
+            min-height: 0;
+            overflow: hidden;
+            padding: clamp(0.75rem, 1.2vw, 2rem);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -145,6 +348,8 @@
         .panel {
             width: 100%;
             height: 100%;
+            min-width: 0;
+            min-height: 0;
             display: none;
             flex-direction: column;
             align-items: center;
@@ -345,15 +550,15 @@
         /* 4-Slot Multi-View Grid */
         .mv-studio-card {
             width: 100%;
-            max-width: 960px;
+            max-width: min(2000px, 94%);
             background: rgba(16, 21, 38, 0.75);
             border: 1px solid var(--border);
             backdrop-filter: blur(16px);
             border-radius: var(--radius-md);
-            padding: 1.25rem;
+            padding: clamp(0.9rem, 1vw, 1.5rem);
             display: flex;
             flex-direction: column;
-            gap: 1rem;
+            gap: clamp(0.75rem, 0.8vw, 1.25rem);
             box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
         }
 
@@ -367,19 +572,296 @@
 
         .mv-grid {
             display: grid;
-            grid-template-columns: repeat(4, 1fr);
-            gap: 0.9rem;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: clamp(0.65rem, 0.7vw, 1rem);
             width: 100%;
         }
 
-        @media (max-width: 960px) {
+        .source-tabs {
+            display: inline-flex;
+            gap: 0.35rem;
+            padding: 0.25rem;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+            background: var(--surface);
+        }
+
+        .source-tab {
+            border: 0;
+            border-radius: 999px;
+            padding: 0.55rem 1rem;
+            background: transparent;
+            color: var(--text-dim);
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .source-tab.active {
+            background: var(--primary-dark);
+            color: #fff;
+        }
+
+        .source-tab-panel {
+            display: none;
+            width: 100%;
+            min-width: 0;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .source-tab-panel.active {
+            display: flex;
+        }
+
+        #mv-grid {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
+        #slot-front {
+            aspect-ratio: 16 / 9;
+            max-height: min(54vh, 760px);
+        }
+
+        .extra-view-actions {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+        }
+
+        .extra-view-actions .btn {
+            width: auto;
+            min-height: 42px;
+            padding: 0.65rem 0.9rem;
+            font-size: 0.82rem;
+        }
+
+        #extra-views-panel {
+            width: 100%;
+        }
+
+        #mv-extra-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+
+        #radar-container {
+            gap: 0;
+            padding: 0.45rem 0.7rem;
+            background: transparent;
+            border: 1px solid var(--border);
+            box-shadow: none;
+        }
+
+        #radar-container .radar-hud,
+        #radar-container .radar-title {
+            display: none;
+        }
+
+        #radar-container .radar-status {
+            color: var(--text);
+        }
+
+        @media (max-width: 1200px) {
             .mv-grid {
                 grid-template-columns: repeat(2, 1fr);
             }
+            #mv-grid {
+                grid-template-columns: minmax(0, 1fr);
+            }
+            #mv-extra-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 1200px) {
+            .sidebar {
+                width: clamp(280px, 30vw, 340px);
+                flex-basis: clamp(280px, 30vw, 340px);
+                padding: 1rem;
+            }
+
+            .workspace {
+                padding: 1rem;
+            }
+        }
+
+        @media (max-height: 760px) and (min-width: 761px) {
+            .workspace {
+                padding-top: 0.75rem;
+                padding-bottom: 0.75rem;
+            }
+
+            .mv-studio-card {
+                padding: 0.9rem;
+                gap: 0.75rem;
+            }
+        }
+
+        @media (max-width: 760px) {
+            body {
+                height: 100dvh;
+                min-height: 0;
+                overflow: hidden;
+            }
+
+            .app-shell {
+                width: 100%;
+                height: 100dvh;
+                min-height: 0;
+                flex-direction: column;
+                overflow: hidden;
+            }
+
+            .sidebar {
+                width: 100%;
+                flex: 0 0 auto;
+                max-height: 32dvh;
+                overflow-y: auto;
+            }
+
+            .main-content {
+                flex: 1;
+                min-height: 0;
+                overflow: hidden;
+            }
+
+            .workspace {
+                flex: 1;
+                min-height: 0;
+                overflow: hidden;
+                padding: 0.75rem;
+            }
+
+            .mv-grid {
+                grid-template-columns: 1fr;
+            }
+
+            #mv-extra-grid {
+                grid-template-columns: 1fr;
+            }
+
+            #slot-front {
+                aspect-ratio: 4 / 3;
+                max-height: 48vh;
+            }
+
+            #text-prompt-card > div:first-child {
+                flex-wrap: wrap;
+            }
+
+            .source-tabs,
+            .extra-view-actions {
+                width: min(100%, 94%);
+            }
+
+            .source-tab,
+            .extra-view-actions .btn {
+                flex: 1 1 auto;
+                justify-content: center;
+            }
+        }
+
+        @media (max-width: 500px) {
+            .steps-nav {
+                width: 100%;
+                justify-content: space-between;
+                gap: 0.2rem;
+            }
+
+            .step-item {
+                gap: 0.2rem;
+                font-size: 0.75rem;
+                white-space: nowrap;
+            }
+
+            .step-item i {
+                display: none;
+            }
+
+            #ui-mode-switch {
+                margin-left: 0;
+            }
+        }
+
+        #panel-2 .viewer-wrapper,
+        #studio-viewer-wrapper {
+            height: 100%;
+            min-height: 0;
+        }
+
+        :focus-visible {
+            outline: 2px solid #a5b4fc;
+            outline-offset: 2px;
+        }
+
+        [style*="font-size: 0.6"], [style*="font-size:0.6"],
+        [style*="font-size: 0.7"], [style*="font-size:0.7"] {
+            font-size: max(12px, 0.75rem) !important;
+        }
+
+        [style*="font-size: 0.5"], [style*="font-size:0.5"] {
+            font-size: max(12px, 0.75rem) !important;
+        }
+
+        .step-item,
+        .mv-slot-badge,
+        .mv-slot-hint,
+        .mv-slot-status,
+        .radar-status,
+        .header-menu-note,
+        .sidebar-context-note,
+        .header-dropdown > summary,
+        .target-card-badge,
+        .skel-tool-btn,
+        .skel-badge,
+        .sidebar-section h3,
+        .skeleton-destructive-actions > span,
+        .skeleton-hud-bar label,
+        #server-status-pill,
+        #baker-status-badge,
+        #vram-mode-badge {
+            font-size: max(12px, 0.75rem) !important;
+        }
+
+        button:disabled {
+            opacity: 1 !important;
+            color: #d1d5db !important;
+            background: #334155 !important;
+            border: 1px solid #64748b !important;
+            cursor: not-allowed !important;
+        }
+
+        input:disabled,
+        select:disabled {
+            opacity: 1 !important;
+            color: #cbd5e1 !important;
+            background-color: #253047 !important;
+            -webkit-text-fill-color: #cbd5e1;
+        }
+
+        #enable-animation-row {
+            opacity: 1 !important;
+        }
+
+        #generate-btn.models-warmup {
+            cursor: wait;
+        }
+
+        #generate-btn.models-warmup::before {
+            content: "";
+            width: 0.85rem;
+            height: 0.85rem;
+            flex: 0 0 auto;
+            border: 2px solid rgba(255, 255, 255, 0.35);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
         }
 
         .mv-slot {
             position: relative;
+            min-width: 0;
             background: rgba(10, 14, 26, 0.85);
             border: 1.5px dashed var(--border);
             border-radius: var(--radius-md);
@@ -1162,7 +1644,7 @@
             width: 100%;
             height: 100%;
             pointer-events: none;
-            z-index: 25;
+            z-index: 35;
         }
 
         .skel-joint-dot {
@@ -1173,6 +1655,16 @@
 
         .skel-joint-dot:hover {
             filter: drop-shadow(0 0 6px #fbbf24);
+        }
+
+        .skel-marker-label {
+            font-size: 12px;
+            font-weight: 700;
+            paint-order: stroke;
+            stroke: #0f172a;
+            stroke-width: 3px;
+            stroke-linejoin: round;
+            pointer-events: none;
         }
 
         .skeleton-editor-hud {
@@ -1209,17 +1701,72 @@
             right: 0.75rem;
             z-index: 30;
             display: none;
-            align-items: center;
-            justify-content: space-between;
-            flex-wrap: wrap;
+            flex-direction: column;
             gap: 0.4rem;
             background: rgba(15, 23, 42, 0.9);
             border: 1px solid rgba(16, 185, 129, 0.35);
             backdrop-filter: blur(12px);
             border-radius: var(--radius-sm);
             padding: 0.45rem 0.65rem;
-            pointer-events: auto;
+            pointer-events: none;
             box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+            max-height: min(32vh, 300px);
+            overflow-y: auto;
+        }
+
+        .skeleton-structural-toolbar > summary {
+            pointer-events: auto;
+            cursor: pointer;
+            color: #e2e8f0;
+            font-weight: 700;
+            padding: 0.15rem 0.2rem;
+        }
+
+        .skeleton-structural-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 0.4rem;
+            pointer-events: none;
+        }
+
+        .skeleton-destructive-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            padding: 0.2rem 0.35rem;
+            border: 1px solid rgba(248, 113, 113, 0.55);
+            border-radius: 6px;
+            background: rgba(127, 29, 29, 0.18);
+        }
+
+        .skeleton-destructive-actions > span {
+            color: #fca5a5;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+
+        .skeleton-structural-toolbar button,
+        .skeleton-structural-toolbar select,
+        .skeleton-structural-toolbar input {
+            pointer-events: auto;
+        }
+
+        #skeleton-result-guidance {
+            display: none;
+            position: absolute;
+            top: 5.5rem;
+            left: 50%;
+            z-index: 28;
+            max-width: min(92%, 620px);
+            transform: translateX(-50%);
+            padding: 0.6rem 1rem;
+            border: 1px solid rgba(16, 185, 129, 0.5);
+            border-radius: 999px;
+            background: rgba(6, 78, 59, 0.92);
+            color: #d1fae5;
+            font-weight: 700;
+            text-align: center;
+            pointer-events: none;
         }
 
         .skel-tool-btn {
@@ -1275,10 +1822,11 @@
             background: rgba(248, 113, 113, 0.18);
             color: #fca5a5;
         }
+
     </style>
 </head>
 
-<body>
+<body class="ui-simple">
 
     <div class="app-shell">
         <!-- Left Sidebar: Controls -->
@@ -1322,7 +1870,7 @@
                     style="font-family: 'Outfit', sans-serif; font-weight: 800; font-size: 1.5rem; background: linear-gradient(135deg, #ffffff 0%, #c7d2fe 50%, #38bdf8 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; letter-spacing: -0.02em;">Falco3DGen</span>
             </div>
 
-            <div class="sidebar-section" style="margin-bottom: 1.25rem;">
+            <div class="sidebar-section" id="source-context-controls" style="margin-bottom: 1.25rem;">
                 <div
                     style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-dim); margin-bottom: 0.6rem; font-weight: 700; display: flex; align-items: center; justify-content: space-between;">
                     <span><i data-lucide="crosshair"
@@ -1334,7 +1882,7 @@
                 </div>
                 <div class="target-engine-dock">
                     <button type="button" class="target-card active" id="target-card-unity" data-target="unity">
-                        <span class="target-card-badge">MECANIM</span>
+                        <span class="target-card-badge" title="Mecanim: sistema di animazione umanoide di Unity.">MECANIM</span>
                         <div
                             style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.8rem; color: #fff;">
                             <i data-lucide="gamepad-2" style="width: 14px; height: 14px; color: #00ebc7;"></i>
@@ -1371,61 +1919,17 @@
                 </div>
             </div>
 
-            <div class="sidebar-section">
-                <h3><i data-lucide="sliders-horizontal" style="width: 14px;"></i> Impostazioni Base</h3>
+            <div class="sidebar-section" id="base-context-controls">
+                <h3><i data-lucide="sliders-horizontal" style="width: 14px;"></i> Qualità</h3>
                 <div class="control-group">
                     <div class="input-wrapper">
-                        <label title="Risoluzione delle mappe di profondità e normali multi-vista. 1024 usa ~8-10 GB VRAM, 1536 offre dettagli geometrici ultra-fini ma richiede >14 GB VRAM.">
-                            Risoluzione di Destinazione
-                            <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="1024 (Bilanciata): ottimale per GPU con 8-12 GB VRAM.&#10;1536 (Alta Qualità): massima definizione geometrica per GPU con 16+ GB VRAM."></i>
+                        <label for="quality-preset" title="Preset rapido: imposta la risoluzione; i parametri tecnici restano in Avanzate.">
+                            Preset Qualità
                         </label>
-                        <select id="resolution" title="Seleziona la risoluzione di rendering per la ricostruzione volumetrica.">
-                            <option value="1024">1024 (Bilanciata — Veloce, ~8-10 GB VRAM)</option>
-                            <option value="1536">1536 (Alta Qualità — Dettagli Ultra, 16 GB VRAM)</option>
+                        <select id="quality-preset">
+                            <option value="1024">Bilanciata · 1024</option>
+                            <option value="1536" selected>Alta qualità · 1536</option>
                         </select>
-                    </div>
-                    <div class="input-wrapper">
-                        <label title="Seme del generatore pseudocasuale. Fissando lo stesso seme con la stessa immagine/prompt, la geometria generata è identica al 100%.">
-                            Seme di Generazione <span>#<span id="seed-display">42</span></span>
-                            <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="Fissare un seme permette di rigenerare lo stesso identico modello 3D per testare variazioni di solver, decimation o rigging."></i>
-                        </label>
-                        <div style="display: flex; gap: 0.5rem;">
-                            <input type="number" id="seed" value="42" style="flex: 1;">
-                            <button class="btn btn-outline" style="width: 50px; padding: 0;"
-                                title="Genera seme casuale" onclick="randomizeSeed()">
-                                <i data-lucide="rotate-cw" style="width: 16px;"></i>
-                            </button>
-                        </div>
-                    </div>
-                    <div class="input-wrapper">
-                        <p style="font-size: 0.72rem; color: var(--text-dim); line-height: 1.5; opacity: 0.7;">
-                            Nota: il campo visivo (FOV) è stimato via MoGe-2.<br>
-                            Se noti distorsioni, prova il FOV manuale.<br>
-                            Il valore <b style="color: var(--primary);">0.2 rad</b> funziona bene di norma.
-                        </p>
-                    </div>
-                    <div class="input-wrapper">
-                        <label title="Campo visivo (Field of View) della camera virtuale di ricostruzione.">
-                            FOV Fotocamera
-                            <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="Auto: MoGe-2 stima la focale reale dell'immagine.&#10;Manuale: se la mesh appare schiacciata in profondità, imposta 0.2 rad (~11.5° pseudo-ortografico)."></i>
-                            <span style="display: flex; align-items: center; gap: 0.35rem;">
-                                <input type="checkbox" id="fov-auto" checked
-                                    style="accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer;">
-                                <span style="font-size: 0.75rem; color: var(--text-dim); cursor: pointer;"
-                                    onclick="document.getElementById('fov-auto').click()">Auto</span>
-                            </span>
-                        </label>
-                        <div style="display: flex; gap: 0.5rem;">
-                            <input type="number" id="manual-fov" value="0.2" min="0.0175" max="2.9671" step="any"
-                                disabled style="opacity: 0.4; flex: 1;">
-                            <select id="fov-unit" disabled style="opacity: 0.4; width: 70px; padding: 0.5rem;">
-                                <option value="deg">gradi</option>
-                                <option value="rad" selected>rad</option>
-                            </select>
-                        </div>
-                        <p id="fov-hint" style="font-size: 0.65rem; color: var(--text-dim); margin-top: 0.15rem;">
-                            FOV manuale in radianti (0.02–2.97 rad)
-                        </p>
                     </div>
                 </div>
             </div>
@@ -1437,7 +1941,7 @@
                 </div>
             </div>
 
-            <div class="sidebar-section">
+            <div class="sidebar-section" id="advanced-controls-section">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; cursor: pointer;"
                     onclick="toggleAdvanced()">
                     <h3 style="margin-bottom: 0;"><i data-lucide="shield-alert" style="width: 14px;"></i> Motore
@@ -1446,6 +1950,59 @@
                 </div>
                 <div id="advanced-settings"
                     style="display: none; padding-top: 1rem; border-top: 1px solid var(--border);">
+                    <div class="control-group">
+                        <div class="input-wrapper">
+                            <label title="Risoluzione delle mappe di profondità e normali multi-vista. 1024 usa ~8-10 GB VRAM, 1536 offre dettagli geometrici ultra-fini ma richiede >14 GB VRAM.">
+                                Risoluzione di Destinazione
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="1024 (Bilanciata): ottimale per GPU con 8-12 GB VRAM.&#10;1536 (Alta Qualità): massima definizione geometrica per GPU con 16+ GB VRAM."></i>
+                            </label>
+                            <select id="resolution" title="Seleziona la risoluzione di rendering per la ricostruzione volumetrica.">
+                                <option value="1024">1024 (Bilanciata — Veloce, ~8-10 GB VRAM)</option>
+                                <option value="1536" selected>1536 (Alta Qualità — Dettagli Ultra, 16 GB VRAM)</option>
+                            </select>
+                        </div>
+                        <div class="input-wrapper">
+                            <label title="Seme del generatore pseudocasuale. Fissando lo stesso seme con la stessa immagine/prompt, la geometria generata è identica al 100%.">
+                                Seme di Generazione <span>#<span id="seed-display">42</span></span>
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="Fissare un seme permette di rigenerare lo stesso identico modello 3D per testare variazioni di solver, decimation o rigging."></i>
+                            </label>
+                            <div style="display: flex; gap: 0.5rem;">
+                                <input type="number" id="seed" value="42" style="flex: 1;">
+                                <button class="btn btn-outline" style="width: 50px; padding: 0;"
+                                    title="Genera seme casuale" onclick="randomizeSeed()">
+                                    <i data-lucide="rotate-cw" style="width: 16px;"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="input-wrapper">
+                            <p style="font-size: 0.72rem; color: var(--text-dim); line-height: 1.5;">
+                                Nota: MoGe-2 (stima della geometria monoculare) valuta il campo visivo. Se noti distorsioni, prova il FOV manuale.
+                            </p>
+                        </div>
+                        <div class="input-wrapper">
+                            <label title="Campo visivo (Field of View) della camera virtuale di ricostruzione.">
+                                FOV Fotocamera
+                                <i data-lucide="info" style="width: 13px; height: 13px; color: var(--text-dim); margin-left: 0.25rem; vertical-align: middle; cursor: help;" title="MoGe-2 (Monocular Geometry) stima la focale reale dell'immagine.&#10;Manuale: se la mesh appare schiacciata in profondità, imposta 0.2 rad (~11.5° pseudo-ortografico)."></i>
+                                <span style="display: flex; align-items: center; gap: 0.35rem;">
+                                    <input type="checkbox" id="fov-auto" checked
+                                        style="accent-color: var(--primary); width: 14px; height: 14px; cursor: pointer;">
+                                    <span style="font-size: 0.75rem; color: var(--text-dim); cursor: pointer;"
+                                        onclick="document.getElementById('fov-auto').click()">Auto</span>
+                                </span>
+                            </label>
+                            <div style="display: flex; gap: 0.5rem;">
+                                <input type="number" id="manual-fov" value="0.2" min="0.0175" max="2.9671" step="any"
+                                    disabled style="opacity: 0.4; flex: 1;">
+                                <select id="fov-unit" disabled style="opacity: 0.4; width: 70px; padding: 0.5rem;">
+                                    <option value="deg">gradi</option>
+                                    <option value="rad" selected>rad</option>
+                                </select>
+                            </div>
+                            <p id="fov-hint" style="font-size: 0.65rem; color: var(--text-dim); margin-top: 0.15rem;">
+                                FOV manuale in radianti (0.02–2.97 rad)
+                            </p>
+                        </div>
+                    </div>
                     <div class="control-group">
                         <div class="input-wrapper">
                             <label title="Classifier-Free Guidance per la struttura primaria dello Sparse Structure Latent. Valori elevati (7-8) forzano la silhouette ad aderire strettamente all'immagine.">
@@ -1547,7 +2104,7 @@
                         </div>
                     </div>
 
-                    <div class="input-wrapper" style="margin-bottom: 0.75rem;">
+                    <div class="input-wrapper" id="rig-type-wrapper" style="margin-bottom: 0.75rem;">
                         <label>Modalità Scheletro</label>
                         <select id="rig-type">
                             <option value="auto" selected>Automatica (Motore AI + Controllo Qualità)</option>
@@ -1558,6 +2115,9 @@
                         </select>
                     </div>
 
+                    <details class="rig-advanced-options">
+                        <summary>Opzioni rig avanzate</summary>
+                        <div class="rig-advanced-options-content">
                     <div class="input-wrapper" id="include-fingers-wrapper" title="Rig Dita: inserisce 3 falangi articolate per ciascun dito della mano compatibili con Unity Mecanim, pesate con envelope volumetrico senza tagliare la mesh." style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99, 102, 241, 0.25);">
                         <div style="display: flex; flex-direction: column;">
                             <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
@@ -1578,6 +2138,26 @@
                         </div>
                         <input type="checkbox" id="include-face-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
                     </div>
+                    <div class="input-wrapper" id="include-toes-wrapper" title="Aggiunge LeftToes e RightToes al rig umanoide e assegna i pesi del piede per il rollio Mecanim." style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99,102,241,0.25);">
+                        <div style="display: flex; flex-direction: column;">
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
+                                Ossa dita dei piedi (LeftToes / RightToes)
+                                <i data-lucide="info" style="width: 12px; height: 12px; color: #818cf8; cursor: help;" title="Aggiunge le 2 ossa Toes richieste dallo standard umanoide a 21 ossa; attivo per default."></i>
+                            </span>
+                            <span style="font-size: 0.65rem; color: var(--text-dim);">Completa il rig base umanoide a 21 ossa e supporta il rollio del piede</span>
+                        </div>
+                        <input type="checkbox" id="include-toes-check" checked style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
+                    </div>
+                    <div class="input-wrapper" id="normalize-bind-pose-wrapper" title="Corregge in modo opt-in una posa di riposo umanoide fuori piano verso una A-pose rilassata; modifica la posa base della mesh." style="margin-bottom: 0.6rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(99,102,241,0.25);">
+                        <div style="display: flex; flex-direction: column;">
+                            <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
+                                Normalizza posa di riposo in A-pose
+                                <i data-lucide="info" style="width: 12px; height: 12px; color: #818cf8; cursor: help;" title="Opzione consigliata quando l'analisi segnala braccia fuori dal piano coronale. Riposiziona mesh e rest pose; non attivarla se la posa base è già corretta."></i>
+                            </span>
+                            <span style="font-size: 0.65rem; color: var(--text-dim);">Opt-in: da usare solo se l'analisi segnala una posa di riposo non canonica</span>
+                        </div>
+                        <input type="checkbox" id="normalize-bind-pose-check" style="width: 16px; height: 16px; accent-color: #6366f1; cursor: pointer;">
+                    </div>
                     <div class="input-wrapper" id="flip-facing-wrapper" title="Override Manuale Facing: ruota lo scheletro di 180° attorno a Z se il modello è rivolto di spalle." style="margin-bottom: 0.75rem; display: flex; align-items: center; justify-content: space-between; background: rgba(15, 23, 42, 0.4); padding: 0.45rem 0.65rem; border-radius: var(--radius-sm); border: 1px solid rgba(245, 158, 11, 0.3);">
                         <div style="display: flex; flex-direction: column;">
                             <span style="font-size: 0.75rem; font-weight: 600; color: #fff; display: flex; align-items: center; gap: 0.3rem;">
@@ -1588,6 +2168,8 @@
                         </div>
                         <input type="checkbox" id="flip-facing-check" style="width: 16px; height: 16px; accent-color: #f59e0b; cursor: pointer;">
                     </div>
+                        </div>
+                    </details>
                 </div>
 
                 <div class="control-group">
@@ -1603,6 +2185,7 @@
                             <option value="combat">Guardia da Combattimento</option>
                             <option value="wave">Saluto con la Mano</option>
                             <option value="spin">Rotazione 360° Vetrina</option>
+                            <option value="custom" disabled>Clip Mixamo locale selezionata</option>
                             <option value="none">Nessuna (Solo Scheletro / Posa Base)</option>
                         </select>
                     </div>
@@ -1617,22 +2200,6 @@
                             <i data-lucide="git-branch" style="width: 15px;"></i>
                         </button>
                     </div>
-                    <div id="rig-export-actions" style="display: none; flex-direction: column; gap: 0.5rem;">
-                        <button class="btn btn-outline" id="download-fbx-btn" type="button"
-                            style="border-color: var(--accent); color: var(--accent);">
-                            <i data-lucide="download"></i>
-                            Scarica per Unity (.fbx)
-                        </button>
-                        <button class="btn btn-outline" id="download-blend-btn" type="button">
-                            <i data-lucide="layers"></i>
-                            Scarica per Blender (.blend)
-                        </button>
-                        <button class="btn btn-outline" id="download-anim-glb-btn" type="button">
-                            <i data-lucide="film"></i>
-                            Scarica Modello (.glb)
-                        </button>
-                    </div>
-
                     <!-- Studio Animazioni (visibile solo se Genera Animazioni è attivo) -->
                     <div id="animation-studio-section"
                         style="margin-top: 0.85rem; padding: 0.85rem; background: rgba(15, 23, 42, 0.7); border: 1px solid rgba(99, 102, 241, 0.35); border-radius: var(--radius-sm); display: none; flex-direction: column; gap: 0.65rem;">
@@ -1663,9 +2230,35 @@
                                 <option value="combat">Guardia da Combattimento (Solo Umanoide)</option>
                                 <option value="wave">Saluto con la Mano (Solo Umanoide)</option>
                                 <option value="spin">Rotazione 360° Vetrina (Solo Umanoide)</option>
+                                <option value="custom" disabled>Clip Mixamo locale selezionata</option>
                                 <option value="none">Nessuna (Solo Scheletro Pulito Posa Base)</option>
                             </select>
                         </div>
+
+                        <div class="input-wrapper" id="studio-leg-gait-controls" style="display: none;">
+                            <label for="studio-leg-gait">Andatura delle zampe</label>
+                            <select id="studio-leg-gait">
+                                <option value="auto" selected>Automatica</option>
+                                <option value="tripod">Tripod / trotto diagonale</option>
+                                <option value="wave">Onda sequenziale (wave)</option>
+                            </select>
+                        </div>
+
+                        <div class="input-wrapper">
+                            <label for="mixamo-clip-select">Clip Mixamo locale (solo re-bake su rig verificato)</label>
+                            <select id="mixamo-clip-select" disabled>
+                                <option value="">Caricamento catalogo locale...</option>
+                            </select>
+                            <div id="mixamo-clip-status" style="font-size:0.66rem;color:var(--text-dim);margin-top:0.25rem;">
+                                Clip locali non redistribuibili; è richiesto un rig Umanoide verificato.
+                            </div>
+                        </div>
+                        <label
+                            style="display:flex;align-items:center;gap:0.45rem;font-size:0.72rem;color:var(--text-dim);cursor:pointer;">
+                            <input type="checkbox" id="mixamo-in-place-check" disabled
+                                style="accent-color:var(--primary);width:14px;height:14px;">
+                            <span>In-Place: rimuovi la traslazione orizzontale della radice</span>
+                        </label>
 
                         <label
                             style="display: flex; align-items: center; gap: 0.45rem; font-size: 0.72rem; color: var(--text-dim); cursor: pointer;">
@@ -1739,35 +2332,17 @@
                 </div>
             </div>
 
-            <div class="btn-stack">
-                <!-- Flussi Diretti Rapidi 1-Click -->
-                <div id="oneclick-actions-group"
-                    style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.25rem;">
-                    <button class="btn btn-oneclick-unity" id="oneclick-unity-btn" type="button" disabled
-                        title="Esegue Generazione, Estrazione GLB e Rigging Mecanim FBX in 1 click">
-                        <i data-lucide="zap" style="width: 16px; height: 16px;"></i>
-                        <span>⚡ 1-Click Modello Unity (.fbx)</span>
-                    </button>
-                    <button class="btn btn-oneclick-blender" id="oneclick-blender-btn" type="button" disabled
-                        title="Esegue Generazione, Estrazione GLB e Rigging Armatura .blend in 1 click">
-                        <i data-lucide="layers" style="width: 15px; height: 15px;"></i>
-                        <span>⚡ 1-Click Progetto Blender (.blend)</span>
-                    </button>
-                </div>
-
+            <div class="btn-stack" id="step-action-stack">
                 <!-- Pulsanti Sequenziali Passo-Passo -->
-                <button class="btn btn-primary" id="generate-btn" disabled>
+                <button class="btn btn-primary" id="generate-btn" disabled
+                    title="Carica prima una vista frontale per avviare la generazione 3D.">
                     <i data-lucide="zap"></i>
                     Avvia Generazione 3D
                 </button>
-                <button class="btn btn-outline" id="extract-btn" style="display: none;">
+                <button class="btn btn-outline" id="extract-btn" style="display: none;"
+                    title="Genera prima il modello 3D per poter estrarre il GLB.">
                     <i data-lucide="box"></i>
                     Estrai Mesh 3D (GLB)
-                </button>
-                <button class="btn btn-outline" id="download-btn"
-                    style="display: none; background: rgba(16, 185, 129, 0.1); border-color: var(--accent); color: var(--accent);">
-                    <i data-lucide="download"></i>
-                    Scarica GLB Statico
                 </button>
             </div>
         </div>
@@ -1776,18 +2351,25 @@
         <div class="main-content">
             <header>
                 <div class="steps-nav">
-                    <div class="step-item active" id="step-1">
+                    <div class="step-item active" id="step-1" role="button" tabindex="0" aria-current="step">
                         <i data-lucide="image"></i>
                         <span>1. SORGENTE</span>
                     </div>
-                    <div class="step-item" id="step-2">
+                    <div class="step-item" id="step-2" role="button" tabindex="0" aria-disabled="true"
+                        title="Completa prima la generazione 3D per aprire l’anteprima.">
                         <i data-lucide="view"></i>
                         <span>2. ANTEPRIMA</span>
                     </div>
-                    <div class="step-item" id="step-3">
+                    <div class="step-item" id="step-3" role="button" tabindex="0">
                         <i data-lucide="box"></i>
-                        <span>3. RISULTATO E RIG</span>
+                        <span>3. RIG ED ESPORTA</span>
                     </div>
+                </div>
+                <div id="ui-mode-switch" aria-label="Livello interfaccia">
+                    <button type="button" id="ui-simple-btn" class="active"
+                        onclick="document.body.classList.add('ui-simple');document.body.classList.remove('ui-advanced');this.classList.add('active');document.getElementById('ui-advanced-btn').classList.remove('active');try{localStorage.setItem('falco-ui-mode','simple')}catch{}">Semplice</button>
+                    <button type="button" id="ui-advanced-btn"
+                        onclick="document.body.classList.add('ui-advanced');document.body.classList.remove('ui-simple');this.classList.add('active');document.getElementById('ui-simple-btn').classList.remove('active');try{localStorage.setItem('falco-ui-mode','advanced')}catch{}">Avanzata</button>
                 </div>
                 <div class="mode-switcher"
                     title="Passa rapidamente tra Generazione 4 Viste e Studio Scheletro e Animazioni">
@@ -1800,21 +2382,79 @@
                         <span>2. Studio Scheletro e Animazioni</span>
                     </button>
                 </div>
-                <div style="display: flex; align-items: center; gap: 0.75rem;">
-                    <span id="vram-mode-badge"
-                        style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1; cursor: help;"
-                        title="Stato allocazione VRAM del motore 3D"></span>
-                    <span id="baker-status-badge"
-                        style="display: none; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1;"></span>
-                    <span id="server-status-pill"
-                        style="font-size: 0.72rem; padding: 0.3rem 0.65rem; border-radius: 999px; background: var(--surface-light); border: 1px solid var(--border); color: var(--text-dim);">Verifica
-                        motore...</span>
-                    <button class="btn btn-outline" id="btn-clear-cache"
-                        title="Elimina tutti i PNG, i modelli 3D generati/esportati, le clip temporanee e libera la VRAM"
-                        style="display: flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.65rem; border-radius: 999px; font-size: 0.72rem; border-color: rgba(248,113,113,0.45); color: #fecaca; background: rgba(127,29,29,0.22);">
-                        <i data-lucide="trash-2" style="width: 13px; height: 13px; color: #f87171;"></i>
-                        <span id="cache-size-text">Pulisci File</span>
-                    </button>
+                <div class="header-actions">
+                    <details class="header-dropdown" id="export-menu">
+                        <summary><i data-lucide="download" style="width: 14px; height: 14px;"></i> Esporta ▾</summary>
+                        <div class="header-dropdown-panel export-menu-panel">
+                            <p class="header-menu-note">Le azioni 1-Click eseguono l'intera pipeline; i download compaiono dopo la generazione o il rig.</p>
+                            <div id="oneclick-actions-group"
+                                style="display: flex; flex-direction: column; gap: 0.5rem;">
+                                <button class="btn btn-oneclick-unity" id="oneclick-unity-btn" type="button" disabled
+                                    title="Se disattivato, carica una sorgente o attendi la fine dell'elaborazione. Esegue generazione, estrazione GLB e rig Mecanim FBX.">
+                                    <i data-lucide="zap" style="width: 16px; height: 16px;"></i>
+                                    <span>⚡ 1-Click Modello Unity (.fbx)</span>
+                                </button>
+                                <button class="btn btn-oneclick-blender" id="oneclick-blender-btn" type="button" disabled
+                                    title="Se disattivato, carica una sorgente o attendi la fine dell'elaborazione. Esegue generazione, estrazione GLB e rig Blender.">
+                                    <i data-lucide="layers" style="width: 15px; height: 15px;"></i>
+                                    <span>⚡ 1-Click Progetto Blender (.blend)</span>
+                                </button>
+                            </div>
+                            <button class="btn btn-outline" id="download-btn"
+                                style="display: none; background: rgba(16, 185, 129, 0.1); border-color: var(--accent); color: var(--accent);">
+                                <i data-lucide="download"></i>
+                                Scarica GLB Statico
+                            </button>
+                            <div id="rig-export-actions" style="display: none; flex-direction: column; gap: 0.5rem;">
+                                <button class="btn btn-outline" id="download-fbx-btn" type="button"
+                                    style="border-color: var(--accent); color: var(--accent);">
+                                    <i data-lucide="download"></i>
+                                    Scarica per Unity (.fbx)
+                                </button>
+                                <button class="btn btn-outline" id="download-blend-btn" type="button">
+                                    <i data-lucide="layers"></i>
+                                    Scarica per Blender (.blend)
+                                </button>
+                                <button class="btn btn-outline" id="download-anim-glb-btn" type="button">
+                                    <i data-lucide="film"></i>
+                                    Scarica Modello (.glb)
+                                </button>
+                            </div>
+                        </div>
+                    </details>
+                    <details class="header-dropdown" id="status-menu">
+                        <summary title="Stato dei motori, VRAM e baker">
+                            <i data-lucide="activity" style="width: 14px; height: 14px;"></i> Stato
+                        </summary>
+                        <div class="header-dropdown-panel">
+                            <span id="vram-mode-badge"
+                                style="display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1; cursor: help;"
+                                title="Stato allocazione VRAM del motore 3D"></span>
+                            <span id="baker-status-badge"
+                                style="display: none; align-items: center; gap: 0.35rem; font-size: 0.72rem; font-weight: 600; padding: 0.3rem 0.65rem; border-radius: 999px; background: rgba(30, 41, 59, 0.85); border: 1px solid rgba(148, 163, 184, 0.35); color: #cbd5e1;"></span>
+                            <span id="server-status-pill"
+                                style="font-size: 0.72rem; padding: 0.3rem 0.65rem; border-radius: 0.5rem; background: var(--surface-light); border: 1px solid var(--border); color: var(--text-dim);">Verifica
+                                motore...</span>
+                        </div>
+                    </details>
+                    <details class="header-dropdown" id="file-management-menu">
+                        <summary><i data-lucide="folder-cog" style="width: 14px; height: 14px;"></i> Gestione file ▾</summary>
+                        <div class="header-dropdown-panel">
+                            <p class="header-menu-note">La quota temporanea e lo spazio export sono indicati nel tooltip di «Pulisci File».</p>
+                            <button class="btn btn-outline" id="btn-clear-cache"
+                                title="Elimina tutti i PNG, i modelli 3D generati/esportati, le clip temporanee e libera la VRAM"
+                                style="display: flex; align-items: center; gap: 0.35rem; padding: 0.55rem 0.65rem; border-radius: 8px; font-size: 0.78rem; border-color: rgba(248,113,113,0.45); color: #fecaca; background: rgba(127,29,29,0.22);">
+                                <i data-lucide="trash-2" style="width: 13px; height: 13px; color: #f87171;"></i>
+                                <span id="cache-size-text">Pulisci File</span>
+                            </button>
+                            <button class="btn btn-outline" id="btn-clean-gallery" type="button"
+                                title="Elimina tutti i file generati (PNG, GLB, FBX, BLEND, clip) e libera la VRAM"
+                                style="font-size: 0.78rem; padding: 0.55rem 0.65rem; border-color: rgba(248,113,113,0.45); color: #fecaca; background: rgba(127,29,29,0.2); display: flex; align-items: center; gap: 0.35rem;">
+                                <i data-lucide="trash-2" style="width: 13px; height: 13px; color: #f87171;"></i>
+                                Pulisci Tutti i File
+                            </button>
+                        </div>
+                    </details>
                     <button class="btn btn-outline" id="clear-btn" title="Cancella tutto e ricomincia"
                         style="width: 34px; height: 34px; padding: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; border-color: rgba(248,113,113,0.3);">
                         <i data-lucide="trash-2" style="width: 16px; height: 16px; color: #f87171;"></i>
@@ -1832,6 +2472,14 @@
                     <div
                         style="display: flex; flex-direction: column; gap: 1.1rem; width: 100%; height: 100%; align-items: center; justify-content: center; overflow-y: auto; padding: 0.5rem 0;">
 
+                        <div class="source-tabs" role="tablist" aria-label="Tipo di sorgente">
+                            <button type="button" class="source-tab active" id="source-tab-image"
+                                role="tab" aria-selected="true" aria-controls="source-image-panel">Da immagine</button>
+                            <button type="button" class="source-tab" id="source-tab-text"
+                                role="tab" aria-selected="false" aria-controls="source-text-panel">Da testo</button>
+                        </div>
+                        <div class="source-tab-panel active" id="source-image-panel" role="tabpanel"
+                            aria-labelledby="source-tab-image">
                         <!-- Scheda Studio con 4 Slot Prospettici e Radar Angoli -->
                         <div class="mv-studio-card" id="mv-studio-card">
                             <div class="mv-studio-header">
@@ -1852,7 +2500,7 @@
                                 <div style="display: flex; align-items: center; gap: 0.75rem;">
                                     <!-- Radar Angoli Prospettici -->
                                     <div class="radar-container" id="radar-container"
-                                        title="Radar Copertura Prospettica">
+                                        title="Conteggio delle viste caricate">
                                         <div class="radar-hud">
                                             <svg viewBox="0 0 120 120" class="radar-svg">
                                                 <circle cx="60" cy="60" r="50" class="radar-ring radar-ring-outer" />
@@ -1873,25 +2521,10 @@
                                             <div class="radar-center-blip"></div>
                                         </div>
                                         <div class="radar-readout">
-                                            <span class="radar-title">RADAR ANGOLI</span>
+                                            <span class="radar-title">VISTE</span>
                                             <span class="radar-status" id="radar-status-text">0 / 4 CARICATE</span>
                                         </div>
                                     </div>
-                                    <!-- Sintesi Automatica 360° AI (Zero123++ Beta) -->
-                                    <button class="btn btn-outline" id="btn-auto-mv-synth" type="button" disabled
-                                        title="Sintetizza viste 360° tramite Zero123++ (consigliato per viste studio frontali piatte; per foto reali angolate preferire Singola Vista o 4 foto reali)"
-                                        style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(16,185,129,0.55); color: #34d399; opacity: 0.55; cursor: not-allowed;">
-                                        <i data-lucide="orbit"
-                                            style="width: 14px; height: 14px; color: #34d399;"></i>
-                                        ✨ Viste 360° AI (Beta)
-                                    </button>
-                                    <!-- Carica Esempio 4 Viste -->
-                                    <button class="btn btn-outline" id="load-mv-example-btn-top" type="button"
-                                        style="font-size: 0.75rem; padding: 0.45rem 0.85rem; border-color: rgba(99,102,241,0.5);">
-                                        <i data-lucide="sparkles"
-                                            style="width: 14px; height: 14px; color: var(--primary);"></i>
-                                        Carica Esempio 4 Viste
-                                    </button>
                                 </div>
                             </div>
 
@@ -1901,8 +2534,7 @@
                                     <span
                                         style="font-size: 0.65rem; font-weight: 800; background: rgba(255,255,255,0.15); color: #fff; padding: 0.2rem 0.5rem; border-radius: 999px; letter-spacing: 0.05em;">PIPELINE
                                         1-CLICK</span>
-                                    <span style="font-size: 0.75rem; color: #e2e8f0;">Scegli la destinazione ed esporta
-                                        il modello con scheletro e animazione in 1 solo click:</span>
+                                    <span style="font-size: 0.75rem; color: #e2e8f0;">Il flusso 1-Click rigenera mesh e scheletro dalla sorgente: non conserva le modifiche manuali fatte qui. Per esportare il grafo modificato usa il pulsante nel pannello laterale:</span>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 0.5rem;">
                                     <button type="button" class="oneclick-fast-btn btn-oneclick-unity"
@@ -1920,7 +2552,7 @@
                                 </div>
                             </div>
 
-                            <!-- 4 Slot Prospettici -->
+                            <!-- Vista principale -->
                             <div class="mv-grid" id="mv-grid">
                                 <!-- Slot 0: Vista Frontale (0°) - Ancora Principale -->
                                 <div class="mv-slot canonical" id="slot-front" data-slot="front" data-azimuth="0">
@@ -1936,7 +2568,26 @@
                                     <img id="preview-front" class="mv-slot-preview" src="" alt="Vista Frontale">
                                     <div class="mv-slot-status" id="status-front">✓ Pronta</div>
                                 </div>
+                            </div>
 
+                            <div class="extra-view-actions">
+                                <button type="button" class="btn btn-outline" id="add-extra-views-btn"
+                                    aria-expanded="false" aria-controls="extra-views-panel">
+                                    <i data-lucide="plus" aria-hidden="true"></i>
+                                    <span id="add-extra-views-label">Aggiungi altre viste</span>
+                                </button>
+                                <button class="btn btn-outline" id="btn-auto-mv-synth" type="button" disabled
+                                    title="Genera viste aggiuntive tramite Zero123++ Beta; consigliato per immagini frontali pulite."
+                                    style="border-color: rgba(16,185,129,0.55); color: #34d399;">
+                                    <i data-lucide="orbit" aria-hidden="true"></i> Viste 360° AI (Beta)
+                                </button>
+                                <button class="btn btn-outline" id="load-mv-example-btn-top" type="button"
+                                    style="display: none;">
+                                    <i data-lucide="sparkles" aria-hidden="true"></i> Carica esempio 4 viste
+                                </button>
+                            </div>
+                            <div id="extra-views-panel" hidden>
+                                <div class="mv-grid extra-view-grid" id="mv-extra-grid">
                                 <!-- Slot 1: Profilo Destro (270°) -->
                                 <div class="mv-slot" id="slot-right" data-slot="right" data-azimuth="270">
                                     <div class="mv-slot-badge">PROFILO DESTRO (270°) · VOLTO ►</div>
@@ -1981,6 +2632,7 @@
                                     <img id="preview-left" class="mv-slot-preview" src="" alt="Profilo Sinistro">
                                     <div class="mv-slot-status" id="status-left">✓ Pronta</div>
                                 </div>
+                                </div>
                             </div>
 
                             <!-- Input nascosti per compatibilità caricamento e test -->
@@ -1997,10 +2649,13 @@
                                 <input type="file" id="slot-input-left" accept="image/*">
                             </div>
                         </div>
+                        </div>
 
                         <!-- Scheda Generazione da Testo -->
+                        <div class="source-tab-panel" id="source-text-panel" role="tabpanel"
+                            aria-labelledby="source-tab-text">
                         <div id="text-prompt-card"
-                            style="width: 100%; max-width: 960px; background: rgba(16, 21, 38, 0.75); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.85rem 1.1rem; display: flex; flex-direction: column; gap: 0.55rem; backdrop-filter: blur(16px);">
+                            style="width: 100%; max-width: min(2000px, 94%); background: rgba(16, 21, 38, 0.75); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.85rem 1.1rem; display: flex; flex-direction: column; gap: 0.55rem; backdrop-filter: blur(16px);">
                             <div style="display: flex; gap: 0.5rem; align-items: center;">
                                 <input type="text" id="text-prompt"
                                     placeholder="Testo-a-3D: descrivi un personaggio o un oggetto (es. falco cibernetico in volo, cavaliere stilizzato)..."
@@ -2035,6 +2690,7 @@
                                     <span class="prompt-chip" onclick="applyPromptChip('retro_hero')">👾 Eroe
                                         Retrò</span>
                                 </div>
+                            </div>
                             </div>
                         </div>
                     </div>
@@ -2079,11 +2735,13 @@
                                     </button>
                                     <input type="file" id="studio-upload-glb-input" accept=".glb"
                                         style="display: none;">
-                                    <select id="skeleton-template-select"
+                                    <select id="skeleton-template-select" aria-label="Tipo di scheletro"
                                         style="background: #1e293b; color: #fff; border: 1px solid rgba(99,102,241,0.4); border-radius: 6px; padding: 0.25rem 0.45rem; font-size: 0.72rem; font-weight: 600; max-width: 230px;">
                                         <option value="auto" selected>Modello: Motore AI Automatico</option>
                                         <option value="humanoid">Umanoide Mecanim (21 ossa)</option>
                                         <option value="quadruped">Quadrupede (21 ossa)</option>
+                                        <option value="spider_6">Creatura a 6 zampe</option>
+                                        <option value="spider_8">Creatura a 8 zampe</option>
                                         <option value="bird">Uccello / Creatura Alata (17 ossa)</option>
                                         <option value="biped_nonhuman">Bipede Non-Umano (17 ossa)</option>
                                         <option value="serpent_fish">Serpente / Pesce (10 ossa)</option>
@@ -2095,6 +2753,15 @@
                                         <i data-lucide="wand-2" style="width: 13px; height: 13px;"></i>
                                         Proponi / Adatta Ossa
                                     </button>
+                                    <button type="button" class="skel-tool-btn" id="guided-markers-btn" disabled
+                                        style="border-color: rgba(251,191,36,0.55); color: #fbbf24;"
+                                        title="Disponibile quando è caricato un rig umanoide completo">
+                                        Marker guidati
+                                    </button>
+                                    <span id="guided-markers-help" role="status"
+                                        style="display: none; color: #fde68a; font-size: 0.68rem;">
+                                        Trascina fino a 14 punti: il clamp vale solo durante il drag; la conferma verifica il volume senza spostare i marker.
+                                    </span>
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 0.65rem; flex-wrap: wrap;">
                                     <label
@@ -2104,17 +2771,25 @@
                                         <span>Ossa 3D</span>
                                     </label>
                                     <label
-                                        style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;">
-                                        <input type="checkbox" id="skel-symmetry-check" checked
-                                            style="accent-color: #10b981;">
-                                        <span>Simmetria X</span>
-                                    </label>
-                                    <label
                                         style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;"
-                                        title="Cliccando sulla mesh spinge il punto selezionato dentro il volume con SDF">
+                                        title="SDF (Signed Distance Field, campo di distanza con segno): cliccare la mesh spinge il punto selezionato dentro il volume.">
                                         <input type="checkbox" id="skel-surface-place-check"
                                             style="accent-color: #fbbf24;">
                                         <span>Click Superficie SDF</span>
+                                    </label>
+                                    <label
+                                        style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;"
+                                        title="Specchia i movimenti dei giunti L/R. Disattivato per default.">
+                                        <input type="checkbox" id="skel-symmetry-check"
+                                            style="accent-color: #38bdf8;">
+                                        <span>Specchia L/R</span>
+                                    </label>
+                                    <label id="volume-override-control"
+                                        style="display: none; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #fcd34d; cursor: pointer;"
+                                        title="Consente l'export della sola posa base anche con marker fuori volume. Il gate resta fallito e il manifest segnala OVERRIDE.">
+                                        <input type="checkbox" id="allow-out-of-volume-export-check"
+                                            style="accent-color: #f59e0b;">
+                                        <span>Esporta fuori volume (OVERRIDE)</span>
                                     </label>
                                     <label
                                         style="display: flex; align-items: center; gap: 0.25rem; font-size: 0.7rem; color: #cbd5e1; cursor: pointer;"
@@ -2139,6 +2814,10 @@
                             </div>
                         </div>
 
+                        <div id="skeleton-result-guidance" role="status" aria-live="polite">
+                            Scheletro generato. Controlla e conferma.
+                        </div>
+
                         <model-viewer id="main-3d-viewer" alt="Modello 3D interattivo" camera-controls interaction-prompt="none" camera-orbit="-180deg 90deg auto"
                             shadow-intensity="1.5" environment-image="neutral" exposure="1.2">
                             <div slot="progress-bar" style="background: var(--primary); height: 4px;"></div>
@@ -2155,7 +2834,9 @@
                         </div>
 
                         <!-- Barra Inferiore Modifica Strutturale Scheletro -->
-                        <div class="skeleton-structural-toolbar" id="skeleton-structural-toolbar">
+                        <details class="skeleton-structural-toolbar" id="skeleton-structural-toolbar" open>
+                            <summary>Modifica ossa</summary>
+                            <div class="skeleton-structural-controls">
                             <div style="display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap;">
                                 <span style="font-size: 0.68rem; color: var(--text-dim); font-weight: 700;">OSSO:</span>
                                 <select id="skel-selected-bone"
@@ -2168,10 +2849,13 @@
                                     title="Inserisci un giunto a metà osso">&divide; Dividi</button>
                                 <button type="button" class="skel-tool-btn" id="skel-add-chain-btn"
                                     title="Aggiungi catena a 3 segmenti (es. Coda, Ala, Orecchio)">+ Catena</button>
-                                <button type="button" class="skel-tool-btn danger" id="skel-del-single-btn"
-                                    title="Elimina solo questo osso riassegnando i figli al padre">Elimina Osso</button>
-                                <button type="button" class="skel-tool-btn danger" id="skel-del-branch-btn"
-                                    title="Elimina l'osso e tutto il suo ramo discendente">Elimina Ramo</button>
+                                <div class="skeleton-destructive-actions" aria-label="Azioni distruttive">
+                                    <span>Distruttive</span>
+                                    <button type="button" class="skel-tool-btn danger" id="skel-del-single-btn"
+                                        title="Elimina solo questo osso riassegnando i figli al padre">Elimina Osso</button>
+                                    <button type="button" class="skel-tool-btn danger" id="skel-del-branch-btn"
+                                        title="Elimina l'osso e tutto il suo ramo discendente">Elimina Ramo</button>
+                                </div>
                                 <button type="button" class="skel-tool-btn" id="skel-rename-btn"
                                     title="Rinomina l'osso selezionato usando il campo nome">Rinomina</button>
                                 <select id="skel-reparent-select" title="Cambia genitore dell'osso selezionato"
@@ -2187,7 +2871,8 @@
                                 <button type="button" class="skel-tool-btn" id="skel-reset-btn"
                                     title="Ripristina il modello iniziale">&#8634; Ripristina</button>
                             </div>
-                        </div>
+                            </div>
+                        </details>
                     </div>
                 </div>
             </div>
@@ -2204,12 +2889,6 @@
                             style="font-size: 0.72rem; padding: 0.28rem 0.65rem; border-color: rgba(99,102,241,0.5); display: none; align-items: center; gap: 0.35rem;">
                             <i data-lucide="sparkles" style="width: 13px; height: 13px; color: var(--primary);"></i>
                             Carica Set Esempio 4 Viste
-                        </button>
-                        <button class="btn btn-outline" id="btn-clean-gallery" type="button"
-                            title="Elimina tutti i file generati (PNG, GLB, FBX, BLEND, clip) e libera la VRAM"
-                            style="font-size: 0.72rem; padding: 0.28rem 0.65rem; border-color: rgba(248,113,113,0.45); color: #fecaca; background: rgba(127,29,29,0.2); display: flex; align-items: center; gap: 0.35rem;">
-                            <i data-lucide="trash-2" style="width: 13px; height: 13px; color: #f87171;"></i>
-                            Pulisci Tutti i File
                         </button>
                     </div>
                 </div>
@@ -2284,6 +2963,7 @@
         let isPreprocessing = false;
         let generationResult = null;
         let extractedGlbPath = null;
+        let localMixamoClips = [];
         let rigExports = null;
         let currentMode = "shaded_forest";
         let currentFrame = 0;
@@ -2331,6 +3011,7 @@
         }
 
         async function setSlotImage(slotKey, file) {
+            if (slotKey !== 'front') setExtraViewsExpanded(true);
             const slotEl = document.getElementById(`slot-${slotKey}`);
             const previewEl = document.getElementById(`preview-${slotKey}`);
             const statusEl = document.getElementById(`status-${slotKey}`);
@@ -2369,7 +3050,11 @@
                 const upHint = document.getElementById('upload-hint');
                 if (srcPrev) { srcPrev.src = localUrl; srcPrev.style.display = 'block'; }
                 if (upHint) upHint.style.display = 'none';
-                document.getElementById('generate-btn').disabled = false;
+                const generateBtn = document.getElementById('generate-btn');
+                if (generateBtn) {
+                    generateBtn.disabled = false;
+                    generateBtn.title = 'Vista frontale pronta: avvia la generazione 3D.';
+                }
                 const synthBtn = document.getElementById('btn-auto-mv-synth');
                 if (synthBtn) {
                     synthBtn.disabled = false;
@@ -2413,6 +3098,16 @@
             await pPromise;
         }
 
+        function setExtraViewsExpanded(expanded) {
+            const panel = document.getElementById('extra-views-panel');
+            const button = document.getElementById('add-extra-views-btn');
+            const label = document.getElementById('add-extra-views-label');
+            if (!panel || !button) return;
+            panel.hidden = !expanded;
+            button.setAttribute('aria-expanded', String(expanded));
+            if (label) label.textContent = expanded ? 'Nascondi viste aggiuntive' : 'Aggiungi altre viste';
+        }
+
         function removeSlot(slotKey) {
             multiViews[slotKey] = null;
             const slotEl = document.getElementById(`slot-${slotKey}`);
@@ -2429,7 +3124,11 @@
                 const upHint = document.getElementById('upload-hint');
                 if (srcPrev) { srcPrev.src = ''; srcPrev.style.display = 'none'; }
                 if (upHint) upHint.style.display = 'flex';
-                document.getElementById('generate-btn').disabled = true;
+                const generateBtn = document.getElementById('generate-btn');
+                if (generateBtn) {
+                    generateBtn.disabled = true;
+                    generateBtn.title = 'Carica prima una vista frontale per avviare la generazione 3D.';
+                }
                 const synthBtn = document.getElementById('btn-auto-mv-synth');
                 if (synthBtn) {
                     synthBtn.disabled = true;
@@ -2450,6 +3149,7 @@
             }
             const synthBtn = document.getElementById('btn-auto-mv-synth');
             if (synthBtn) synthBtn.disabled = true;
+            setExtraViewsExpanded(true);
             showLoading();
             const pt = document.getElementById('progress-text');
             if (pt) pt.textContent = "Sintesi AI 360° (Zero123++) in corso...";
@@ -2558,7 +3258,21 @@
             try {
                 const cfgResp = await fetch('/app_config');
                 const cfg = await cfgResp.json();
-                document.getElementById('resolution').value = (cfg.low_vram && (cfg.gpu_vram_gb || 0) < 12) ? '1024' : '1536';
+                const resolutionSelect = document.getElementById('resolution');
+                if (resolutionSelect) {
+                    resolutionSelect.value = (cfg.low_vram && (cfg.gpu_vram_gb || 0) < 12) ? '1024' : '1536';
+                    const qualityPreset = document.getElementById('quality-preset');
+                    if (qualityPreset) qualityPreset.value = resolutionSelect.value;
+                }
+                const generateBtn = document.getElementById('generate-btn');
+                if (generateBtn) {
+                    const warming = Boolean(cfg.models_initializing);
+                    generateBtn.classList.toggle('models-warmup', warming);
+                    generateBtn.setAttribute('aria-busy', String(warming));
+                    generateBtn.title = warming
+                        ? 'I modelli AI si stanno inizializzando; puoi avviare la generazione quando il caricamento è terminato.'
+                        : 'Carica prima una vista frontale per avviare la generazione 3D.';
+                }
 
                 const fiBanner = document.getElementById('fault-inject-banner');
                 if (fiBanner) {
@@ -2576,12 +3290,12 @@
                 if (vramBadge) {
                     if (cfg.low_vram) {
                         vramBadge.textContent = '⚡ Low-VRAM (MoGe On-Demand)';
-                        vramBadge.title = 'Modalità Low-VRAM attiva: mantiene MoGe su CPU e lo carica su GPU on-demand per prevenire saturazione VRAM (OOM).';
+                        vramBadge.title = 'VRAM = memoria video della GPU. Modalità Low-VRAM attiva: mantiene MoGe su CPU e lo carica su GPU on-demand per prevenire saturazione (OOM).';
                         vramBadge.style.color = '#38bdf8';
                         vramBadge.style.borderColor = 'rgba(56, 189, 248, 0.4)';
                     } else {
                         vramBadge.textContent = '🚀 VRAM Standard (Full GPU)';
-                        vramBadge.title = 'Tutti i modelli risiedono stabilmente in VRAM per la massima velocità di inferenza.';
+                        vramBadge.title = 'VRAM = memoria video della GPU. Tutti i modelli risiedono stabilmente in memoria video per la massima velocità di inferenza.';
                         vramBadge.style.color = '#a7f3d0';
                         vramBadge.style.borderColor = 'rgba(52, 211, 153, 0.4)';
                     }
@@ -2602,7 +3316,12 @@
                 }
                 return cfg;
             } catch (e) {
-                document.getElementById('resolution').value = '1536';
+                const resolutionSelect = document.getElementById('resolution');
+                if (resolutionSelect) {
+                    resolutionSelect.value = '1536';
+                    const qualityPreset = document.getElementById('quality-preset');
+                    if (qualityPreset) qualityPreset.value = '1536';
+                }
                 if (pill) pill.textContent = 'Non in linea';
                 return null;
             }
@@ -2611,6 +3330,7 @@
         function renderBakerStatusBadge(metaData, showDegradeToast = false) {
             const badge = document.getElementById('baker-status-badge');
             if (!badge) return;
+            const tierHelp = 'Tier = livello di qualità/fallback del baker.';
             if (!metaData) {
                 badge.style.display = 'none';
                 badge.textContent = '';
@@ -2620,7 +3340,7 @@
 
             if (!metaData.available) {
                 badge.textContent = 'Stato baker non disponibile';
-                badge.title = metaData.reason || 'Metadati di estrazione scaduti o non trovati';
+                badge.title = `${tierHelp} ${metaData.reason || 'Metadati di estrazione scaduti o non trovati'}`;
                 badge.style.background = 'rgba(30, 41, 59, 0.85)';
                 badge.style.borderColor = 'rgba(148, 163, 184, 0.45)';
                 badge.style.color = '#cbd5e1';
@@ -2635,7 +3355,7 @@
             if (tier === 'tier3_ovoxel_fallback') {
                 const msg = `Fallback Tier 3: normal/AO approssimate (${texUsed})`;
                 badge.textContent = msg;
-                badge.title = metaData.fallback_reason || msg;
+                badge.title = `${tierHelp} ${metaData.fallback_reason || msg}`;
                 badge.style.background = 'rgba(127, 29, 29, 0.35)';
                 badge.style.borderColor = 'rgba(248, 113, 113, 0.65)';
                 badge.style.color = '#fecaca';
@@ -2651,7 +3371,7 @@
                     msg = `Degrado Baker: Tier 2 (no-remesh, ${texUsed})`;
                 }
                 badge.textContent = msg;
-                badge.title = metaData.fallback_reason || msg;
+                badge.title = `${tierHelp} ${metaData.fallback_reason || msg}`;
                 badge.style.background = 'rgba(120, 53, 15, 0.38)';
                 badge.style.borderColor = 'rgba(251, 191, 36, 0.65)';
                 badge.style.color = '#fde68a';
@@ -2662,7 +3382,10 @@
             const warnTag = warnings.length > 0 ? ` · ${warnings.length} avvisi` : '';
             const retryTag = metaData.oom_retried ? ' (retry OK)' : '';
             badge.textContent = `Baker AAA ${texUsed} · Tier 1${retryTag}${warnTag}`;
-            badge.title = warnings.length > 0 ? warnings.join(' | ') : `Qualità PBR AAA ${texUsed} verificata (High→Low Normal + Cavity AO)`;
+            const qualityTitle = warnings.length > 0
+                ? warnings.join(' | ')
+                : `Qualità PBR AAA ${texUsed} verificata (High→Low Normal + Cavity AO)`;
+            badge.title = `${tierHelp} ${qualityTitle}`;
             if (warnings.length > 0) {
                 badge.style.background = 'rgba(120, 53, 15, 0.32)';
                 badge.style.borderColor = 'rgba(251, 191, 36, 0.55)';
@@ -2689,6 +3412,12 @@
                 }
                 const data = await resp.json();
                 renderBakerStatusBadge(data, showDegradeToast);
+                const alignment = data.sagittal_head_alignment;
+                if (showDegradeToast && alignment?.applied) {
+                    const before = (Number(alignment.head_offset_ratio) * 100).toFixed(1);
+                    const after = (Number(alignment.head_offset_y_after) / Number(alignment.height) * 100).toFixed(1);
+                    showToast(`Asse testa riallineato: offset sagittale ${before}% → ${after}% dell'altezza.`);
+                }
                 return data;
             } catch (e) {
                 const fallback = { available: false, reason: 'Errore lettura metadati baker' };
@@ -2710,6 +3439,7 @@
             extractedGlbPath = glbPath;
             rigExports = null;
             activeSkeletonGraph = null;
+            activeSkeletonValidation = null;
             activeSkeletonHistory = { undo: [], redo: [] };
             selectedBoneName = null;
             const viewer = resetModelViewer();
@@ -2730,6 +3460,7 @@
             try {
                 client = await Client.connect(window.location.origin);
                 setupUI();
+                loadMixamoClipCatalog();
                 loadSamples();
             } catch (err) {
                 console.error("Connection error:", err);
@@ -2738,6 +3469,42 @@
         }
 
         function setupUI() {
+            const qualityPreset = document.getElementById('quality-preset');
+            const resolutionSelect = document.getElementById('resolution');
+            if (qualityPreset && resolutionSelect) {
+                qualityPreset.value = resolutionSelect.value;
+                qualityPreset.addEventListener('change', () => {
+                    resolutionSelect.value = qualityPreset.value;
+                    resolutionSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                });
+                resolutionSelect.addEventListener('change', () => {
+                    qualityPreset.value = resolutionSelect.value;
+                });
+            }
+
+            const sourceTabImage = document.getElementById('source-tab-image');
+            const sourceTabText = document.getElementById('source-tab-text');
+            const activateSourceTab = (tab) => {
+                const isImage = tab === 'image';
+                document.getElementById('source-image-panel')?.classList.toggle('active', isImage);
+                document.getElementById('source-text-panel')?.classList.toggle('active', !isImage);
+                sourceTabImage?.classList.toggle('active', isImage);
+                sourceTabText?.classList.toggle('active', !isImage);
+                sourceTabImage?.setAttribute('aria-selected', String(isImage));
+                sourceTabText?.setAttribute('aria-selected', String(!isImage));
+                const generateBtn = document.getElementById('generate-btn');
+                if (generateBtn) generateBtn.style.display = currentStep === 1 && isImage ? 'flex' : 'none';
+            };
+            sourceTabImage?.addEventListener('click', () => activateSourceTab('image'));
+            sourceTabText?.addEventListener('click', () => activateSourceTab('text'));
+
+            const addExtraViewsBtn = document.getElementById('add-extra-views-btn');
+            if (addExtraViewsBtn) {
+                addExtraViewsBtn.onclick = () => {
+                    setExtraViewsExpanded(addExtraViewsBtn.getAttribute('aria-expanded') !== 'true');
+                };
+            }
+
             // File Handling for legacy dropZone & fileInput
             const dropZone = document.getElementById('drop-zone');
             const fileInput = document.getElementById('file-input');
@@ -2899,6 +3666,7 @@
                     }
                     if (window.lucide) lucide.createIcons();
                 }
+                syncMixamoClipControls();
             };
 
             const skelOptChk = document.getElementById('enable-skeleton-check');
@@ -2909,9 +3677,25 @@
                     window.syncExportOptionsUI();
                 };
             }
+            const volumeOverrideCheck = document.getElementById('allow-out-of-volume-export-check');
+            if (volumeOverrideCheck) {
+                volumeOverrideCheck.onchange = () => {
+                    if (!volumeOverrideCheck.checked) return;
+                    if (animOptChk?.checked) {
+                        animOptChk.checked = false;
+                        window.syncExportOptionsUI();
+                    }
+                    showToast("Override attivo: sarà esportata solo la posa base; il gate qualità resterà NON superato.");
+                };
+            }
             if (animOptChk) {
                 animOptChk.checked = false;
                 animOptChk.onchange = () => {
+                    const overrideCheck = document.getElementById('allow-out-of-volume-export-check');
+                    if (animOptChk.checked && overrideCheck?.checked) {
+                        overrideCheck.checked = false;
+                        showToast("Animazioni attivate: override volume disattivato. Correggi i marker prima di animare.");
+                    }
                     if (animOptChk.checked) {
                         const ap = document.getElementById('anim-preset');
                         const sap = document.getElementById('studio-anim-preset');
@@ -2984,6 +3768,22 @@
             if (rigTypeEl) {
                 rigTypeEl.onchange = () => window.syncRigModeUI(rigTypeEl.value);
             }
+            const skeletonTemplateEl = document.getElementById('skeleton-template-select');
+            if (skeletonTemplateEl) {
+                skeletonTemplateEl.addEventListener('change', () => {
+                    if (!rigTypeEl) return;
+                    const templateMode = {
+                        auto: 'auto',
+                        humanoid: 'humanoid',
+                        mechanical_prop: 'prop_mechanical',
+                        prop: 'prop',
+                    }[skeletonTemplateEl.value] || 'manual';
+                    if (rigTypeEl.value !== templateMode) {
+                        rigTypeEl.value = templateMode;
+                        rigTypeEl.dispatchEvent(new Event('change', { bubbles: true }));
+                    }
+                });
+            }
             if (sidebarRigModeEl) {
                 sidebarRigModeEl.onchange = () => window.syncRigModeUI(sidebarRigModeEl.value);
             }
@@ -2996,6 +3796,17 @@
                 animPresetEl.addEventListener('change', () => { studioPresetEl.value = animPresetEl.value; });
                 studioPresetEl.addEventListener('change', () => { animPresetEl.value = studioPresetEl.value; });
             }
+            const mixamoClipEl = document.getElementById('mixamo-clip-select');
+            if (mixamoClipEl) mixamoClipEl.addEventListener('change', syncMixamoClipControls);
+            [animPresetEl, studioPresetEl].forEach((preset) => {
+                if (!preset) return;
+                preset.addEventListener('change', () => {
+                    if (preset.value !== 'custom' && mixamoClipEl?.value) {
+                        mixamoClipEl.value = '';
+                        syncMixamoClipControls();
+                    }
+                });
+            });
 
             // 2-Mode Switcher & Skeleton Editor Controls
             const modeTabGen = document.getElementById('mode-tab-generate');
@@ -3020,11 +3831,51 @@
                 const tpl = document.getElementById('skeleton-template-select')?.value || 'auto';
                 proposeSkeleton(tpl);
             };
+            const guidedMarkersBtn = document.getElementById('guided-markers-btn');
+            if (guidedMarkersBtn) guidedMarkersBtn.onclick = async () => {
+                if (guidedMarkerMode) {
+                    if (!(await guidedMarkerEditPromise)) return;
+                    if (!(await applySkeletonEdit('validate', { validate_sdf: true }))) return;
+                    const validation = activeSkeletonValidation;
+                    guidedMarkerMode = false;
+                    updateGuidedMarkerControls();
+                    renderSkeletonOverlay();
+                    if (validation?.volume_valid === false) {
+                        showToast(
+                            `Marker salvati senza modificarli; gate volume fallito ` +
+                            `(${validation.outside_volume_joints?.length || 0} estremità, ` +
+                            `${validation.outside_volume_segments?.length || 0} segmenti). ` +
+                            `Correggi i marker, oppure attiva Esporta fuori volume (OVERRIDE) ` +
+                            `per la sola posa base; il gate resta fallito e le animazioni non sono consentite.`
+                        );
+                    } else if (validation?.volume_valid === true) {
+                        showToast('Marker confermati: volume verificato, coordinate mantenute in joints_graph. Il rig non è stato avviato.');
+                    } else {
+                        showToast('Marker salvati in joints_graph, ma il volume non è stato verificato; export riggato non autorizzato.');
+                    }
+                    return;
+                }
+                if (!hasCompleteGuidedHumanoidMarkers()) {
+                    showToast('I marker guidati richiedono un template umanoide completo.');
+                    return;
+                }
+                guidedMarkerMode = true;
+                const overlayChk = document.getElementById('skel-overlay-toggle-check');
+                if (overlayChk) overlayChk.checked = true;
+                updateGuidedMarkerControls();
+                setViewerCameraPreset('front');
+                renderSkeletonOverlay();
+                showToast('Trascina i marker colorati sul modello; la vista frontale modifica X e Z.');
+            };
             const skelOverlayChk = document.getElementById('skel-overlay-toggle-check');
             if (skelOverlayChk) skelOverlayChk.onchange = () => renderSkeletonOverlay();
 
             const selBoneEl = document.getElementById('skel-selected-bone');
-            if (selBoneEl) selBoneEl.onchange = () => { selectedBoneName = selBoneEl.value; renderSkeletonOverlay(); };
+            if (selBoneEl) selBoneEl.onchange = () => {
+                selectedBoneName = selBoneEl.value;
+                selectedJointTarget = 'head';
+                renderSkeletonOverlay();
+            };
 
             const addChildBtn = document.getElementById('skel-add-child-btn');
             if (addChildBtn) addChildBtn.onclick = () => {
@@ -3172,6 +4023,7 @@
                     extractedGlbPath = null;
                     rigExports = null;
                     activeSkeletonGraph = null;
+                    activeSkeletonValidation = null;
                     activeSkeletonHistory = { undo: [], redo: [] };
                     selectedBoneName = null;
                     const expActions = document.getElementById('rig-export-actions');
@@ -3192,6 +4044,10 @@
                         badgeEl.className = 'skel-badge';
                         badgeEl.textContent = 'Scheletro non caricato';
                     }
+                    const volumeOverrideControl = document.getElementById('volume-override-control');
+                    const volumeOverrideCheck = document.getElementById('allow-out-of-volume-export-check');
+                    if (volumeOverrideControl) volumeOverrideControl.style.display = 'none';
+                    if (volumeOverrideCheck) volumeOverrideCheck.checked = false;
                     const bannerEl = document.getElementById('skel-fallback-banner');
                     if (bannerEl) {
                         bannerEl.style.display = 'none';
@@ -3225,6 +4081,7 @@
                 extractedGlbPath = null;
                 rigExports = null;
                 activeSkeletonGraph = null;
+                activeSkeletonValidation = null;
                 activeSkeletonHistory = { undo: [], redo: [] };
                 selectedBoneName = null;
                 studioEditorOpen = false;
@@ -3242,6 +4099,12 @@
                 if (bannerEl) { bannerEl.style.display = 'none'; bannerEl.textContent = ''; }
                 const badgeEl = document.getElementById('skel-validation-badge');
                 if (badgeEl) { badgeEl.className = 'skel-badge'; badgeEl.textContent = 'Scheletro non caricato'; }
+                const volumeOverrideControl = document.getElementById('volume-override-control');
+                const volumeOverrideCheck = document.getElementById('allow-out-of-volume-export-check');
+                if (volumeOverrideControl) volumeOverrideControl.style.display = 'none';
+                if (volumeOverrideCheck) volumeOverrideCheck.checked = false;
+                const symmetryCheck = document.getElementById('skel-symmetry-check');
+                if (symmetryCheck) symmetryCheck.checked = false;
                 const hudEl = document.getElementById('skeleton-editor-hud');
                 const barEl = document.getElementById('skeleton-structural-toolbar');
                 if (hudEl) hudEl.style.display = 'none';
@@ -3273,9 +4136,14 @@
             };
 
             // Step navigation click
-            document.getElementById('step-1').onclick = () => setStep(1);
-            document.getElementById('step-2').onclick = () => { if (generationResult) setStep(2); };
-            document.getElementById('step-3').onclick = () => { if (document.getElementById('main-3d-viewer').src) setStep(3); };
+            document.getElementById('step-1').onclick = () => enterGeneratorMode();
+            document.getElementById('step-2').onclick = () => {
+                if (generationResult) {
+                    enterGeneratorMode();
+                    setStep(2);
+                }
+            };
+            document.getElementById('step-3').onclick = () => enterSkeletonStudioMode(true);
 
             // Slider
             document.getElementById('angle-slider').oninput = (e) => {
@@ -3359,17 +4227,70 @@
 
         let activeSkeletonGraph = null;
         window.getActiveSkeletonGraph = () => activeSkeletonGraph;
+        window.getActiveSkeletonGlbPath = () => getViewerMeshGlbPath() || extractedGlbPath;
+        let activeSkeletonValidation = null;
+        window.getActiveSkeletonValidation = () => activeSkeletonValidation;
         let activeSkeletonHistory = { undo: [], redo: [] };
         let selectedBoneName = null;
+        let selectedJointTarget = 'head';
         let studioEditorOpen = false;
         let draggingBoneJoint = null;
+        let guidedMarkerMode = false;
+        let guidedMarkerEditPending = false;
+        let guidedMarkerEditPromise = Promise.resolve(true);
+        window.isGuidedMarkerEditPending = () => guidedMarkerEditPending;
         let proposeSeq = 0;
+        const GUIDED_HUMANOID_MARKERS = [
+            { label: 'Mento / collo', boneName: 'Head', target: 'head', group: 'mento', color: '#34d399' },
+            { label: 'Polso SX', boneName: 'LeftHand', target: 'head', group: 'polsi', color: '#38bdf8' },
+            { label: 'Polso DX', boneName: 'RightHand', target: 'head', group: 'polsi', color: '#38bdf8' },
+            { label: 'Gomito SX', boneName: 'LeftLowerArm', target: 'head', group: 'gomiti', color: '#fbbf24' },
+            { label: 'Gomito DX', boneName: 'RightLowerArm', target: 'head', group: 'gomiti', color: '#fbbf24' },
+            { label: 'Ginocchio SX', boneName: 'LeftLowerLeg', target: 'head', group: 'ginocchia', color: '#fb923c' },
+            { label: 'Ginocchio DX', boneName: 'RightLowerLeg', target: 'head', group: 'ginocchia', color: '#fb923c' },
+            { label: 'Pelvi', boneName: 'Hips', target: 'head', group: 'pelvi', color: '#f87171' },
+            { label: 'Caviglia SX', boneName: 'LeftFoot', target: 'head', group: 'caviglie', color: '#a78bfa' },
+            { label: 'Caviglia DX', boneName: 'RightFoot', target: 'head', group: 'caviglie', color: '#a78bfa' },
+            { label: 'Avampiede SX', boneName: 'LeftFoot', target: 'tail', group: 'avampiedi', color: '#f472b6' },
+            { label: 'Avampiede DX', boneName: 'RightFoot', target: 'tail', group: 'avampiedi', color: '#f472b6' },
+            { label: 'Punta piede SX', boneName: 'LeftToes', target: 'tail', group: 'punte_piedi', color: '#facc15', requiresToes: true },
+            { label: 'Punta piede DX', boneName: 'RightToes', target: 'tail', group: 'punte_piedi', color: '#facc15', requiresToes: true },
+        ];
+
+        function hasCompleteGuidedHumanoidMarkers() {
+            const names = new Set((activeSkeletonGraph?.bones || []).map(b => b.name));
+            const baseMarkers = GUIDED_HUMANOID_MARKERS.filter(marker => !marker.requiresToes);
+            const hasLeftToes = names.has('LeftToes');
+            const hasRightToes = names.has('RightToes');
+            return activeSkeletonGraph?.rig_type === 'humanoid'
+                && baseMarkers.every(marker => names.has(marker.boneName))
+                && hasLeftToes === hasRightToes;
+        }
+
+        function updateGuidedMarkerControls() {
+            const button = document.getElementById('guided-markers-btn');
+            const help = document.getElementById('guided-markers-help');
+            if (button) {
+                button.disabled = !guidedMarkerMode && !hasCompleteGuidedHumanoidMarkers();
+                button.textContent = guidedMarkerMode ? 'Conferma Marker' : 'Marker guidati';
+                button.style.borderColor = guidedMarkerMode
+                    ? 'rgba(52,211,153,0.65)' : 'rgba(251,191,36,0.55)';
+                button.style.color = guidedMarkerMode ? '#34d399' : '#fbbf24';
+            }
+            if (help) {
+                help.style.display = guidedMarkerMode ? 'inline' : 'none';
+            }
+        }
 
         function invalidateActiveSkeletonGraph(reasonText = '') {
             const hadGraph = Boolean(activeSkeletonGraph);
             activeSkeletonGraph = null;
+            activeSkeletonValidation = null;
             activeSkeletonHistory = { undo: [], redo: [] };
             selectedBoneName = null;
+            selectedJointTarget = 'head';
+            guidedMarkerMode = false;
+            updateGuidedMarkerControls();
             const skelSvg = document.getElementById('skeleton-canvas-overlay');
             if (skelSvg) skelSvg.innerHTML = '';
             const badgeEl = document.getElementById('skel-validation-badge');
@@ -3377,6 +4298,10 @@
                 badgeEl.className = 'skel-badge';
                 badgeEl.textContent = 'Scheletro non caricato';
             }
+            const volumeOverrideControl = document.getElementById('volume-override-control');
+            const volumeOverrideCheck = document.getElementById('allow-out-of-volume-export-check');
+            if (volumeOverrideControl) volumeOverrideControl.style.display = 'none';
+            if (volumeOverrideCheck) volumeOverrideCheck.checked = false;
             const bannerEl = document.getElementById('skel-fallback-banner');
             if (bannerEl) {
                 bannerEl.style.display = 'none';
@@ -3422,12 +4347,14 @@
 
             const isNormalizedYNeg = Boolean(rigExports?.animated_glb_url) || (activeSkeletonGraph?.facing_axis === '-Y');
             const frontTheta = isNormalizedYNeg ? 0 : -180;
+            const radius = getViewerCameraRadius(mv);
+            const radiusToken = radius ? `${radius}m` : 'auto';
             const map = {
-                front: `${frontTheta}deg 90deg auto`,
-                back: `${frontTheta + 180}deg 90deg auto`,
-                left: `${frontTheta + 90}deg 90deg auto`,
-                right: `${frontTheta - 90}deg 90deg auto`,
-                top: `${frontTheta}deg 5deg auto`,
+                front: `${frontTheta}deg 90deg ${radiusToken}`,
+                back: `${frontTheta + 180}deg 90deg ${radiusToken}`,
+                left: `${frontTheta + 90}deg 90deg ${radiusToken}`,
+                right: `${frontTheta - 90}deg 90deg ${radiusToken}`,
+                top: `${frontTheta}deg 5deg ${radiusToken}`,
             };
             const orbit = map[preset];
             if (orbit) {
@@ -3440,8 +4367,29 @@
             }
         }
 
+        function getViewerCameraRadius(mv) {
+            const radius = mv?.getCameraOrbit?.()?.radius;
+            return Number.isFinite(radius) && radius > 0 ? radius : null;
+        }
+
+        function zoomOutModelViewer(mv, margin = 1.2) {
+            const radius = getViewerCameraRadius(mv);
+            if (!radius) return false;
+            const orbit = mv.getCameraOrbit();
+            const zoomedOutOrbit = `${orbit.theta}rad ${orbit.phi}rad ${(radius * margin).toFixed(3)}m`;
+            mv.cameraOrbit = zoomedOutOrbit;
+            mv.setAttribute('camera-orbit', zoomedOutOrbit);
+            if (typeof mv.jumpCameraToGoal === 'function') {
+                mv.jumpCameraToGoal();
+            }
+            return true;
+        }
+
         function enterGeneratorMode() {
             studioEditorOpen = false;
+            document.body.classList.remove('studio-mode');
+            const guidance = document.getElementById('skeleton-result-guidance');
+            if (guidance) guidance.style.display = 'none';
             setTopModeTab('generate');
             const hud = document.getElementById('skeleton-editor-hud');
             const bar = document.getElementById('skeleton-structural-toolbar');
@@ -3469,22 +4417,6 @@
         }
         window._pauseViewerToRestPose = _pauseViewerToRestPose;
 
-        function _flipLRNameFor180(name) {
-            if (!name || typeof name !== 'string') return name;
-            const swaps = [
-                ['FrontLeft', 'FrontRight'], ['FrontRight', 'FrontLeft'],
-                ['BackLeft', 'BackRight'], ['BackRight', 'BackLeft'],
-                ['Left', 'Right'], ['Right', 'Left'],
-                ['_L_', '_R_'], ['_R_', '_L_'],
-            ];
-            for (const [src, dst] of swaps) {
-                if (name.includes(src)) return name.replace(src, dst);
-            }
-            if (name.endsWith('_L')) return name.slice(0, -2) + '_R';
-            if (name.endsWith('_R')) return name.slice(0, -2) + '_L';
-            return name;
-        }
-
         function applyTransformMetaToSkeletonGraph(graph, tmeta) {
             if (!graph || !Array.isArray(graph.bones) || !tmeta) return graph;
             if (graph.coordinate_space === 'blender_normalized') return graph;
@@ -3493,26 +4425,46 @@
             const minZ = Number(tmeta.min_z ?? 0.0);
             const sc = Number(tmeta.scale ?? 1.0);
             const flip180 = Boolean(tmeta.facing_flipped_180);
-            const xformPt = (pt) => {
-                let vx = (Number(pt[0]) - cx) * sc;
-                let vy = (Number(pt[1]) - cy) * sc;
-                const vz = (Number(pt[2]) - minZ) * sc;
-                if (flip180) {
-                    vx = -vx;
-                    vy = -vy;
+            let meshMatrix = null;
+            if (tmeta.mesh_matrix != null) {
+                if (!Array.isArray(tmeta.mesh_matrix) || tmeta.mesh_matrix.length !== 4
+                    || tmeta.mesh_matrix.some(row => !Array.isArray(row) || row.length !== 4
+                        || row.some(value => typeof value !== 'number' || !Number.isFinite(value)))) {
+                    throw new Error('Matrice mesh_matrix non valida nei metadati di trasformazione.');
                 }
-                return [Number(vx.toFixed(6)), Number(vy.toFixed(6)), Number(vz.toFixed(6))];
+                meshMatrix = tmeta.mesh_matrix;
+            }
+            const xformPt = (pt) => {
+                const xyz = pt.slice(0, 3).map(Number);
+                if (xyz.some(value => !Number.isFinite(value))) {
+                    throw new Error('Coordinata del giunto non valida nel joints_graph.');
+                }
+                let transformed;
+                if (meshMatrix) {
+                    const point = [...xyz, 1];
+                    transformed = meshMatrix.map(row => row.reduce(
+                        (sum, value, index) => sum + value * point[index], 0
+                    ));
+                    const w = transformed[3];
+                    if (transformed.some(value => !Number.isFinite(value)) || Math.abs(w) < 1e-12) {
+                        throw new Error('La matrice mesh_matrix ha prodotto una coordinata omogenea non valida.');
+                    }
+                    transformed = transformed.slice(0, 3).map(value => value / w);
+                } else {
+                    let vx = (xyz[0] - cx) * sc;
+                    let vy = (xyz[1] - cy) * sc;
+                    const vz = (xyz[2] - minZ) * sc;
+                    if (flip180) {
+                        vx = -vx;
+                        vy = -vy;
+                    }
+                    transformed = [vx, vy, vz];
+                }
+                return transformed.map(value => Number(value.toFixed(6)));
             };
             graph.bones.forEach((b) => {
                 if (Array.isArray(b.head) && b.head.length >= 3) b.head = xformPt(b.head);
                 if (Array.isArray(b.tail) && b.tail.length >= 3) b.tail = xformPt(b.tail);
-                if (flip180) {
-                    b.name = _flipLRNameFor180(b.name);
-                    if (b.parent) b.parent = _flipLRNameFor180(b.parent);
-                    if (b.side === 'left') b.side = 'right';
-                    else if (b.side === 'right') b.side = 'left';
-                    b.id = `bone_${String(b.name || '').toLowerCase()}`;
-                }
             });
             graph.coordinate_space = 'blender_normalized';
             graph.facing_axis = '-Y';
@@ -3532,6 +4484,7 @@
 
         function enterSkeletonStudioMode(autoProposeIfReady = true) {
             studioEditorOpen = true;
+            document.body.classList.add('studio-mode');
             setTopModeTab('studio');
             setStep(3);
             const skelChk = document.getElementById('enable-skeleton-check');
@@ -3553,6 +4506,8 @@
             if (hud) hud.style.display = 'flex';
             if (bar) bar.style.display = 'flex';
             if (rigCtrl) rigCtrl.style.display = 'block';
+            const guidance = document.getElementById('skeleton-result-guidance');
+            if (guidance) guidance.style.display = activeSkeletonGraph ? 'block' : 'none';
             if (autoProposeIfReady && (getViewerMeshGlbPath() || extractedGlbPath) && !activeSkeletonGraph) {
                 const tpl = document.getElementById('skeleton-template-select')?.value || 'auto';
                 proposeSkeleton(tpl);
@@ -3563,7 +4518,12 @@
 
         window.syncAnimationOptionsForRig = (modeOrRigType) => {
             const resolvedGeneric = (modeOrRigType === 'manual' || modeOrRigType === 'generic' || modeOrRigType === 'prop_mechanical') || (activeSkeletonGraph && activeSkeletonGraph.rig_type === 'generic');
-            const humanoidOnly = new Set(['crouch', 'combat', 'wave', 'spin']);
+            const templateType = activeSkeletonGraph?.template_type || document.getElementById('skeleton-template-select')?.value || '';
+            const gaitControls = document.getElementById('studio-leg-gait-controls');
+            if (gaitControls) {
+                gaitControls.style.display = ['quadruped', 'spider_6', 'spider_8'].includes(templateType) ? 'block' : 'none';
+            }
+            const humanoidOnly = new Set(['crouch', 'combat', 'wave', 'spin', 'custom']);
             ['anim-preset', 'studio-anim-preset'].forEach((selId) => {
                 const sel = document.getElementById(selId);
                 if (!sel) return;
@@ -3580,14 +4540,42 @@
             if (badge) {
                 badge.textContent = resolvedGeneric ? 'GENERICO MORFOLOGICO' : 'MOCAP BVH + RICALCOLO';
             }
+            syncMixamoClipControls();
         };
+
+        function setUiMode(mode) {
+            const simple = mode !== 'advanced';
+            document.body.classList.toggle('ui-simple', simple);
+            document.body.classList.toggle('ui-advanced', !simple);
+            const simpleBtn = document.getElementById('ui-simple-btn');
+            const advancedBtn = document.getElementById('ui-advanced-btn');
+            if (simpleBtn) simpleBtn.classList.toggle('active', simple);
+            if (advancedBtn) advancedBtn.classList.toggle('active', !simple);
+            try { localStorage.setItem('falco-ui-mode', simple ? 'simple' : 'advanced'); } catch {}
+        }
+
+        const savedUiMode = (() => {
+            try { return localStorage.getItem('falco-ui-mode') || 'simple'; } catch { return 'simple'; }
+        })();
+        setUiMode(savedUiMode);
+
+        const uiSimpleBtn = document.getElementById('ui-simple-btn');
+        const uiAdvancedBtn = document.getElementById('ui-advanced-btn');
+        if (uiSimpleBtn) uiSimpleBtn.onclick = () => setUiMode('simple');
+        if (uiAdvancedBtn) uiAdvancedBtn.onclick = () => setUiMode('advanced');
 
         function setStep(num) {
             currentStep = num;
+            document.body.classList.toggle('studio-mode', num === 3 && studioEditorOpen);
             document.querySelectorAll('.step-item').forEach((item, i) => {
                 item.className = 'step-item';
                 if (i + 1 < num) item.classList.add('completed');
-                if (i + 1 === num) item.classList.add('active');
+                if (i + 1 === num) {
+                    item.classList.add('active');
+                    item.setAttribute('aria-current', 'step');
+                } else {
+                    item.removeAttribute('aria-current');
+                }
             });
             document.querySelectorAll('.panel').forEach((p, i) => {
                 p.classList.toggle('active', i + 1 === num);
@@ -3596,11 +4584,81 @@
             if (num !== 3) setTopModeTab('generate');
 
             // Toggle side controls based on step
-            document.getElementById('render-controls').style.display = (num >= 2) ? 'block' : 'none';
+            const sourceContext = document.getElementById('source-context-controls');
+            const baseContext = document.getElementById('base-context-controls');
+            const advancedContext = document.getElementById('advanced-controls-section');
+            if (sourceContext) sourceContext.style.display = (num === 1) ? 'block' : 'none';
+            if (baseContext) baseContext.style.display = (num === 1) ? 'block' : 'none';
+            if (advancedContext) advancedContext.style.display = (num === 1) ? 'block' : 'none';
+            const actionStack = document.getElementById('step-action-stack');
+            if (actionStack) actionStack.style.display = (num <= 2) ? 'flex' : 'none';
+            const imageSourceActive = document.getElementById('source-image-panel')?.classList.contains('active') !== false;
+            document.getElementById('generate-btn').style.display = (num === 1 && imageSourceActive) ? 'flex' : 'none';
+            document.getElementById('render-controls').style.display = (num === 2) ? 'block' : 'none';
             document.getElementById('extract-btn').style.display = (num === 2) ? 'flex' : 'none';
             document.getElementById('download-btn').style.display = (num === 3) ? 'flex' : 'none';
             document.getElementById('rig-controls').style.display = (num === 3 && (extractedGlbPath || studioEditorOpen)) ? 'block' : 'none';
+            const rigBtn = document.getElementById('rig-btn');
+            if (rigBtn) {
+                const hasModel = Boolean(extractedGlbPath);
+                rigBtn.disabled = num === 3 && !hasModel;
+                rigBtn.title = hasModel
+                    ? 'Applica le opzioni selezionate ed esporta in exports/<nome>.'
+                    : 'Carica un file .GLB o estrai prima la mesh per poter applicare il rig ed esportare.';
+            }
+            const previewStep = document.getElementById('step-2');
+            if (previewStep) {
+                const hasPreview = Boolean(generationResult);
+                previewStep.setAttribute('aria-disabled', String(!hasPreview));
+                previewStep.title = hasPreview
+                    ? 'Apri l’anteprima del modello generato.'
+                    : 'Completa prima la generazione 3D per aprire l’anteprima.';
+            }
         }
+
+        const stepNavigation = [
+            { id: 'step-1', activate: () => enterGeneratorMode() },
+            {
+                id: 'step-2',
+                activate: () => {
+                    if (!generationResult) {
+                        showToast('Completa prima la generazione per aprire l’anteprima.');
+                        return;
+                    }
+                    setStep(2);
+                }
+            },
+            { id: 'step-3', activate: () => enterSkeletonStudioMode(false) },
+        ];
+        stepNavigation.forEach(({ id, activate }) => {
+            const step = document.getElementById(id);
+            if (!step) return;
+            step.addEventListener('click', activate);
+            step.addEventListener('keydown', (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    activate();
+                }
+            });
+        });
+
+        document.querySelectorAll('.header-dropdown').forEach((menu) => {
+            menu.addEventListener('toggle', () => {
+                if (menu.open) {
+                    document.querySelectorAll('.header-dropdown').forEach((other) => {
+                        if (other !== menu) other.open = false;
+                    });
+                }
+            });
+            menu.addEventListener('click', (event) => {
+                if (event.target.closest('button')) menu.open = false;
+            });
+        });
+        document.addEventListener('click', (event) => {
+            if (!event.target.closest('.header-dropdown')) {
+                document.querySelectorAll('.header-dropdown[open]').forEach((menu) => { menu.open = false; });
+            }
+        });
 
         async function startGeneration() {
             if (!currentFile && !multiViews.front) return;
@@ -3879,6 +4937,7 @@
                 if (studioEditorOpen) {
                     _pauseViewerToRestPose(mv);
                 }
+                zoomOutModelViewer(mv);
                 setTimeout(renderSkeletonOverlay, 80);
             });
             mv.addEventListener('click', (ev) => handleViewerSurfaceClick(mv, ev));
@@ -3981,7 +5040,10 @@
             const undoBtn = document.getElementById('skel-undo-btn');
             const redoBtn = document.getElementById('skel-redo-btn');
             const banner = document.getElementById('skel-fallback-banner');
+            const volumeOverrideControl = document.getElementById('volume-override-control');
+            const volumeOverrideCheck = document.getElementById('allow-out-of-volume-export-check');
 
+            activeSkeletonValidation = validation || null;
             if (activeSkeletonGraph && Array.isArray(activeSkeletonGraph.bones)) {
                 const names = activeSkeletonGraph.bones.map(b => b.name);
                 if (!selectedBoneName || !names.includes(selectedBoneName)) {
@@ -3998,11 +5060,26 @@
                     const rigLbl = rigRaw === 'humanoid' ? 'UMANOIDE' : (rigRaw === 'prop' ? 'OGGETTO' : 'GENERICO');
                     const isValid = validation ? validation.valid !== false : true;
                     const outsideCnt = validation?.outside_volume_joints?.length || 0;
-                    badge.className = 'skel-badge' + (!isValid ? ' error' : (outsideCnt > 0 || rigRaw === 'generic' ? ' warning' : ''));
-                    badge.textContent = `${names.length} ossa | ${rigLbl}${outsideCnt > 0 ? ` | ${outsideCnt} fuori SDF` : (isValid ? ' | OK' : ' | ERRORE')}`;
+                    const segmentCnt = validation?.outside_volume_segments?.length || 0;
+                    const volumeFailed = validation?.volume_valid === false;
+                    const volumeUnknown = validation?.volume_valid == null;
+                    badge.className = 'skel-badge' + (
+                        !isValid || volumeFailed ? ' error' :
+                            (outsideCnt > 0 || segmentCnt > 0 || volumeUnknown || rigRaw === 'generic' ? ' warning' : '')
+                    );
+                    const volumeStatus = volumeFailed
+                        ? ` | VOLUME FAIL: ${outsideCnt} estremità, ${segmentCnt} segmenti`
+                        : (validation?.volume_valid === true
+                            ? ' | volume OK'
+                            : (volumeUnknown ? ' | volume non verificato' : ''));
+                    badge.textContent = `${names.length} ossa | ${rigLbl}${volumeStatus}${!isValid ? ' | ERRORE GRAFO' : ''}`;
                 }
                 window.syncAnimationOptionsForRig(activeSkeletonGraph.rig_type);
             }
+            const canOverrideVolume = activeSkeletonGraph?.rig_type === 'humanoid'
+                && validation?.volume_valid === false;
+            if (volumeOverrideControl) volumeOverrideControl.style.display = canOverrideVolume ? 'flex' : 'none';
+            if (!canOverrideVolume && volumeOverrideCheck) volumeOverrideCheck.checked = false;
             if (undoBtn) undoBtn.disabled = !(activeSkeletonHistory.undo && activeSkeletonHistory.undo.length > 0);
             if (redoBtn) redoBtn.disabled = !(activeSkeletonHistory.redo && activeSkeletonHistory.redo.length > 0);
 
@@ -4016,6 +5093,7 @@
                     banner.textContent = '';
                 }
             }
+            updateGuidedMarkerControls();
             renderSkeletonOverlay();
         }
 
@@ -4032,14 +5110,21 @@
 
             const svgNs = "http://www.w3.org/2000/svg";
             const sideColor = { left: "#38bdf8", right: "#f472b6", center: "#10b981" };
-
             activeSkeletonGraph.bones.forEach((b) => {
-                const p0 = _projectZupToScreen(b.head, ctx);
-                const p1 = _projectZupToScreen(b.tail, ctx);
+                const dragPreview = draggingBoneJoint?.boneName === b.name && draggingBoneJoint.lastZPt
+                    ? draggingBoneJoint : null;
+                const head = dragPreview?.target !== 'tail' ? (dragPreview?.lastZPt || b.head) : b.head;
+                const tail = dragPreview?.target === 'tail' ? dragPreview.lastZPt : b.tail;
+                const p0 = _projectZupToScreen(head, ctx);
+                const p1 = _projectZupToScreen(tail, ctx);
                 if (!p0 || !p1) return;
 
+                const markerInfos = guidedMarkerMode
+                    ? GUIDED_HUMANOID_MARKERS.filter(marker => marker.boneName === b.name)
+                    : [];
+                const marker = markerInfos[0] || null;
                 const isSel = b.name === selectedBoneName;
-                const col = isSel ? "#fbbf24" : (sideColor[b.side] || "#10b981");
+                const col = marker?.color || (isSel ? "#fbbf24" : (sideColor[b.side] || "#10b981"));
 
                 const line = document.createElementNS(svgNs, "line");
                 line.setAttribute("x1", p0.sx.toFixed(1));
@@ -4047,56 +5132,73 @@
                 line.setAttribute("x2", p1.sx.toFixed(1));
                 line.setAttribute("y2", p1.sy.toFixed(1));
                 line.setAttribute("stroke", col);
-                line.setAttribute("stroke-width", isSel ? "3.5" : "2.2");
-                line.setAttribute("stroke-opacity", "0.9");
+                line.setAttribute("stroke-width", marker && guidedMarkerMode ? "2.8" : (isSel ? "3.5" : "2.2"));
+                line.setAttribute("stroke-opacity", guidedMarkerMode ? (marker ? "0.9" : "0.24") : "0.9");
                 line.setAttribute("stroke-linecap", "round");
                 svg.appendChild(line);
 
-                const dot = document.createElementNS(svgNs, "circle");
-                dot.setAttribute("cx", p0.sx.toFixed(1));
-                dot.setAttribute("cy", p0.sy.toFixed(1));
-                dot.setAttribute("r", isSel ? "6.5" : "4.5");
-                dot.setAttribute("fill", col);
-                dot.setAttribute("stroke", "#0f172a");
-                dot.setAttribute("stroke-width", "1.5");
-                dot.setAttribute("class", "skel-joint-dot");
-                dot.setAttribute("data-bone", b.name);
+                const addJointDot = (point, target, dotColor, markerInfo = null) => {
+                    const dot = document.createElementNS(svgNs, "circle");
+                    dot.setAttribute("cx", point.sx.toFixed(1));
+                    dot.setAttribute("cy", point.sy.toFixed(1));
+                    dot.setAttribute("r", markerInfo ? (isSel && selectedJointTarget === target ? "8" : "6.5") : (isSel ? "6.5" : "4.5"));
+                    dot.setAttribute("fill", dotColor);
+                    dot.setAttribute("stroke", "#0f172a");
+                    dot.setAttribute("stroke-width", markerInfo ? "2" : "1.5");
+                    dot.setAttribute("class", "skel-joint-dot");
+                    dot.setAttribute("data-bone", b.name);
+                    dot.setAttribute("data-target", target);
+                    if (markerInfo) {
+                        dot.setAttribute("data-marker", markerInfo.group);
+                        dot.setAttribute("aria-label", markerInfo.label);
+                        const title = document.createElementNS(svgNs, "title");
+                        title.textContent = markerInfo.label;
+                        dot.appendChild(title);
+                    }
 
-                dot.addEventListener('pointerdown', (ev) => {
-                    ev.stopPropagation();
-                    ev.preventDefault();
-                    selectedBoneName = b.name;
-                    const sel = document.getElementById('skel-selected-bone');
-                    if (sel) sel.value = b.name;
-                    draggingBoneJoint = { boneName: b.name, zCam: p0.zCam };
-                    const autoChk = document.getElementById('skel-autorotate-check');
-                    if (autoChk) autoChk.checked = false;
-                    syncViewerAutoRotate(mv);
-                    mv.removeAttribute('camera-controls');
-                    renderSkeletonOverlay();
-                });
-                svg.appendChild(dot);
-
-                if (isSel) {
-                    const tailDot = document.createElementNS(svgNs, "circle");
-                    tailDot.setAttribute("cx", p1.sx.toFixed(1));
-                    tailDot.setAttribute("cy", p1.sy.toFixed(1));
-                    tailDot.setAttribute("r", "4.5");
-                    tailDot.setAttribute("fill", "#fde68a");
-                    tailDot.setAttribute("stroke", "#0f172a");
-                    tailDot.setAttribute("stroke-width", "1.5");
-                    tailDot.setAttribute("class", "skel-joint-dot");
-                    tailDot.addEventListener('pointerdown', (ev) => {
+                    dot.addEventListener('pointerdown', (ev) => {
                         ev.stopPropagation();
                         ev.preventDefault();
-                        draggingBoneJoint = { boneName: b.name, target: 'tail', zCam: p1.zCam };
+                        if (guidedMarkerEditPending) return;
+                        selectedBoneName = b.name;
+                        selectedJointTarget = target;
+                        const sel = document.getElementById('skel-selected-bone');
+                        if (sel) sel.value = b.name;
+                        draggingBoneJoint = {
+                            boneName: b.name,
+                            target,
+                            zCam: point.zCam,
+                            marker: Boolean(markerInfo),
+                        };
                         const autoChk = document.getElementById('skel-autorotate-check');
                         if (autoChk) autoChk.checked = false;
                         syncViewerAutoRotate(mv);
                         mv.removeAttribute('camera-controls');
+                        renderSkeletonOverlay();
                     });
-                    svg.appendChild(tailDot);
+                    svg.appendChild(dot);
+
+                    if (markerInfo) {
+                        const label = document.createElementNS(svgNs, "text");
+                        label.setAttribute("x", (point.sx + 9).toFixed(1));
+                        label.setAttribute("y", (point.sy - 8).toFixed(1));
+                        label.setAttribute("fill", dotColor);
+                        label.setAttribute("class", "skel-marker-label");
+                        label.textContent = markerInfo.label;
+                        svg.appendChild(label);
+                    }
+                };
+
+                if (guidedMarkerMode) {
+                    markerInfos.forEach(markerInfo => {
+                        const point = markerInfo.target === 'tail' ? p1 : p0;
+                        addJointDot(point, markerInfo.target, markerInfo.color, markerInfo);
+                    });
+                    return;
                 }
+
+                addJointDot(p0, 'head', col);
+                if (isSel) addJointDot(p1, 'tail', "#fde68a");
             });
         }
 
@@ -4116,13 +5218,8 @@
                 ctx.C[2] + ctx.F[2] * zCam + ctx.R[2] * xCam + ctx.U[2] * yCam,
             ];
             const zPt = _gltfToZup(gPt);
-            const boneObj = activeSkeletonGraph.bones.find(b => b.name === draggingBoneJoint.boneName);
-            if (boneObj) {
-                const tKey = draggingBoneJoint.target === 'tail' ? 'tail' : 'head';
-                boneObj[tKey] = zPt;
-                draggingBoneJoint.lastZPt = zPt;
-                renderSkeletonOverlay();
-            }
+            draggingBoneJoint.lastZPt = zPt;
+            renderSkeletonOverlay();
         });
 
         function _finishJointDrag(commitEdit = true) {
@@ -4135,14 +5232,18 @@
             const info = draggingBoneJoint;
             draggingBoneJoint = null;
             if (commitEdit && info.lastZPt) {
-                const sym = Boolean(document.getElementById('skel-symmetry-check')?.checked);
-                applySkeletonEdit('move_joint', {
+                const editPromise = applySkeletonEdit('move_joint', {
                     bone_name: info.boneName,
                     new_pos: info.lastZPt,
                     target: info.target || 'head',
-                    symmetry: sym,
-                    clamp_to_mesh: false,
+                    clamp_to_mesh: Boolean(info.marker),
                 });
+                if (info.marker) {
+                    guidedMarkerEditPending = true;
+                    guidedMarkerEditPromise = editPromise.finally(() => {
+                        guidedMarkerEditPending = false;
+                    });
+                }
             } else {
                 renderSkeletonOverlay();
             }
@@ -4171,12 +5272,10 @@
                 });
                 const data = await resp.json();
                 if (!resp.ok || data.error) throw new Error(data.error || 'SDF clamp fallito');
-                const sym = Boolean(document.getElementById('skel-symmetry-check')?.checked);
                 await applySkeletonEdit('move_joint', {
                     bone_name: selectedBoneName,
                     new_pos: data.clamped_point_zup,
-                    target: 'head',
-                    symmetry: sym,
+                    target: selectedJointTarget,
                 });
                 showToast(`Giunto '${selectedBoneName}' spinto nel volume (SDF: ${data.sdf_value.toFixed(4)})`);
             } catch (err) {
@@ -4190,21 +5289,32 @@
                 showToast("Carica o genera prima un modello .GLB.");
                 return;
             }
+            const guidance = document.getElementById('skeleton-result-guidance');
+            if (guidance) guidance.style.display = 'none';
             const mySeq = ++proposeSeq;
             const reqGlb = targetGlb;
             showLoading();
             try {
+                const proposalPayload = {
+                    glb_path: reqGlb,
+                    template_type: templateType,
+                    include_toes: Boolean(document.getElementById('include-toes-check')?.checked ?? true),
+                };
                 const resp = await fetch('/api/skeleton/propose', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ glb_path: reqGlb, template_type: templateType }),
+                    body: JSON.stringify(proposalPayload),
                 });
                 const data = await resp.json();
                 if (!resp.ok || data.error) throw new Error(data.error || 'Proposta scheletro fallita');
                 if (mySeq !== proposeSeq || reqGlb !== (getViewerMeshGlbPath() || extractedGlbPath)) return;
+                guidedMarkerMode = false;
                 activeSkeletonGraph = data.joints_graph;
+                if (guidance) guidance.style.display = 'block';
                 activeSkeletonHistory = data.history || { undo: [], redo: [] };
                 selectedBoneName = activeSkeletonGraph?.bones?.[0]?.name || null;
+                selectedJointTarget = 'head';
+                updateGuidedMarkerControls();
                 const ovChk = document.getElementById('skel-overlay-toggle-check');
                 if (ovChk) ovChk.checked = true;
                 if (data.rig_type === 'generic') {
@@ -4233,9 +5343,13 @@
         async function applySkeletonEdit(action, params) {
             if (!activeSkeletonGraph) {
                 showToast("Proponi o carica prima uno scheletro.");
-                return;
+                return false;
             }
             const prevRigType = activeSkeletonGraph.rig_type;
+            const symmetryCheck = document.getElementById('skel-symmetry-check');
+            const editParams = action === 'move_joint' && symmetryCheck?.checked
+                ? { ...params, symmetry: true }
+                : params;
             try {
                 const resp = await fetch('/api/skeleton/edit', {
                     method: 'POST',
@@ -4243,7 +5357,7 @@
                     body: JSON.stringify({
                         joints_graph: activeSkeletonGraph,
                         action,
-                        params,
+                        params: editParams,
                         history: activeSkeletonHistory,
                         glb_path: getViewerMeshGlbPath() || extractedGlbPath,
                     }),
@@ -4252,6 +5366,7 @@
                 if (!resp.ok || data.error) throw new Error(data.error || 'Modifica scheletro non valida');
                 activeSkeletonGraph = data.joints_graph;
                 activeSkeletonHistory = data.history || { undo: [], redo: [] };
+                activeSkeletonValidation = data.validation || null;
                 const newRigType = activeSkeletonGraph?.rig_type;
                 if (data.downgraded_to_generic || (prevRigType !== newRigType) || ['undo', 'redo', 'reset'].includes(action)) {
                     if (newRigType === 'humanoid') {
@@ -4261,9 +5376,11 @@
                     }
                 }
                 refreshSkeletonUI(data.validation, data.fallback_reason);
+                return true;
             } catch (err) {
                 showToast(err.message || 'Errore modifica scheletro.');
                 renderSkeletonOverlay();
+                return false;
             }
         }
 
@@ -4279,7 +5396,9 @@
                 extractedGlbPath = data.glb_path;
                 rigExports = null;
                 activeSkeletonGraph = null;
+                activeSkeletonValidation = null;
                 activeSkeletonHistory = { undo: [], redo: [] };
+                guidedMarkerMode = false;
                 proposeSeq++;
                 const tplSel = document.getElementById('skeleton-template-select');
                 if (tplSel) tplSel.value = 'auto';
@@ -4325,6 +5444,7 @@
                 extractedGlbPath = result.data[0].path || glbUrl;
                 rigExports = null;
                 activeSkeletonGraph = null;
+                activeSkeletonValidation = null;
                 activeSkeletonHistory = { undo: [], redo: [] };
                 selectedBoneName = null;
                 const tplSelExtract = document.getElementById('skeleton-template-select');
@@ -4414,13 +5534,99 @@
             }
         }
 
+        async function loadMixamoClipCatalog() {
+            const select = document.getElementById('mixamo-clip-select');
+            const status = document.getElementById('mixamo-clip-status');
+            if (!select) return;
+            try {
+                const apiResponse = await fetch('/openapi.json');
+                if (!apiResponse.ok) throw new Error(`Schema API non disponibile (HTTP ${apiResponse.status})`);
+                const apiSchema = await apiResponse.json();
+                if (!Object.prototype.hasOwnProperty.call(apiSchema.paths || {}, '/api/mixamo_clips')) {
+                    localMixamoClips = [];
+                    select.innerHTML = '';
+                    const option = document.createElement('option');
+                    option.value = '';
+                    option.textContent = 'Catalogo Mixamo non disponibile su questo server';
+                    select.appendChild(option);
+                    if (status) status.textContent = 'Il server attivo non espone il catalogo Mixamo locale.';
+                    syncMixamoClipControls();
+                    return;
+                }
+                const response = await fetch('/api/mixamo_clips');
+                if (!response.ok) throw new Error(`Catalogo Mixamo non disponibile (HTTP ${response.status})`);
+                const catalog = await response.json();
+                if (!Array.isArray(catalog.clips)) throw new Error('Risposta catalogo Mixamo non valida.');
+                localMixamoClips = catalog.clips;
+                select.innerHTML = '';
+                const placeholder = document.createElement('option');
+                placeholder.value = '';
+                placeholder.textContent = 'Nessuna clip Mixamo selezionata';
+                select.appendChild(placeholder);
+                localMixamoClips.forEach((clip) => {
+                    const option = document.createElement('option');
+                    option.value = clip.relative_path;
+                    const kind = clip.kind === 'loop' ? 'Loop' : (clip.kind === 'one_shot' ? 'One-shot' : 'Tipo da verificare');
+                    option.textContent = `${clip.name} · ${kind} · ${clip.file}`;
+                    option.disabled = !['loop', 'one_shot'].includes(clip.kind);
+                    select.appendChild(option);
+                });
+                if (status) {
+                    status.textContent = `${localMixamoClips.length} clip locali; asset Adobe non redistribuibili. Richiede un rig Umanoide verificato.`;
+                }
+                syncMixamoClipControls();
+            } catch (error) {
+                console.error('Could not load local Mixamo catalog:', error);
+                select.innerHTML = '';
+                const option = document.createElement('option');
+                option.value = '';
+                option.textContent = 'Catalogo Mixamo non disponibile';
+                select.appendChild(option);
+                if (status) status.textContent = error.message || 'Errore caricamento catalogo Mixamo locale.';
+                syncMixamoClipControls();
+            }
+        }
+
+        function syncMixamoClipControls() {
+            const select = document.getElementById('mixamo-clip-select');
+            const inPlace = document.getElementById('mixamo-in-place-check');
+            if (!select) return;
+            const rigMode = document.getElementById('rig-type')?.value || 'auto';
+            const humanoid = rigMode === 'humanoid'
+                || (rigMode === 'auto' && activeSkeletonGraph?.rig_type === 'humanoid');
+            const enabled = Boolean(document.getElementById('enable-skeleton-check')?.checked)
+                && Boolean(document.getElementById('enable-animation-check')?.checked)
+                && rigMode !== 'prop'
+                && humanoid
+                && localMixamoClips.length > 0;
+            if (!enabled) select.value = '';
+            select.disabled = !enabled;
+
+            const selected = enabled && Boolean(select.value);
+            ['anim-preset', 'studio-anim-preset'].forEach((id) => {
+                const preset = document.getElementById(id);
+                const customOption = preset
+                    ? Array.from(preset.options).find((option) => option.value === 'custom')
+                    : null;
+                if (customOption) customOption.disabled = !selected;
+                if (preset && selected) preset.value = 'custom';
+                else if (preset && preset.value === 'custom') preset.value = 'all_standard';
+            });
+            if (inPlace) {
+                inPlace.disabled = !selected;
+                if (!selected) inPlace.checked = false;
+            }
+        }
+
         function getAnimationParams() {
             return {
                 torso_dynamics: parseFloat(document.getElementById('studio-torso')?.value || '1.0'),
                 hip_bounce: parseFloat(document.getElementById('studio-hip')?.value || '1.0'),
                 head_stabilization: parseFloat(document.getElementById('studio-head')?.value || '1.0'),
                 arm_amplitude: parseFloat(document.getElementById('studio-arm')?.value || '1.0'),
-                anim_speed: parseFloat(document.getElementById('studio-speed')?.value || '1.0')
+                anim_speed: parseFloat(document.getElementById('studio-speed')?.value || '1.0'),
+                leg_gait: document.getElementById('studio-leg-gait')?.value || 'auto',
+                in_place: Boolean(document.getElementById('mixamo-in-place-check')?.checked)
             };
         }
 
@@ -4440,6 +5646,8 @@
                     if (valEl) valEl.innerText = val.toFixed(1);
                 }
             }
+            const inPlace = document.getElementById('mixamo-in-place-check');
+            if (inPlace) inPlace.checked = false;
             showToast("Parametri biomeccanici ripristinati a 1.0x (Standard)");
         }
 
@@ -4507,14 +5715,20 @@
             syncActiveBtn();
         }
 
-        function setViewerAnimatedGlb(glbUrl, animation) {
+        function setViewerAnimatedGlb(glbUrl, animation, manifest = {}) {
             const viewer = resetModelViewer();
             viewer.setAttribute('camera-orbit', '0deg 90deg auto');
+            if (animation === 'custom') {
+                if (manifest.custom_clip_loop === true) viewer.setAttribute('loop', '');
+                else viewer.removeAttribute('loop');
+            }
             if (animation && animation !== 'none') {
                 viewer.setAttribute('autoplay', '');
                 viewer.addEventListener('load', () => {
                     const anims = viewer.availableAnimations || [];
-                    const targetName = animation !== 'all_standard' ? `${animation}_action` : '';
+                    const targetName = animation === 'custom'
+                        ? 'custom_clip_action'
+                        : (animation !== 'all_standard' ? `${animation}_action` : '');
                     const walkClip = anims.find((a) => _formatClipLabel(a).toLowerCase() === 'walk');
                     if (targetName && anims.includes(targetName)) {
                         viewer.animationName = targetName;
@@ -4601,9 +5815,19 @@
             });
         }
 
+        function hasEditedActiveSkeletonGraph() {
+            const origin = String(activeSkeletonGraph?.provenance?.origin || '').toLowerCase();
+            const jointsOrigin = String(activeSkeletonGraph?.joints_origin || '').toLowerCase();
+            return origin === 'edited' || ['manuale', 'auto+corretto'].includes(jointsOrigin);
+        }
+
         async function startRigAndAnimate(options = {}) {
             if (!extractedGlbPath) {
                 showToast("Estrai o carica prima un modello 3D GLB.");
+                return null;
+            }
+            if (document.getElementById('mixamo-clip-select')?.value) {
+                showToast("Prima esporta e verifica il rig; applica poi la clip Mixamo con Ricalcola Animazione.");
                 return null;
             }
             const chosenModelName = (typeof options?.modelName === 'string' && sanitizeExportModelName(options.modelName))
@@ -4613,6 +5837,9 @@
                 showToast("Export annullato: inserisci un nome modello per procedere.");
                 return null;
             }
+            rigExports = null;
+            const exportActions = document.getElementById('rig-export-actions');
+            if (exportActions) exportActions.style.display = 'none';
             const skelEnabled = Boolean(document.getElementById('enable-skeleton-check')?.checked);
             const animEnabled = Boolean(document.getElementById('enable-animation-check')?.checked);
             const selectedRigMode = document.getElementById('rig-type')?.value || document.getElementById('rig-mode-selector')?.value || 'auto';
@@ -4620,6 +5847,20 @@
             const animation = (skelEnabled && animEnabled && rigType !== 'prop')
                 ? (document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'all_standard')
                 : 'none';
+            const allowVolumeOverride = Boolean(document.getElementById('allow-out-of-volume-export-check')?.checked);
+            if (allowVolumeOverride && (
+                !skelEnabled
+                || rigType !== 'humanoid'
+                || !activeSkeletonGraph
+                || activeSkeletonValidation?.volume_valid !== false
+            )) {
+                showToast("L'override volume richiede uno scheletro umanoide attualmente fuori volume.");
+                return null;
+            }
+            if (allowVolumeOverride && animation !== 'none') {
+                showToast("L'override volume consente solo l'export della posa base, senza animazioni.");
+                return null;
+            }
             const animParams = getAnimationParams();
             const useProcFallback = Boolean(document.getElementById('procedural-fallback-check')?.checked);
             const selectedTpl = document.getElementById('skeleton-template-select')?.value;
@@ -4636,9 +5877,17 @@
                     use_procedural_fallback: useProcFallback,
                     include_fingers: Boolean(document.getElementById('include-fingers-check')?.checked ?? false),
                     include_face_rig: Boolean(document.getElementById('include-face-check')?.checked ?? false),
+                    include_toes: rigType === 'humanoid'
+                        && Boolean(document.getElementById('include-toes-check')?.checked ?? true),
                     flip_facing: Boolean(document.getElementById('flip-facing-check')?.checked ?? false),
                     stop_on_editor_required: Boolean(options.stopOnEditorRequired) && skelEnabled
                 };
+                if (rigType === 'humanoid' && document.getElementById('normalize-bind-pose-check')?.checked) {
+                    bodyPayload.normalize_bind_pose = true;
+                }
+                if (allowVolumeOverride) {
+                    bodyPayload.allow_outside_volume_override = true;
+                }
                 if (skelEnabled) {
                     if (activeSkeletonGraph) {
                         const normPath = (p) => String(p || '').split(/[\\/]/).pop();
@@ -4648,7 +5897,13 @@
                         }
                     }
                     if (activeSkeletonGraph) {
-                        bodyPayload.joints_graph = activeSkeletonGraph;
+                        const exportGraph = JSON.parse(JSON.stringify(activeSkeletonGraph));
+                        if (rigType === 'humanoid' && !bodyPayload.include_toes) {
+                            exportGraph.bones = exportGraph.bones.filter(
+                                bone => bone.name !== 'LeftToes' && bone.name !== 'RightToes'
+                            );
+                        }
+                        bodyPayload.joints_graph = exportGraph;
                         bodyPayload.joints_origin = activeSkeletonGraph.joints_origin || 'auto+corretto';
                         bodyPayload.template_type = activeSkeletonGraph.template_type || selectedTpl;
                     } else if (selectedTpl && selectedTpl !== 'auto') {
@@ -4667,6 +5922,37 @@
                 if (!resp.ok || data.error) {
                     throw new Error(data.error || 'Rigging in Blender non riuscito');
                 }
+                const expectedGraph = bodyPayload.joints_graph;
+                const graphWasEdited = hasEditedActiveSkeletonGraph() && Boolean(expectedGraph);
+                if (graphWasEdited) {
+                    const appliedGraph = data.manifest?.applied_skeleton_graph || data.joints_graph;
+                    const expectedBones = Array.isArray(expectedGraph.bones) ? expectedGraph.bones : [];
+                    const appliedBones = Array.isArray(appliedGraph?.bones) ? appliedGraph.bones : [];
+                    const appliedByName = new Map(appliedBones.map(bone => [bone.name, bone]));
+                    const exportedBoneNames = Array.isArray(data.manifest?.bones) ? data.manifest.bones : [];
+                    const graphMatches = expectedBones.length > 0
+                        && expectedBones.every(bone => exportedBoneNames.includes(bone.name))
+                        && expectedBones.every(expected => {
+                            const actual = appliedByName.get(expected.name);
+                            return actual && ['head', 'tail'].every(target => {
+                                const expectedPoint = expected[target];
+                                const actualPoint = actual[target];
+                                return Array.isArray(expectedPoint) && Array.isArray(actualPoint)
+                                    && expectedPoint.length >= 3 && actualPoint.length >= 3
+                                    && expectedPoint.slice(0, 3).every((value, index) =>
+                                        Number.isFinite(Number(value))
+                                        && Number.isFinite(Number(actualPoint[index]))
+                                        && Math.abs(Number(value) - Number(actualPoint[index])) <= 1e-6
+                                    );
+                            });
+                        });
+                    if (data.rig_engine !== 'v2' || !graphMatches) {
+                        throw new Error(
+                            "Export non verificato: Blender non ha confermato il grafo modificato dello Studio. " +
+                            "I download non sono stati aggiornati; controlla modalità rig e manifest."
+                        );
+                    }
+                }
                 if (data.requires_skeleton_editor) {
                     const tpl = data.suggested_template || 'quadruped';
                     const reason = data.fallback_reason || 'Modello non umanoide o controllo qualità non superato';
@@ -4675,7 +5961,10 @@
                         selectedBoneName = activeSkeletonGraph.bones?.[0]?.name || null;
                     }
                     enterSkeletonStudioMode(!data.joints_graph);
-                    refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, `${reason} (Modello proposto: ${tpl})`);
+                    refreshSkeletonUI(
+                        data.manifest?.volume_validation || activeSkeletonValidation || { valid: true, outside_volume_joints: [] },
+                        `${reason} (Modello proposto: ${tpl})`
+                    );
                     showToast(`⚠️ 1-Click fermato: ${reason}. Editor Scheletro aperto (${tpl}).`);
                     return data;
                 }
@@ -4687,13 +5976,19 @@
                 }
                 if (activeSkeletonGraph && exportTmeta && data.animated_glb_url) {
                     applyTransformMetaToSkeletonGraph(activeSkeletonGraph, exportTmeta);
-                    refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, data.fallback_reason);
+                    refreshSkeletonUI(
+                        data.manifest?.volume_validation || activeSkeletonValidation || { valid: true, outside_volume_joints: [] },
+                        data.fallback_reason
+                    );
                 } else if (activeSkeletonGraph && skelEnabled) {
-                    refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, data.fallback_reason);
+                    refreshSkeletonUI(
+                        data.manifest?.volume_validation || activeSkeletonValidation || { valid: true, outside_volume_joints: [] },
+                        data.fallback_reason
+                    );
                 }
                 const ovChkPlay = document.getElementById('skel-overlay-toggle-check');
                 if (ovChkPlay && (!skelEnabled || animation !== 'none')) ovChkPlay.checked = false;
-                setViewerAnimatedGlb(data.animated_glb_url, animation);
+                setViewerAnimatedGlb(data.animated_glb_url, animation, data.manifest || {});
                 if (studioEditorOpen) _pauseViewerToRestPose();
                 renderSkeletonOverlay();
 
@@ -4716,6 +6011,12 @@
                 const rigInt = data.rig_integrity || data.manifest?.rig_integrity;
                 const manMeta = data.manifest || {};
                 const extraNotices = [];
+                if (graphWasEdited) {
+                    extraNotices.push("Grafo Studio modificato verificato nell'export Blender");
+                }
+                if (manMeta.volume_override?.applied) {
+                    extraNotices.push("OVERRIDE volume: posa base esportata, gate qualità NON superato");
+                }
                 if (manMeta.graph_override && manMeta.graph_override.applied) {
                     extraNotices.push(manMeta.graph_override.reason || 'override grafo modificato applicato');
                 }
@@ -4758,6 +6059,12 @@
                 showToast("Carica o genera prima un modello 3D.");
                 return;
             }
+            const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'all_standard';
+            const mixamoClipId = document.getElementById('mixamo-clip-select')?.value || '';
+            if (animation === 'custom' && !mixamoClipId) {
+                showToast("Seleziona una clip dal catalogo Mixamo locale.");
+                return;
+            }
             const chosenModelName = await promptExportModelName();
             if (!chosenModelName) {
                 showToast("Re-bake annullato: inserisci un nome modello per procedere.");
@@ -4765,7 +6072,6 @@
             }
             const rigType = document.getElementById('rig-type')?.value || 'humanoid';
             const resolvedType = activeSkeletonGraph?.rig_type === 'generic' || rigType === 'manual' ? 'generic' : (rigType === 'prop' ? 'prop' : 'humanoid');
-            const animation = document.getElementById('studio-anim-preset')?.value || document.getElementById('anim-preset')?.value || 'all_standard';
             const animParams = getAnimationParams();
             const useProcFallback = Boolean(document.getElementById('procedural-fallback-check')?.checked);
             const includeFingers = Boolean(document.getElementById('include-fingers-check')?.checked ?? false);
@@ -4782,6 +6088,7 @@
                         glb_path: targetGlb,
                         model_name: chosenModelName,
                         animation: animation,
+                        mixamo_clip_id: animation === 'custom' ? mixamoClipId : undefined,
                         anim_params: animParams,
                         rig_type: resolvedType,
                         template_type: activeSkeletonGraph?.template_type || undefined,
@@ -4801,7 +6108,7 @@
                     applyTransformMetaToSkeletonGraph(activeSkeletonGraph, rebakeTmeta);
                     refreshSkeletonUI({ valid: true, outside_volume_joints: [] }, data.fallback_reason);
                 }
-                setViewerAnimatedGlb(data.animated_glb_url, animation);
+                setViewerAnimatedGlb(data.animated_glb_url, animation, data.manifest || {});
                 if (studioEditorOpen) _pauseViewerToRestPose();
 
                 document.getElementById('rig-export-actions').style.display = 'flex';
@@ -4883,6 +6190,13 @@
         };
 
         async function startOneClickPipeline(targetEngine = activeTargetEngine) {
+            if (hasEditedActiveSkeletonGraph()) {
+                showToast(
+                    "Lo scheletro è stato modificato nello Studio. Il flusso 1-Click rigenera mesh e rig dalla sorgente: " +
+                    "usa «Applica Scheletro ed Esporta (Posa Base)» nel pannello laterale per mantenere le modifiche."
+                );
+                return;
+            }
             if (!currentFile && !multiViews.front) {
                 showToast("Carica o seleziona prima un'immagine di riferimento.");
                 return;
@@ -4980,6 +6294,7 @@
                                 extractedGlbPath = m.rel_path || m.name;
                                 rigExports = null;
                                 activeSkeletonGraph = null;
+                                activeSkeletonValidation = null;
                                 activeSkeletonHistory = { undo: [], redo: [] };
                                 const viewer = resetModelViewer();
                                 viewer.src = m.url;

@@ -4,6 +4,15 @@
 **Ultimo aggiornamento**: 2026-11-26
 **Ordine roadmap AAA approvato**: `D → A (solo LOW_VRAM=1, refine_hands=False, semaforo GPU) → Ripristino Qualità AAA → E → F-lite → C → B` (uso personale: esclusi license ledger, secondo motore 3D, controlli licenza DINOv3/RMBG e T2I locale)
 
+## Semplificazione Web UI – Fasi 1–5 (29 Novembre 2026)
+
+- **Stato**: Fasi 1–5 implementate nell'interfaccia; Fase 6 Semplice/Avanzata lasciata invariata.
+- **Verifica integrata**: Chrome headless isolato; `tests/test_chrome_studio_e2e.js --fast-studio --skip-cleanup` completato con 0 eccezioni JavaScript e 0 errori console. Sono stati verificati stepper, opzioni predefinite, Studio standalone, editing, export da UI e caricamento quadrupede.
+- **Responsive**: screenshot Sorgente e Studio standalone a 1366×768, 1920×1080 e 3440×1408; nessun overflow orizzontale. Viewer Studio alto 673/964/1269 px.
+- **Dita dei piedi**: `#include-toes-check` resta attivo per default e `include_toes` viene inviato in proposta e rig. La proposta del GLB canonico restituisce 19 ossa: il backend ignora il campo in `/api/skeleton/propose`; non è stato modificato.
+- **Qualità rig**: il completamento E2E non equivale a PASS del gate. `peripheral_bone_detached_from_mesh` (8.19%) era già presente nel primo baseline HEAD UI + HEAD backend; il confronto backend worktree è separato. Phase E non rieseguita: galleria vuota, nessun modello umanoide disponibile.
+- **Screenshot**: `docs/state/screenshots/06_phase1_source_1366x768.png`–`11_phase1_studio_3440x1408.png`.
+
 - [x] **Fase 0 – Diagnosi**: Completata e verificata in Blender headless (roll L/R invertiti, bind pose non compensata, bug +Y/-Y e `trimesh`/`rotated_y_to_z`, bridge 19 ossa hardcoded, curve skeleton a 18 rami spuri, `ARMATURE_AUTO` fallito al 100% e bleed controlaterale fino al 55.5%).
 - [x] **Fase 1 – Fondamenta**: Completata e verificata (`tests/test_phase1_foundations.py` 4/4 OK; `tests/test_branch_classification.py` 15/15 Tuning Set OK). Contratto `SkeletonGraph` v2, manifest (`rig_type`, `joints_origin`, `confidence`, `fallback_reason`), router + quality gate, bridge `--joints_json` variabile e selettore UI `auto/humanoid/manual/prop`.
 - [x] **Fase 2 – Qualità Scheletro Umanoide**: Completata e verificata (`tests/test_phase2_humanoid_quality.py` OK; `tests/test_branch_classification.py` 15/15 Tuning Set e 4/4 Held-Out OK). ADR-002 (ibrido rest-pose + `-Y` facing), roll/assi specchiati (`max_mirror_err_m = 0.0`, `leg_foot_dot >= 0.9999`), skinning geodetico topologico generalizzato (0 vertici senza peso, bleed torso/controlaterale `0.0%` su 5 fixture + `dual_leg <= 0.623%` e `max_edge_stretch <= 4.394` su `real_fixture_paperino` 203k vertici, scheletro 22 ossa verificato).

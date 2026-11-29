@@ -92,15 +92,46 @@ Le schermate acquisite durante i collaudi E2E su `http://localhost:7860` (`0` ec
 
 ---
 
-## 7. Limiti di Layout e Miglioramenti UI Residui
+## 7. Redesign Guidato Semplice/Avanzata - 29 Novembre 2026
 
-1. **Assenza di Responsive Stacking su Schermi Ristretti**:
-   - La sidebar ha larghezza fissa (`380px`) senza regole `@media` dedicate al collasso verticale su schermi stretti (tablet o laptop 1366×768).
+- La seconda barra di modalità è stata nascosta; il percorso principale resta lo stepper unico Sorgente, Anteprima, Rig ed Esporta.
+- La Fase 1 aggiunge i menu Esporta, Gestione file e Stato, mantenendo gli ID dei pulsanti e dei badge usati da test e handler.
+- Il selettore Semplice/Avanzata e i controlli contestuali già presenti non fanno parte delle modifiche della Fase 1.
+- Modalità Semplice: parametri tecnici, seed, FOV manuale, modalità scheletro e toolbar strutturale editor sono nascosti.
+- Modalità Avanzata: controlli tecnici e pulizia file tornano visibili.
+- I pulsanti 1-Click sono visibili una sola volta nel menu Esporta; il banner duplicato dello Studio resta nascosto.
+- Smoke Chrome Fase 1: stepper e menu interagibili, backend pronto e zero errori console nella prova manuale. I risultati E2E e i limiti dei gate sono riportati nelle sezioni 8 e 10.
+
+---
+
+## 8. Verifica Marker ed Export del 29 Novembre 2026
+
+- L'overlay SVG dei marker guidati è stato portato sopra la HUD superiore e la toolbar strutturale, eliminando i target occlusi da altri elementi UI.
+- Il browser Chrome reale su `http://localhost:7860` ha mostrato `AI Pronto | Blender Pronto`, 14 marker umanoidi, modifica `LeftHand` nel grafo editor e conferma trasparente del gate volumetrico fallito.
+- L'esportazione UI di posa base è stata completata in `exports/UIEditedSkeletonVerification/` solo con override esplicito.
+- La UI conserva il gate negativo nel manifest: `rig_integrity.passed=false`, `quality_gate_passed=false`, nessuna clip animata; nessun PASS o claim Unity è stato dichiarato.
+- Il manifest contiene il grafo effettivamente applicato, il fingerprint dello stesso grafo e `bones_world`; `.blend` e `.fbx` sono stati riaperti in Blender per verificare che la modifica esista nei file esportati.
+
+---
+
+## 9. Limiti di Layout e Miglioramenti UI Residui
+
+1. **Layout fluido e overflow**:
+   - La sidebar e l'area di lavoro usano dimensioni fluide. In Chrome headless non è stato rilevato overflow orizzontale a 1366×768, 1920×1080 e 3440×1408; il viewer Studio misurava 673, 964 e 1269 px. Tablet e viewport inferiori a 1366 px restano da verificare.
 2. **Icone e Librerie Frontend da CDN Esterne**:
    - `lucide@latest`, `@gradio/client` e `<model-viewer>` vengono caricati da CDN esterne (`unpkg.com`, `jsdelivr.net`, `ajax.googleapis.com`). In ambienti 100% air-gapped senza accesso internet occorrerebbe vendoring locale (vedi `13-DOMANDE-APERTE.md` Q10).
-3. **Contrasto Ridotto sui Controlli Disabilitati**:
-   - Quando `#fov-auto` è attivo, `#manual-fov` e `#fov-unit` mostrano opacità statica `0.4` su sfondo scuro.
+3. **Contrasto**:
+   - Gli stati disabilitati ora mantengono testo e bordi leggibili; non è stata eseguita una misurazione WCAG automatizzata del contrasto.
 4. **Troncamento Nomi Modelli nella Galleria**:
    - Nomi molto lunghi possono essere ellissati nei thumbnail fino all'hover/click.
-5. **Indicatore Visivo di Warmup Modelli**:
-   - Durante `models_initializing: true`, lo stato è riflesso su `#server-status-pill` ma manca uno spinner dedicato sul pulsante di generazione.
+5. **Viewport non verificati**:
+   - Il comportamento a 2576×1080, su tablet e sotto 1366 px non è stato acquisito in questo run.
+
+## 10. Verifica UI Fasi 1–5 (29 Novembre 2026)
+
+- **Navigazione e azioni**: stepper unico Sorgente → Anteprima → Rig ed Esporta; i menu Esporta, Gestione file e Stato delegano agli handler esistenti. Lo Studio è apribile senza una generazione e accetta un GLB standalone.
+- **Sidebar, sorgente e Studio**: controlli contestuali e avanzati; schede Da immagine/Da testo, vista frontale con viste extra richiudibili; risultato scheletro, toolbar ossa richiudibile e viewer ampliato. ID usati dai test conservati.
+- **Toggle dita dei piedi**: `#include-toes-check` checked per default; `include_toes` true viene inviato a proposta Studio e rig. Il GLB canonico ha prodotto 19 ossa, non 21: il backend non applica `include_toes` a `/api/skeleton/propose` (vedi `11-LIMITI-NOTI-E-DEBITO.md`).
+- **E2E**: Chrome headless isolato; `test_chrome_studio_e2e.js --fast-studio --skip-cleanup` completato, inclusi Studio, editing e export da UI, con zero eccezioni e zero errori console. Il badge del test mostra `volume non verificato`; nessun PASS di qualità del rig è dichiarato. Phase E non rieseguita: galleria vuota, nessun modello umanoide disponibile.
+- **Layout**: `scrollWidth/clientWidth` è stato 1366/1366, 1920/1920 e 3440/3440 per Sorgente e Studio. Viewer Studio: 673, 964 e 1269 px. Screenshot: [Sorgente 1366×768](./screenshots/06_phase1_source_1366x768.png), [Studio 1366×768](./screenshots/07_phase1_studio_1366x768.png), [Sorgente 1920×1080](./screenshots/08_phase1_source_1920x1080.png), [Studio 1920×1080](./screenshots/09_phase1_studio_1920x1080.png), [Sorgente 3440×1408](./screenshots/10_phase1_source_3440x1408.png), [Studio 3440×1408](./screenshots/11_phase1_studio_3440x1408.png).
+- **Gate preesistente**: il primo baseline HEAD UI + HEAD backend aveva già `peripheral_bone_detached_from_mesh` al 8.19% su `fixture_canonical_apose.glb`; il difetto è preesistente alla UI. Il backend worktree è un confronto distinto. Le altre limitazioni registrate in `11-LIMITI-NOTI-E-DEBITO.md` non sono state modificate.

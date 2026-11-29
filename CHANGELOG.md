@@ -5,6 +5,15 @@ Il formato è basato su [Keep a Changelog](https://keepachangelog.com/it/1.0.0/)
 
 ---
 
+## [Unreleased] - Semplificazione UI Fasi 1–5 - 2026-11-29
+### Modificato
+- Completata la riorganizzazione UI in `index.html`: stepper unico, menu Esporta/Gestione file/Stato, sidebar contestuale, sorgente per immagine/testo e Studio con strumenti ossei richiudibili; gli ID e gli handler esistenti sono mantenuti.
+- Il layout usa larghezze fluide e mantiene il viewer a tutta altezza. In Chrome headless isolato `test_chrome_studio_e2e.js --fast-studio --skip-cleanup` ha completato tutti i passaggi con 0 eccezioni JS e 0 errori console.
+- Screenshot persistenti di Sorgente e Studio standalone acquisiti a 1366×768, 1920×1080 e 3440×1408; `scrollWidth === clientWidth` in tutte le sei viste. Altezza viewer Studio: 673, 964 e 1269 px rispettivamente.
+- Ripristinato il toggle `#include-toes-check` spuntato e l'invio di `include_toes` in proposta Studio e rig. Nota storica: HEAD era più vecchio dei checkpoint UI e non rappresentava il default visto dall'utente.
+- Il GLB canonico caricato nello Studio standalone propone 19 ossa anche con dita dei piedi attive; `/api/skeleton/propose` ignora `include_toes`. È un limite backend registrato in `docs/state/11-LIMITI-NOTI-E-DEBITO.md`, non corretto in questo lavoro.
+- La prima esecuzione E2E ha rilevato il pulsante esempio visibile prima della risposta `/api/samples`; è stato impostato nascosto per default e il rerun è passato. I gate del manifest non sono esiti PASS di qualità. Phase E non è stata rieseguita: galleria vuota, nessun modello umanoide disponibile.
+
 ## [Unreleased] - Sincronizzazione Matrice Mesh-Ossa, Clamp Biomeccanici, Normalizzazione Upstream GLB e Restyling UI - 2026-11-28
 ### Aggiunto & Risolto
 - **Correzione doppia normalizzazione GLB (`app.py`)**:
