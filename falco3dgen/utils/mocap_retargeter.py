@@ -960,7 +960,6 @@ def find_authentic_mocap_clip(cid: str, mdir: Optional[str] = None) -> Optional[
         "run": ["Fast Run.fbx", "Running.fbx"],
         "jump": ["Jumping.fbx"],
         "wave": ["Salute.fbx"],
-        "combat": ["Picking Up.fbx"],
         "dance": ["Dancing.fbx", "Hip Hop Dancing.fbx"],
         "fall": ["Falling.fbx", "Falling To Landing.fbx"],
     }

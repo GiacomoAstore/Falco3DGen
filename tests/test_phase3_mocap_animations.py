@@ -9,7 +9,12 @@ REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from falco3dgen.utils.mocap_retargeter import ensure_mocap_library, load_mocap_index, map_source_bone_to_mecanim
+from falco3dgen.utils.mocap_retargeter import (
+    ensure_mocap_library,
+    find_authentic_mocap_clip,
+    load_mocap_index,
+    map_source_bone_to_mecanim,
+)
 
 
 BLENDER_PHASE3_WORKER = r'''
@@ -180,6 +185,13 @@ class TestPhase3MocapAnimations(unittest.TestCase):
         self.assertEqual(map_source_bone_to_mecanim("mixamorig:LeftArm", mecanim), "LeftUpperArm")
         self.assertEqual(map_source_bone_to_mecanim("rfemur", mecanim), "RightUpperLeg")
         self.assertEqual(map_source_bone_to_mecanim("lfoot", mecanim), "LeftFoot")
+
+    def test_combat_does_not_resolve_to_picking_up(self):
+        from unittest.mock import patch
+
+        with patch("falco3dgen.utils.mocap_retargeter.os.path.isdir", return_value=True), \
+             patch("falco3dgen.utils.mocap_retargeter.os.path.isfile", return_value=True):
+            self.assertIsNone(find_authentic_mocap_clip("combat"))
 
     def test_retargeting_and_generic_in_blender(self):
         from falco3dgen.utils.rig_and_animate import find_blender_executable

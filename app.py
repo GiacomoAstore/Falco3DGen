@@ -90,6 +90,7 @@ from falco3dgen.utils.aaa_pbr_baker import (
     is_cuda_oom_error,
     validate_extracted_glb,
 )
+from falco3dgen.utils.neutral_posture import correct_neutral_humanoid_head_depth
 from falco3dgen.utils.tmp_storage_gc import (
     ActivePathRegistry,
     DEFAULT_TMP_GC_INTERVAL_SEC,
@@ -2222,6 +2223,7 @@ def _write_extract_sidecar(glb_path: str, extract_meta: Dict[str, Any], quality_
         "ao_source": extract_meta.get("ao_source"),
         "fallback_reason": extract_meta.get("fallback_reason"),
         "fault_injected": extract_meta.get("fault_injected"),
+        "sagittal_head_alignment": extract_meta.get("sagittal_head_alignment"),
         "quality_gate": quality_gate,
     }
     with open(tmp_meta, "w", encoding="utf-8") as f:
@@ -2425,6 +2427,14 @@ def _extract_glb_impl(state_path: str, decimation_target: int, texture_size: int
             fault_inject=get_active_fault_injection(),
         )
         used_aaa_baker = bool(extract_meta.get("used_aaa_baker", False))
+        aligned_vertices, alignment_report = correct_neutral_humanoid_head_depth(
+            glb.vertices,
+            vertical_sign=-1,
+        )
+        if alignment_report["applied"]:
+            glb.vertices = aligned_vertices
+            glb._cache.clear()
+        extract_meta["sagittal_head_alignment"] = alignment_report
         del mesh
         mesh = None
         # Convert the decoded Z-up / -Y-facing Blender mesh to glTF Y-up,

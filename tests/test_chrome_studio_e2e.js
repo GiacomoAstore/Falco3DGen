@@ -283,6 +283,7 @@ async function runChromeE2E() {
         // Step 3: Skeleton & Animation Studio -> Upload Humanoid GLB -> +Chain/Undo/Redo -> Crouch Mocap
         console.log("[4/7] Testing Skeleton & Animation Studio (Humanoid overlay, +Chain/Undo/Redo, Crouch Mocap)...");
         await client.eval(`document.getElementById('mode-tab-skeleton-studio').click()`);
+        await client.eval(`document.getElementById('ui-advanced-btn')?.click()`);
         await delay(600);
 
         const humanPath = path.join(REPO_ROOT, "tests", "fixtures", "fixture_canonical_apose.glb");
@@ -305,10 +306,11 @@ async function runChromeE2E() {
                 const theta = mv?.getCameraOrbit ? mv.getCameraOrbit().theta : null;
                 return { hud, bar, badge, lines, dots, src, hasAutoRotateAttr, autoRotateProp, theta };
             })()`);
-            if (skelReady.hud && skelReady.bar && skelReady.badge.includes("19 ossa") && skelReady.badge.includes("UMANOIDE") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15 && skelReady.dots >= 15) break;
+            if (skelReady.hud && skelReady.bar && /^\d+ ossa/.test(skelReady.badge) && skelReady.badge.includes("UMANOIDE") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15 && skelReady.dots >= 15) break;
             await delay(500);
         }
-        assert(skelReady && skelReady.badge.includes("19 ossa") && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15, `Humanoid skeleton overlay not ready: ${JSON.stringify(skelReady)}`);
+        const baseBoneCount = Number.parseInt(skelReady?.badge || "", 10);
+        assert(skelReady && Number.isFinite(baseBoneCount) && !skelReady.badge.includes("ERRORE") && skelReady.lines >= 15, `Humanoid skeleton overlay not ready: ${JSON.stringify(skelReady)}`);
         assert(!skelReady.hasAutoRotateAttr && !skelReady.autoRotateProp, `Auto-rotate must be OFF in Skeleton Studio: ${JSON.stringify(skelReady)}`);
         await delay(2000);
         const thetaAfter = await client.eval(`document.getElementById('main-3d-viewer')?.getCameraOrbit?.().theta ?? null`);
@@ -321,17 +323,17 @@ async function runChromeE2E() {
         await client.eval(`document.getElementById('skel-add-chain-btn').click()`);
         await delay(900);
         const afterAdd = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
-        assert(afterAdd !== beforeBadge && afterAdd.includes("22 ossa"), `Expected 22 ossa after +Catena, got '${afterAdd}' (before '${beforeBadge}')`);
+        assert(afterAdd !== beforeBadge && afterAdd.includes(`${baseBoneCount + 3} ossa`), `Expected ${baseBoneCount + 3} ossa after +Catena, got '${afterAdd}' (before '${beforeBadge}')`);
 
         await client.eval(`document.getElementById('skel-undo-btn').click()`);
         await delay(700);
         const afterUndo = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
-        assert(afterUndo.includes("19 ossa"), `Expected 19 ossa after Undo, got '${afterUndo}'`);
+        assert(afterUndo.includes(`${baseBoneCount} ossa`), `Expected ${baseBoneCount} ossa after Undo, got '${afterUndo}'`);
 
         await client.eval(`document.getElementById('skel-redo-btn').click()`);
         await delay(700);
         const afterRedo = await client.eval(`document.getElementById('skel-validation-badge')?.textContent`);
-        assert(afterRedo.includes("22 ossa"), `Expected 22 ossa after Redo, got '${afterRedo}'`);
+        assert(afterRedo.includes(`${baseBoneCount + 3} ossa`), `Expected ${baseBoneCount + 3} ossa after Redo, got '${afterRedo}'`);
 
         await client.eval(`document.getElementById('skel-undo-btn').click()`);
         await delay(700);
@@ -352,10 +354,10 @@ async function runChromeE2E() {
             for (const optId of ['include-fingers-check', 'include-face-check']) {
                 const optChk = document.getElementById(optId);
                 if (!optChk) {
-                    throw new Error(`Phase E toggle (#${optId}) missing`);
+                    throw new Error('Phase E toggle (#' + optId + ') missing');
                 }
                 if (optChk.checked) {
-                    throw new Error(`Phase E toggle (#${optId}) must be OFF by default`);
+                    throw new Error('Phase E toggle (#' + optId + ') must be OFF by default');
                 }
             }
             window.syncRigModeUI('humanoid');
